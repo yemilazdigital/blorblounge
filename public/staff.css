@@ -32,6 +32,44 @@
 .staff-content .login h2, .staff-content #panel h2 { margin-top: 0; }
 .staff-content .login input { min-height: 46px; }
 .staff-content .button { min-height: 44px; }
+.menu-management-list {
+  display: grid;
+  gap: .65rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.menu-management-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .65rem 1rem;
+  border: 1px solid var(--brand-line);
+  border-radius: .6rem;
+  padding: .8rem;
+  overflow-wrap: anywhere;
+}
+.menu-management-list li > div:first-child { flex: 1 1 10rem; }
+.menu-management-list p { margin: .15rem 0 0; }
+.menu-item-visibility {
+  padding: .2rem .55rem;
+  border-radius: 1rem;
+  background: #f1eadb;
+  font-size: .875rem;
+  font-weight: 700;
+}
+.menu-item-visibility.is-visible { background: var(--brand-mist); }
+.menu-item-actions { display: flex; flex-wrap: wrap; gap: .4rem; }
+.staff-content .menu-item-actions .button,
+.staff-content #menu-cancel {
+  background: transparent;
+  color: var(--brand-ink);
+  border: 1px solid var(--brand-line);
+}
+.staff-content .menu-item-actions .button:hover,
+.staff-content #menu-cancel:hover { background: var(--brand-mist); }
+.staff-content .menu-item-actions [data-action="delete"] { color: #8b2924; }
+.staff-content #menu-cancel { margin-top: .5rem; }
 .staff-content #tabs { gap: .6rem; margin-bottom: 1rem; padding: .35rem; }
 .staff-content .table-wrap { border: 1px solid var(--brand-line); border-radius: .35rem; }
 .staff-content th { background: var(--brand-mist); }

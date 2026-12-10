@@ -586,6 +586,7 @@ async function staffDashboard() {
     },
     async Menu() {
       const [categories, items] = await Promise.all([rows('menu_categories','order=id'),rows('menu_items','order=name')]);
+      const categoryNames = new Map(categories.map(({ id, name }) => [id, name]));
       panel.innerHTML = '<h2>Manage menu</h2><p><a href="/menu-qr.svg" download="bilorb-menu-qr.svg">Download table menu QR code</a></p>' + form('category',nameField(),'Add category') +
         '<h3 id="menu-heading">Add a menu item</h3>' + form('item',
           dropdown('Category','category_id',categories.map((category) => option(category.id,category.name))) +
@@ -594,9 +595,16 @@ async function staffDashboard() {
           input('Item photo (optional)','photo','type="file" accept="image/jpeg,image/png,image/webp"') +
           '<p id="menu-photo-note" hidden></p><label id="menu-photo-remove" class="check" hidden><input name="remove_photo" type="checkbox"> Remove current photo</label>' +
           '<label class="check"><input name="available" type="checkbox" checked> Show on guest menu</label>', 'Save menu item') +
-        table(['Item','Price','Visibility',''],items.map((item) => [
-          text(item.name),money.format(item.price),item.available ? 'Visible' : 'Hidden',action('edit','Edit',record(item.id))
-        ]));
+        action('cancel','Cancel edit','id="menu-cancel" hidden') +
+        '<h3>Menu items</h3>' + (items.length ? '<ul class="menu-management-list">' + items.map((item) =>
+          '<li><div><strong>' + text(item.name) + '</strong><p>' +
+          text(categoryNames.get(item.category_id)) + ' · ' + money.format(item.price) + '</p></div>' +
+          '<span class="menu-item-visibility' + (item.available ? ' is-visible' : '') + '">' +
+          (item.available ? 'Visible' : 'Hidden') + '</span><div class="menu-item-actions">' +
+          action('edit','Edit',record(item.id)) +
+          action('visibility',item.available ? 'Hide' : 'Show',record(item.id)) +
+          action('delete','Delete',record(item.id)) + '</div></li>').join('') + '</ul>' :
+          '<p>No menu items yet.</p>');
       register('category',({ name }) => insert('menu_categories',{ name:name.trim() }),'Category added.');
       let selected;
       let upload;
@@ -614,11 +622,33 @@ async function staffDashboard() {
         if (selected) await update('menu_items',selected.id,item);
         else await insert('menu_items',item);
       },'Menu item saved.');
-      onActions(({ id }) => {
+      onActions(async ({ action: change, id }) => {
+        const editor = select('#item');
+        if (change === 'cancel') {
+          selected = upload = undefined;
+          editor.reset();
+          select('#menu-photo-note').hidden = true;
+          select('#menu-photo-remove').hidden = true;
+          select('#menu-cancel').hidden = true;
+          select('#menu-heading').textContent = 'Add a menu item';
+          editor.elements.name.focus();
+          return;
+        }
         const item = items.find((row) => String(row.id) === id);
+        if (!item) return;
+        if (change === 'delete') {
+          if (!window.confirm('Permanently delete “' + item.name + '” from the menu?')) return;
+          await api('/rest/v1/menu_items?id=eq.' + encodeURIComponent(id), { method:'DELETE' });
+          if (session && current === 'Menu') await show('Menu','Menu item deleted.');
+          return;
+        }
+        if (change === 'visibility') {
+          await update('menu_items',id,{ available:!item.available });
+          if (session && current === 'Menu') await show('Menu',item.available ? 'Item hidden from the guest menu.' : 'Item shown on the guest menu.');
+          return;
+        }
         selected = item;
         upload = undefined;
-        const editor = select('#item');
         for (const key of ['category_id','name','description','price']) editor.elements[key].value = item[key];
         editor.elements.available.checked = item.available;
         editor.elements.photo.value = '';
@@ -626,6 +656,7 @@ async function staffDashboard() {
         select('#menu-photo-note').textContent = item.photo_path ? 'A photo is attached. Choose a new file to replace it.' : '';
         select('#menu-photo-note').hidden = !item.photo_path;
         select('#menu-photo-remove').hidden = !item.photo_path;
+        select('#menu-cancel').hidden = false;
         select('#menu-heading').textContent = 'Edit ' + item.name;
         editor.elements.name.focus();
       });
