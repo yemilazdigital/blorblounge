@@ -8,14 +8,17 @@
   <title>BilorB Lounge &amp; Restaurant | Olodo, Ibadan</title>
   <link rel="icon" type="image/svg+xml" href="/bilorb-mark.svg">
   <link rel="stylesheet" href="/style.css">
-  <link rel="stylesheet" href="/guest.css?v=20261210-displays">
-  <script type="module" src="/app.js?v=20261210-displays"></script>
+  <link rel="stylesheet" href="/guest.css?v=20261210-hero">
+  <script type="module" src="/app.js?v=20261210-hero"></script>
 </head>
 <body class="guest" data-page="home">
 <a class="skip-link" href="#main">Skip to content</a>
-<header class="guest-header">
+<header class="guest-header home-header">
   <a class="brand wordmark" href="/"><img src="/bilorb-wordmark.svg" width="132" height="53" alt="BilorB"><small>LOUNGE &amp; RESTAURANT</small></a>
-  <nav class="guest-primary-nav" aria-label="Main navigation">
+  <button class="home-menu-toggle" type="button" aria-controls="home-navigation" aria-expanded="false" hidden>
+    <span class="home-menu-icon" aria-hidden="true"></span><span class="home-menu-label">Menu</span>
+  </button>
+  <nav class="guest-primary-nav" id="home-navigation" aria-label="Main navigation">
     <a href="/" aria-current="page">Home</a>
     <a href="/menu">Menu</a>
     <a href="/games">Games</a>
@@ -24,21 +27,30 @@
   <a class="button bright header-book" href="/#book">Book a table</a>
 </header>
 <main id="main">
-  <section id="home-announcements" class="home-announcements" aria-label="Announcements" hidden></section>
   <section class="guest-hero" aria-labelledby="hero-title">
     <div class="hero-copy">
       <p class="label">OLODO, IBADAN</p>
       <h1 id="hero-title">Dine. Unwind.<br><em>Play. Repeat.</em></h1>
       <p>Meet over good food and drinks at BilorB Lounge &amp; Restaurant.</p>
-      <div class="actions"><a class="button bright" href="#book">Book a table</a><a class="button outline" href="/menu">Explore the menu</a></div>
+      <div class="actions hero-actions">
+        <a class="button bright" href="#book">Book a table</a>
+        <a class="button outline" href="/menu">Explore the menu</a>
+      </div>
+      <div class="hero-contacts">
+        <a href="/visit">Okeomi Junction, Olodo</a>
+        <a href="tel:+2347025479682">0702 547 9682</a>
+      </div>
     </div>
     <div class="hero-visual">
       <img class="hero-photo" src="/cocktail.webp" width="800" height="1000" fetchpriority="high" alt="">
-      <img class="hero-emblem" src="/bilorb-mark.svg" width="70" height="70" alt="">
     </div>
   </section>
 
+  <section id="home-announcements" class="home-announcements" aria-label="Announcements" hidden></section>
+
   <section id="home-feature" class="guest-section home-feature" aria-labelledby="home-feature-title" hidden></section>
+
+  <section id="weekly-programme" class="weekly-programme guest-section" aria-labelledby="programme-title" hidden></section>
 
   <section class="guest-story guest-section" aria-labelledby="food-title">
     <div class="story-media"><img src="/table-spread.webp" width="960" height="640" loading="lazy" decoding="async" alt=""></div>

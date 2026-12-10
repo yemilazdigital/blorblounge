@@ -137,8 +137,58 @@ async function loadHomepageDisplay() {
   }
 }
 
+const weekdays = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
+const programmeTypes = { '':'No label', music:'Live music & DJ', games:'Game House', dining:'Food & drinks', special:'Special event' };
+
+async function loadWeeklyProgramme() {
+  try {
+    const events = await rows('weekly_programme','published=eq.true&order=id',{ token:null });
+    if (!events.length) return;
+    const section = select('#weekly-programme');
+    section.innerHTML = '<div class="programme-intro"><h2 id="programme-title">The week <em>at BilorB.</em></h2>' +
+      '<a class="button outline" href="/#book">Book a table</a></div>' +
+      '<ol class="programme-events">' + events.map((event) => {
+        const type = event.event_type && Object.hasOwn(programmeTypes,event.event_type) ? programmeTypes[event.event_type] : '';
+        return '<li class="programme-event"><p class="programme-day">' + text(weekdays[event.id - 1]) + '</p>' +
+          '<div><h3>' + text(event.title) + '</h3>' +
+          (event.description ? '<p class="programme-description">' + text(event.description) + '</p>' : '') + '</div>' +
+          '<div class="programme-meta">' + (event.time_label ? '<p>' + text(event.time_label) + '</p>' : '') +
+          (type ? '<span>' + text(type) + '</span>' : '') + '</div></li>';
+      }).join('') + '</ol>';
+    section.hidden = false;
+  } catch (error) {
+    console.warn('Weekly programme is unavailable.',error.message);
+  }
+}
+
+function setupHomeNavigation() {
+  const header = select('.home-header');
+  const toggle = select('.home-menu-toggle');
+  const nav = select('#home-navigation');
+  if (!header || !toggle || !nav) return;
+  const label = toggle.querySelector('.home-menu-label');
+  function setExpanded(open) {
+    toggle.setAttribute('aria-expanded', String(open));
+    label.textContent = open ? 'Close' : 'Menu';
+  }
+  toggle.hidden = false;
+  header.classList.add('has-menu-toggle');
+  toggle.addEventListener('click', () => setExpanded(toggle.getAttribute('aria-expanded') !== 'true'));
+  header.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || toggle.getAttribute('aria-expanded') !== 'true') return;
+    event.preventDefault();
+    setExpanded(false);
+    toggle.focus();
+  });
+  nav.addEventListener('click', (event) => {
+    if (event.target.closest('a')) setExpanded(false);
+  });
+}
+
 if (page === 'home') {
+  setupHomeNavigation();
   void loadHomepageDisplay();
+  void loadWeeklyProgramme();
   const form = select('#reservation');
   const status = form.querySelector('.status');
   form.elements.visit_date.min = localDay();
@@ -291,7 +341,7 @@ async function staffDashboard() {
   const tabs = select('#tabs');
   const logout = select('#logout');
   const dashboard = select('#dashboard');
-  let profile, current, generation = 0;
+  let profile, current, generation = 0, programmeDay;
   const manager = () => profile.role === 'manager' || profile.role === 'admin';
   const admin = () => profile.role === 'admin';
   const job = () => jobWorkspaces[profile.role] || jobWorkspaces.staff;
@@ -342,6 +392,39 @@ async function staffDashboard() {
         shortcuts.map(([view,title,description]) => '<div class="team-shortcut"><h3>' + text(title) + '</h3><p>' +
           text(description) + '</p>' + action('open', title, 'data-view="' + view + '"') + '</div>').join('') + '</div>';
       onActions((data) => data.action === 'open' ? show(data.view) : handleShift(data));
+    },
+    async 'Weekly Programme'() {
+      const events = await rows('weekly_programme','order=id');
+      if (!events.length) throw new Error('The weekly programme has not been set up yet.');
+      const eventChoices = events.map((event) => option(event.id,
+        weekdays[event.id - 1] + (event.published ? ' · Published' : ' · Hidden')));
+      const typeChoices = Object.entries(programmeTypes).map(([value,label]) => option(value,label));
+      panel.innerHTML = '<h2>Weekly programme</h2><p>Choose a day, enter the event details, and publish it to the homepage.</p>' +
+        form('programme-editor',
+          dropdown('Day','day',eventChoices) +
+          input('Event name','title','maxlength="90"') +
+          input('Time (optional)','time_label','maxlength="50" placeholder="7 pm to 11 pm"') +
+          '<label>Event label<select name="event_type">' + typeChoices.join('') + '</select></label>' +
+          '<label>Details (optional)<textarea name="description" maxlength="240" rows="3"></textarea></label>' +
+          '<label class="check"><input name="published" type="checkbox"> Show on homepage</label>',
+          'Save programme day');
+      const editor = select('#programme-editor');
+      function populate() {
+        const event = events.find((entry) => String(entry.id) === editor.elements.day.value);
+        programmeDay = editor.elements.day.value;
+        for (const field of ['title','time_label','event_type','description']) editor.elements[field].value = event?.[field] || '';
+        editor.elements.published.checked = Boolean(event?.published);
+      }
+      editor.elements.day.value = programmeDay || String(events[0].id);
+      editor.elements.day.addEventListener('change',populate);
+      populate();
+      register('programme-editor', ({ day,published,title,time_label,description,event_type }) => {
+        if (published && !title.trim()) throw new Error('Add an event name before publishing this day.');
+        return update('weekly_programme',day,{
+          title:title.trim(), time_label:time_label.trim(), description:description.trim(),
+          event_type, published:published === 'on'
+        });
+      },'Programme day saved.');
     },
     async 'Work Log'() {
       const work = job();
@@ -656,7 +739,7 @@ async function staffDashboard() {
     if (handlesSales()) daily.push('Sales','Reservations');
     if (job().entries) daily.push('Work Log');
     const groups = [['Daily work',daily]];
-    if (manager()) groups.push(['Management',['Team Activity','Waitresses','Inventory','Reports','Audit']]);
+    if (manager()) groups.push(['Management',['Weekly Programme','Team Activity','Waitresses','Inventory','Reports','Audit']]);
     if (admin()) groups.push(['Administration',['Menu','Homepage','Access']]);
     tabs.innerHTML = groups.map(([label,views]) => '<div class="team-nav-group"><p>' + label + '</p>' +
       views.map((view) => '<button type="button" data-view="' + view + '">' + view + '</button>').join('') + '</div>').join('');

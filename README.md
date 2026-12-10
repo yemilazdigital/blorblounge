@@ -63,3 +63,7 @@ Apply [the job roles migration](supabase/migrations/202612100004_job_roles.sql) 
 | General staff | Existing sales and reservations access, plus a general work log |
 
 Every role can check in and out. Work logs are visible to their author and to managers and admins. The specialist work logs record updates for the team and do not change inventory, book snooker tables, or record payments.
+
+## Weekly programme
+
+Apply [the weekly programme migration](supabase/migrations/202612100005_weekly_programme.sql) before deploying the homepage events section. Admins and managers can open **Management → Weekly Programme** in the Team Portal, select a day, and enter the event, time, details, and optional label. Check **Show on homepage** to publish that day. Only published days appear, and the section stays hidden until at least one day is published. This is a recurring weekly schedule.
