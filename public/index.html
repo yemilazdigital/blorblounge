@@ -8,10 +8,10 @@
   <title>BilorB Lounge &amp; Restaurant | Olodo, Ibadan</title>
   <link rel="icon" type="image/svg+xml" href="/bilorb-mark.svg">
   <link rel="stylesheet" href="/style.css?v=20261210-brand">
-  <link rel="stylesheet" href="/guest.css?v=20261210-masthead">
+  <link rel="stylesheet" href="/guest.css?v=20261210-footer-links">
   <script type="module" src="/app.js?v=20261210-hero"></script>
 </head>
-<body class="guest" data-page="home">
+<body id="top" class="guest" data-page="home">
 <a class="skip-link" href="#main">Skip to content</a>
 <header class="guest-header home-header">
   <a class="brand wordmark home-lockup" href="/">
@@ -56,7 +56,14 @@
 
   <section id="home-feature" class="guest-section home-feature" aria-labelledby="home-feature-title" hidden></section>
 
-  <section id="weekly-programme" class="weekly-programme guest-section" aria-labelledby="programme-title" hidden></section>
+  <div id="whats-on">
+    <section id="weekly-programme" class="weekly-programme guest-section" aria-labelledby="programme-title" hidden></section>
+    <section class="programme-fallback guest-section" aria-labelledby="programme-fallback-title">
+      <h2 id="programme-fallback-title">What’s on at BilorB</h2>
+      <p>Call the lounge for the latest event details.</p>
+      <a class="button" href="tel:+2347025479682">Call 0702 547 9682</a>
+    </section>
+  </div>
 
   <section class="guest-story guest-section" aria-labelledby="food-title">
     <div class="story-media"><img src="/table-spread.webp" width="960" height="640" loading="lazy" decoding="async" alt=""></div>
@@ -67,7 +74,7 @@
     </div>
   </section>
 
-  <section class="guest-story story-lounge guest-section" aria-labelledby="lounge-title">
+  <section id="the-lounge" class="guest-story story-lounge guest-section" aria-labelledby="lounge-title">
     <div class="story-copy">
       <p class="label">THE LOUNGE</p><h2 id="lounge-title">Make an evening of it.</h2>
       <p>Meet up with friends for a drink or get the group together around a table.</p>
@@ -116,24 +123,41 @@
     <h2>See you in <em>Olodo.</em></h2>
     <div class="footer-actions">
       <a class="button bright" href="/#book">Book a table</a>
+      <a class="button outline" href="tel:+2347025479682">Call the lounge</a>
       <a class="button outline" href="https://www.google.com/maps/search/?api=1&amp;query=Okeomi+Junction+Olodo+Iwo+Road+Ibadan">Get directions</a>
     </div>
   </div>
   <div class="footer-details">
-    <a class="brand wordmark" href="/"><img src="/bilorb-wordmark.svg" width="132" height="53" alt="BilorB"><small>LOUNGE &amp; RESTAURANT</small></a>
-    <div class="footer-group">
-      <h3>Visit</h3>
+    <div class="footer-brand">
+      <a class="brand wordmark" href="/"><img src="/bilorb-wordmark.svg" width="132" height="53" alt="BilorB"><small>LOUNGE &amp; RESTAURANT</small></a>
       <address>Okeomi Junction, Olodo, Iwo Road<br>Ibadan, Oyo State, Nigeria</address>
     </div>
+    <nav class="footer-links" aria-label="Footer navigation">
+      <div class="footer-group">
+        <h3>Explore</h3>
+        <a href="/">Home</a>
+        <a href="/#the-lounge">The lounge</a>
+        <a href="/games">Game House &amp; snooker</a>
+        <a href="/#whats-on">What’s on</a>
+      </div>
+      <div class="footer-group">
+        <h3>Dining &amp; visits</h3>
+        <a href="/menu">Food &amp; drinks menu</a>
+        <a href="/#book">Table reservations</a>
+        <a href="tel:+2347025479682">Group enquiries</a>
+        <a href="/visit">Find us</a>
+      </div>
+    </nav>
     <div class="footer-group">
       <h3>Get in touch</h3>
       <a href="tel:+2347025479682">0702 547 9682</a>
       <a href="mailto:bilorblounge@gmail.com">bilorblounge@gmail.com</a>
     </div>
   </div>
-  <nav class="footer-nav" aria-label="Footer navigation">
-    <a href="/">Home</a><a href="/menu">Food &amp; drinks</a><a href="/games">Games</a><a href="/visit">Find us</a>
-  </nav>
+  <div class="footer-bottom">
+    <small>&copy; BilorB Lounge &amp; Restaurant</small>
+    <a href="#top">Back to top <span aria-hidden="true">↑</span></a>
+  </div>
 </footer>
 <nav class="mobile-actions" aria-label="Quick actions"><a href="/menu">View menu</a><a href="#book">Book a table</a></nav>
 </body>
