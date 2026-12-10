@@ -58,6 +58,73 @@ const imageTypes = { 'image/jpeg':'jpg', 'image/png':'png', 'image/webp':'webp' 
 const validImageName = /^[0-9a-f-]{36}\.(jpg|png|webp)$/;
 const publishedImage = (bucket,name) => validImageName.test(name ?? '') ?
   config.url + featureMedia + '/public/' + bucket + '/' + name : '';
+const builtInHeroPhotos = ['cocktail.webp','table-spread.webp','lounge-evening.webp','snooker-room.webp'];
+const heroPhotoUrl = (name) => builtInHeroPhotos.includes(name) ? '/' + name : publishedImage('homepage-media',name);
+
+async function setupHeroSlideshow() {
+  const visual = select('.hero-visual');
+  const controls = select('.hero-slide-controls');
+  if (!visual || !controls) return;
+
+  let photos = builtInHeroPhotos.map(heroPhotoUrl);
+  try {
+    const slides = await rows('homepage_hero_slides','published=eq.true&order=sort_order,id',{ token:null });
+    photos = slides.map(({ image_path }) => heroPhotoUrl(image_path)).filter(Boolean);
+  } catch (error) {
+    console.warn('Using built-in homepage photos.', error.message);
+  }
+  if (!photos.length) {
+    visual.hidden = true;
+    return;
+  }
+
+  const motion = matchMedia('(prefers-reduced-motion: reduce)');
+  const pauseButton = controls.querySelector('[data-slide="pause"]');
+  const count = controls.querySelector('.hero-slide-count');
+  let paused = motion.matches;
+  let index = 0;
+  let version = 0;
+  let timer;
+  const stop = () => clearTimeout(timer);
+  const schedule = () => {
+    stop();
+    if (!paused && !document.hidden && photos.length > 1) timer = setTimeout(() => show(index + 1), 7000);
+  };
+  async function show(next) {
+    stop();
+    index = (next + photos.length) % photos.length;
+    const current = index;
+    const request = ++version;
+    const photo = new Image();
+    photo.className = 'hero-photo hero-photo-enter';
+    photo.alt = '';
+    photo.src = photos[current];
+    try {
+      await photo.decode();
+      if (request !== version) return;
+      if (visual.firstElementChild.src !== photo.src) visual.replaceChildren(photo);
+      count.textContent = (current + 1) + ' / ' + photos.length;
+    } catch (error) {
+      console.warn('A homepage photo could not load.', error.message);
+    }
+    if (request === version) schedule();
+  }
+  function setPaused(value) {
+    paused = value;
+    pauseButton.textContent = paused ? 'Play' : 'Pause';
+    schedule();
+  }
+  if (photos.length > 1) {
+    controls.hidden = false;
+    controls.querySelector('[data-slide="previous"]').addEventListener('click', () => show(index - 1));
+    controls.querySelector('[data-slide="next"]').addEventListener('click', () => show(index + 1));
+    pauseButton.addEventListener('click', () => setPaused(!paused));
+    document.addEventListener('visibilitychange', schedule);
+    motion.addEventListener('change', (event) => setPaused(event.matches));
+    setPaused(paused);
+  }
+  await show(0);
+}
 
 async function uploadDisplayImage(bucket, file) {
   const extension = imageTypes[file.type];
@@ -187,6 +254,7 @@ function setupHomeNavigation() {
 
 if (page === 'home') {
   setupHomeNavigation();
+  void setupHeroSlideshow();
   void loadHomepageDisplay();
   void loadWeeklyProgramme();
   const form = select('#reservation');
@@ -661,6 +729,45 @@ async function staffDashboard() {
         editor.elements.name.focus();
       });
     },
+    async 'Hero photos'() {
+      const slides = await rows('homepage_hero_slides','order=sort_order,id');
+      const photoField = (label, required = '') => input(label,'picture',
+        'type="file" accept="image/jpeg,image/png,image/webp" ' + required);
+      const orderField = (value) => input('Display order','sort_order',
+        'type="number" min="1" max="9999" step="1" required value="' + value + '"');
+      const visibility = (published) => '<label class="check"><input name="published" type="checkbox"' +
+        (published ? ' checked' : '') + '> Show on homepage</label>';
+      const nextOrder = Math.min(9999, (slides.at(-1)?.sort_order ?? 0) + 10);
+      panel.innerHTML = '<h2>Homepage hero photos</h2><p>Photos rotate in display order, starting with the lowest number. Upload a JPEG, PNG or WebP up to 3 MB.</p>' +
+        '<section class="display-editor"><h3>Add a photo</h3>' +
+        form('hero-add', photoField('New photo','required') + orderField(nextOrder) + visibility(true), 'Add photo') +
+        '</section><h3>Slideshow photos</h3>' + slides.map((slide, index) =>
+          '<details class="display-editor hero-slide-editor"><summary>Photo ' + (index + 1) +
+          (slide.published ? ' · Visible' : ' · Hidden') + '</summary>' +
+          '<img src="' + text(heroPhotoUrl(slide.image_path)) + '" alt="Current photo" loading="lazy">' +
+          form('hero-slide-' + slide.id, photoField('Replace photo (optional)') + orderField(slide.sort_order) +
+            visibility(slide.published), 'Save photo') + '</details>').join('');
+      const saveSlide = (id) => {
+        let upload;
+        return async ({ picture,sort_order,published }) => {
+          const slide = { sort_order:Number(sort_order), published:published === 'on' };
+          if (picture?.size) {
+            if (!upload || picture.name !== upload.file.name || picture.size !== upload.file.size ||
+                picture.lastModified !== upload.file.lastModified) {
+              upload = { file:picture, name:await uploadDisplayImage('homepage-media',picture) };
+            }
+            slide.image_path = upload.name;
+          }
+          if (id) await update('homepage_hero_slides',id,slide);
+          else {
+            if (!slide.image_path) throw new Error('Choose a photo to upload.');
+            await insert('homepage_hero_slides',slide);
+          }
+        };
+      };
+      register('hero-add',saveSlide(),'Hero photo added.');
+      slides.forEach(({ id }) => register('hero-slide-' + id,saveSlide(id),'Hero photo saved.'));
+    },
     async Homepage() {
       const [display] = await rows('homepage_display', 'id=eq.1');
       if (!display) throw new Error('Homepage display setup is missing.');
@@ -771,7 +878,7 @@ async function staffDashboard() {
     if (job().entries) daily.push('Work Log');
     const groups = [['Daily work',daily]];
     if (manager()) groups.push(['Management',['Weekly Programme','Team Activity','Waitresses','Inventory','Reports','Audit']]);
-    if (admin()) groups.push(['Administration',['Menu','Homepage','Access']]);
+    if (admin()) groups.push(['Administration',['Menu','Homepage','Hero photos','Access']]);
     tabs.innerHTML = groups.map(([label,views]) => '<div class="team-nav-group"><p>' + label + '</p>' +
       views.map((view) => '<button type="button" data-view="' + view + '">' + view + '</button>').join('') + '</div>').join('');
     tabs.onclick = (event) => { if (event.target.dataset.view) void show(event.target.dataset.view); };

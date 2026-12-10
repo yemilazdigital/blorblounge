@@ -8,8 +8,8 @@
   <title>BilorB Lounge &amp; Restaurant | Olodo, Ibadan</title>
   <link rel="icon" type="image/svg+xml" href="/bilorb-mark.svg">
   <link rel="stylesheet" href="/style.css?v=20261210-brand">
-  <link rel="stylesheet" href="/guest.css?v=20261210-fixed-home-header">
-  <script type="module" src="/app.js?v=20261210-hero"></script>
+  <link rel="stylesheet" href="/guest.css?v=20261210-hero-slides">
+  <script type="module" src="/app.js?v=20261210-hero-slides"></script>
 </head>
 <body id="top" class="guest" data-page="home">
 <a class="skip-link" href="#main">Skip to content</a>
@@ -43,12 +43,15 @@
         <div><span>Find us</span><a href="/visit">Okeomi Junction, Olodo</a></div>
         <div><span>Reservations</span><a href="tel:+2347025479682">0702 547 9682</a></div>
       </div>
+      <div class="hero-slide-controls" role="group" aria-label="Homepage photos" hidden>
+        <button type="button" data-slide="previous" aria-label="Previous photo">←</button>
+        <span class="hero-slide-count" aria-hidden="true"></span>
+        <button type="button" data-slide="next" aria-label="Next photo">→</button>
+        <button type="button" data-slide="pause">Pause</button>
+      </div>
     </div>
-    <div class="hero-visual">
-      <picture>
-        <source media="(max-width: 620px)" srcset="/table-spread.webp">
-        <img class="hero-photo" src="/cocktail.webp" width="800" height="1000" fetchpriority="high" alt="">
-      </picture>
+    <div class="hero-visual" aria-hidden="true">
+      <img class="hero-photo" src="/cocktail.webp" width="800" height="1000" fetchpriority="high" alt="">
     </div>
   </section>
 

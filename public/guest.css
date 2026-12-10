@@ -655,6 +655,29 @@
 .guest[data-page="home"] .hero-copy .label { color: #ffe287; }
 .guest[data-page="home"] .hero-copy > p:not(.label) { max-width: 37ch; }
 .hero-actions { gap: .65rem; }
+.hero-slide-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .4rem;
+  margin-top: 1rem;
+  color: var(--ivory);
+}
+.hero-slide-controls button {
+  min-width: 44px;
+  min-height: 44px;
+  padding-inline: .7rem;
+  border: 1px solid #a7e3ed80;
+  border-radius: .4rem;
+  color: inherit;
+  background: #032b37;
+}
+.hero-slide-controls button:hover { background: #075264; }
+.hero-slide-count { min-width: 3rem; text-align: center; font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: no-preference) {
+  .hero-photo-enter { animation: hero-photo-enter .45s ease-out; }
+  @keyframes hero-photo-enter { from { opacity: .4; } to { opacity: 1; } }
+}
 .hero-contacts {
   display: flex;
   flex-wrap: wrap;

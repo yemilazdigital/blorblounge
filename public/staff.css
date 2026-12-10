@@ -70,6 +70,15 @@
 .staff-content #menu-cancel:hover { background: var(--brand-mist); }
 .staff-content .menu-item-actions [data-action="delete"] { color: #8b2924; }
 .staff-content #menu-cancel { margin-top: .5rem; }
+.hero-slide-editor summary { cursor: pointer; font-weight: 700; }
+.hero-slide-editor img {
+  display: block;
+  width: min(100%, 16rem);
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: .4rem;
+  margin-block: .75rem;
+}
 .staff-content #tabs { gap: .6rem; margin-bottom: 1rem; padding: .35rem; }
 .staff-content .table-wrap { border: 1px solid var(--brand-line); border-radius: .35rem; }
 .staff-content th { background: var(--brand-mist); }
