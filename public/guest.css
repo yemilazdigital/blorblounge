@@ -655,3 +655,61 @@
   .guest[data-page="home"] .hero-copy h1 { font-size: clamp(2.85rem, 10vw, 4.1rem); }
   .hero-actions { margin-top: 1.35rem; }
 }
+
+.guest-header.home-header {
+  padding-block: clamp(.85rem, 1.7vw, 1.25rem);
+  background: linear-gradient(180deg,#032b37f0,#032b375c);
+  border-bottom-color: #d4e8e74a;
+}
+header .brand.home-lockup {
+  grid-template-columns: auto auto;
+  align-items: center;
+  justify-items: start;
+  gap: clamp(.55rem, 1.5vw, .9rem);
+}
+.home-brand-tile {
+  display: grid;
+  place-items: center;
+  width: clamp(2.45rem, 5vw, 3.25rem);
+  aspect-ratio: 1;
+  background: var(--brand-citrus);
+  border-radius: .6rem;
+}
+.home-header .home-brand-tile img { width: 82%; height: auto; filter: none; }
+.home-brand-name { display: grid; gap: .17rem; }
+.home-header .home-brand-name img { width: clamp(5.7rem, 8.5vw, 7.8rem); }
+.home-header .home-brand-name small { font-size: clamp(.43rem, 1vw, .53rem); }
+.guest[data-page="home"] .hero-visual { inset-inline-start: 30%; }
+.guest[data-page="home"] .hero-photo { object-position: center 47%; }
+.guest[data-page="home"] .guest-hero::after {
+  background: linear-gradient(90deg,#05313c 1%,#05313cf0 34%,#05313c68 67%,#05313c0a 100%);
+}
+.hero-actions .button { min-height: 50px; padding-inline: 1.25rem; }
+.hero-actions .outline { border-color: #c5e1e2a0; background: #032b374a; }
+.hero-actions .outline:hover { background: #004657; }
+.hero-contacts {
+  display: grid;
+  grid-template-columns: minmax(0,1.2fr) minmax(0,1fr);
+  gap: 1rem 1.4rem;
+}
+.hero-contacts div { display: grid; align-content: start; gap: .3rem; }
+.hero-contacts span {
+  color: #a7e3ed;
+  font-size: .76rem;
+  font-weight: 750;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+}
+.hero-contacts a { color: #f6f1e3; line-height: 1.45; }
+@media (max-width:620px) {
+  .guest[data-page="home"] .hero-visual { inset-inline-start: 0; }
+  .guest[data-page="home"] .hero-photo { object-position: 53% 17%; }
+  .guest[data-page="home"] .guest-hero::after {
+    background: linear-gradient(0deg,#06313ded 8%,#06313de8 38%,#06313d68 76%,#06313d24 100%);
+  }
+  .guest[data-page="home"] .hero-copy { padding-top: clamp(10.5rem, 32svh, 16rem); }
+  .hero-actions { display: grid; grid-template-columns: 1fr 1fr; align-items: stretch; gap: .5rem; }
+  .hero-actions .button { padding-inline: .4rem; font-size: .9rem; text-align: center; }
+  .hero-contacts { gap: .55rem; }
+  .hero-contacts a { font-size: .9rem; }
+}
