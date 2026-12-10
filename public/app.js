@@ -251,6 +251,28 @@ const dateField = (label, name) => input(label, name, 'type="date" required valu
 const nameField = () => input('Name', 'name', 'maxlength="100" required');
 const notesField = () => '<label>Notes <span>(optional)</span><textarea name="notes" maxlength="500" rows="2"></textarea></label>';
 
+const jobWorkspaces = {
+  admin: { label:'Admin', title:'Administration overview' },
+  manager: { label:'Manager', title:'Manager overview' },
+  staff: { label:'General staff', title:'Shift workspace', entries:['Shift update','Issue','Handover'] },
+  snooker_attendant: { label:'Snooker attendant', title:'Game House desk', entries:['Table session','Equipment issue','Handover'],
+    guidance:'Log snooker table use, equipment issues and handover notes.' },
+  cashier: { label:'Cashier', title:'Cashier desk', entries:['Till handover','Payment issue','Handover'],
+    guidance:'Record payments in Sales. Use your work log for till handovers and payment issues.' },
+  waitress: { label:'Waitress', title:'Table service', entries:['Table service','Guest request','Handover'],
+    guidance:'Record service updates and handover notes. The cashier records payments.' },
+  cook: { label:'Cook', title:'Kitchen prep', entries:['Prep update','Ingredient shortage','Handover'],
+    guidance:'Log prep updates and let the team know about ingredient shortages.' },
+  driver: { label:'Driver', title:'Transport desk', entries:['Trip completed','Vehicle issue','Handover'],
+    guidance:'Record completed trips, vehicle issues and handover notes.' },
+  security: { label:'Security', title:'Security desk', entries:['Patrol update','Incident','Handover'],
+    guidance:'Record patrol updates, incidents and handover notes.' },
+  bartender: { label:'Bartender', title:'Bar station', entries:['Bar service','Stock shortage','Handover'],
+    guidance:'Log bar service updates and flag stock shortages for a manager.' },
+  chef: { label:'Chef', title:'Kitchen lead', entries:['Kitchen update','Ingredient shortage','Handover'],
+    guidance:'Record kitchen updates, ingredient shortages and shift handovers.' }
+};
+
 async function staffDashboard() {
   const login = select('#login');
   const passwordInput = select('#team-password');
@@ -272,6 +294,8 @@ async function staffDashboard() {
   let profile, current, generation = 0;
   const manager = () => profile.role === 'manager' || profile.role === 'admin';
   const admin = () => profile.role === 'admin';
+  const job = () => jobWorkspaces[profile.role] || jobWorkspaces.staff;
+  const handlesSales = () => manager() || ['cashier','staff'].includes(profile.role);
   const form = (id, fields, label) => '<form id="' + id + '">' + fields + button(label, 'type="submit"') + '</form>';
   const action = (id, label, data = '') => button(label, 'type="button" data-action="' + id + '" ' + data);
   const record = (id) => 'data-id="' + text(id) + '"';
@@ -308,16 +332,35 @@ async function staffDashboard() {
   const views = {
     async Overview() {
       const shift = await getOpenShift();
-      const shortcuts = [
-        ['Sales','Record a sale','Enter a payment under the registered waitress.'],
-        ['Attendance','View shifts','Review your check-in and check-out history.']
-      ];
+      const shortcuts = [['Attendance','View shifts','Review check-in and check-out history.']];
+      if (handlesSales()) shortcuts.unshift(['Sales','Record a sale','Enter a payment under the registered waitress.']);
+      if (job().entries) shortcuts.unshift(['Work Log','Open work log',job().guidance || 'Record a shift update, issue, or handover.']);
       if (manager()) shortcuts.push(['Inventory','Manage stock','Check quantities and record stock movements.']);
-      if (admin()) shortcuts.push(['Menu','Update the menu','Add items, change prices, or hide sold-out dishes.']);
-      panel.innerHTML = '<h2>Overview</h2>' + dutyCard(shift) + '<div class="team-shortcuts">' +
+      if (manager()) shortcuts.push(['Team Activity','Review team activity','See reports and handovers submitted by the team.']);
+      if (admin()) shortcuts.push(['Access','Manage staff roles','Register staff accounts or assign a job role.']);
+      panel.innerHTML = '<h2>' + text(job().title) + '</h2>' + dutyCard(shift) + '<div class="team-shortcuts">' +
         shortcuts.map(([view,title,description]) => '<div class="team-shortcut"><h3>' + text(title) + '</h3><p>' +
           text(description) + '</p>' + action('open', title, 'data-view="' + view + '"') + '</div>').join('') + '</div>';
       onActions((data) => data.action === 'open' ? show(data.view) : handleShift(data));
+    },
+    async 'Work Log'() {
+      const work = job();
+      const entries = await rows('job_logs', 'staff_id=eq.' + profile.id + '&' + recent('created_at.desc'));
+      panel.innerHTML = '<h2>' + text(work.title) + ' work log</h2>' +
+        (work.guidance ? '<p>' + text(work.guidance) + '</p>' : '') +
+        form('job-log', dropdown('Entry type','entry_type',work.entries.map((entry) => option(entry,entry))) +
+          '<label>Update<textarea name="notes" maxlength="1000" rows="4" required></textarea></label>', 'Save work log') +
+        '<h3>Your recent entries</h3>' + table(['Time','Type','Update'], entries.map((entry) => [
+          text(moment.format(new Date(entry.created_at))),text(entry.entry_type),text(entry.notes)
+        ]));
+      register('job-log', ({ entry_type,notes }) => insert('job_logs',{ entry_type,notes:notes.trim() }), 'Work log saved.');
+    },
+    async 'Team Activity'() {
+      const list = await rows('job_logs', 'select=*,staff_profiles(name)&' + recent('created_at.desc'));
+      panel.innerHTML = '<h2>Team activity</h2>' + table(['Time','Staff member','Job role','Type','Update'],list.map((entry) => [
+        text(moment.format(new Date(entry.created_at))),text(entry.staff_profiles?.name),text(jobWorkspaces[entry.job_role]?.label),
+        text(entry.entry_type),text(entry.notes)
+      ]));
     },
     async Sales() {
       const [waitresses, sales] = await Promise.all([
@@ -563,22 +606,26 @@ async function staffDashboard() {
     },
     async Access() {
       const people = await rows('staff_profiles', 'order=name');
-      panel.innerHTML = '<h2>Staff accounts</h2><p>Create and confirm the sign-in account in Supabase first.</p>' +
-        form('staff-profile', input('Work email','work_email','type="email" required') +
+      const others = people.filter((person) => person.id !== profile.id);
+      const roleOptions = Object.entries(jobWorkspaces).map(([key,work]) => option(key,work.label));
+      panel.innerHTML = '<h2>Staff accounts and roles</h2><p>Create and confirm the sign-in account in Supabase first.</p>' +
+        '<h3>Register staff account</h3>' + form('staff-profile', input('Work email','work_email','type="email" required') +
           input('Name','display_name','maxlength="100" required') +
-          dropdown('Role','access_role',['staff','manager','admin'].map((r) => option(r,r))), 'Register staff account') +
-        table(['Name','Role',''],people.map((p) => [
-          text(p.name),text(p.role),p.id === profile.id ? 'Your account' : action('role','Change role',record(p.id))
+          dropdown('Job role','access_role',roleOptions), 'Register staff account') +
+        (others.length ? '<h3>Assign a job role</h3>' + form('assign-job-role',
+          dropdown('Staff member','person_id',others.map((person) => option(person.id,person.name))) +
+          dropdown('New job role','new_role',roleOptions),'Save role') : '') +
+        '<h3>Team roster</h3>' + table(['Name','Role'],people.map((person) => [
+          text(person.name) + (person.id === profile.id ? ' (you)' : ''),text(jobWorkspaces[person.role]?.label || person.role)
         ]));
       register('staff-profile', (data) => rpc('register_staff',data), 'Staff account registered.');
-      onActions(async ({ id }) => {
-        const person = people.find((p) => p.id === id);
-        const role = window.prompt('Choose staff, manager, or admin',person.role)?.trim().toLowerCase();
-        if (!role) return;
-        if (!['staff','manager','admin'].includes(role)) throw new Error('Choose staff, manager, or admin.');
-        await update('staff_profiles',id,{ role });
-        await show(current,'Role updated.');
-      });
+      if (others.length) {
+        const assignment = select('#assign-job-role');
+        assignment.elements.person_id.addEventListener('change', () => {
+          assignment.elements.new_role.value = others.find((person) => person.id === assignment.elements.person_id.value)?.role || '';
+        });
+        register('assign-job-role', ({person_id,new_role}) => update('staff_profiles',person_id,{role:new_role}), 'Role updated.');
+      }
     }
   };
   async function show(view, message = '') {
@@ -604,9 +651,12 @@ async function staffDashboard() {
     login.hidden = true;
     logout.hidden = false;
     dashboard.hidden = false;
-    select('#identity').textContent = profile.name + ' · ' + profile.role;
-    const groups = [['Daily work',['Overview','Sales','Attendance','Reservations']]];
-    if (manager()) groups.push(['Management',['Waitresses','Inventory','Reports','Audit']]);
+    select('#identity').textContent = profile.name + ' · ' + job().label;
+    const daily = ['Overview','Attendance'];
+    if (handlesSales()) daily.push('Sales','Reservations');
+    if (job().entries) daily.push('Work Log');
+    const groups = [['Daily work',daily]];
+    if (manager()) groups.push(['Management',['Team Activity','Waitresses','Inventory','Reports','Audit']]);
     if (admin()) groups.push(['Administration',['Menu','Homepage','Access']]);
     tabs.innerHTML = groups.map(([label,views]) => '<div class="team-nav-group"><p>' + label + '</p>' +
       views.map((view) => '<button type="button" data-view="' + view + '">' + view + '</button>').join('') + '</div>').join('');
