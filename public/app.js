@@ -47,7 +47,80 @@ function submit(form, status, action) {
   });
 }
 
+const featureThemes = { teal:'Deep teal', cream:'Alabaster', gold:'Warm gold', sage:'Soft sage' };
+const featureLayouts = { 'image-left':'Picture on the left', 'image-right':'Picture on the right' };
+const featureLinks = { '':'No button', '/#book':'Book a table', '/menu':'View menu', '/games':'Explore games', '/visit':'Find us' };
+const featureMedia = '/storage/v1/object';
+const imageTypes = { 'image/jpeg':'jpg', 'image/png':'png', 'image/webp':'webp' };
+
+function featureMarkup(display) {
+  const layout = Object.hasOwn(featureLayouts, display.feature_layout) ? display.feature_layout : 'image-right';
+  const theme = Object.hasOwn(featureThemes, display.feature_theme) ? display.feature_theme : 'teal';
+  const link = Object.hasOwn(featureLinks, display.feature_link) ? display.feature_link : '';
+  const image = /^[0-9a-f-]{36}\.(jpg|png|webp)$/.test(display.feature_image ?? '') ?
+    '<img src="' + text(config.url + featureMedia + '/public/homepage-media/' + display.feature_image) +
+      '" alt="' + text(display.feature_alt) + '" loading="lazy" decoding="async">' : '';
+  return '<div class="feature-card theme-' + theme + ' ' + layout + (image ? '' : ' feature-text-only') + '">' + image +
+    '<div class="feature-copy"><h2 id="home-feature-title">' + text(display.feature_title) + '</h2>' +
+    (display.feature_text ? '<p>' + text(display.feature_text) + '</p>' : '') +
+    (link ? '<a class="button" href="' + link + '">' + featureLinks[link] + '</a>' : '') + '</div></div>';
+}
+
+function showAnnouncements(messages, direction) {
+  const region = select('#home-announcements');
+  region.dataset.direction = direction === 'right' ? 'right' : 'left';
+  region.innerHTML = '<div class="announcement-window"></div><div class="announcement-actions">' +
+    '<button type="button" class="ticker-pause">Pause</button>' +
+    (messages.length > 1 ? '<button type="button" class="ticker-next">Next</button>' : '') + '</div>';
+  const viewport = region.querySelector('.announcement-window');
+  const pause = region.querySelector('.ticker-pause');
+  const motion = matchMedia('(prefers-reduced-motion: reduce)');
+  let index = 0;
+  let paused = false;
+
+  function render() {
+    const line = document.createElement('span');
+    line.className = 'announcement-text';
+    line.textContent = messages[index];
+    line.addEventListener('animationend', next, { once: true });
+    viewport.replaceChildren(line);
+  }
+  function next() {
+    index = (index + 1) % messages.length;
+    render();
+  }
+  function syncMotion() {
+    pause.hidden = motion.matches;
+    region.classList.toggle('ticker-paused', paused);
+    pause.textContent = paused ? 'Resume' : 'Pause';
+  }
+  region.querySelector('.ticker-next')?.addEventListener('click', next);
+  pause.addEventListener('click', () => { paused = !paused; syncMotion(); });
+  motion.addEventListener('change', syncMotion);
+  syncMotion();
+  region.hidden = false;
+  render();
+}
+
+async function loadHomepageDisplay() {
+  try {
+    const display = await rpc('read_homepage_display', {}, { token:null });
+    if (!display) return;
+    if (display.ticker_enabled && display.announcements.length) {
+      showAnnouncements(display.announcements, display.ticker_direction);
+    }
+    if (display.feature_enabled && display.feature_title) {
+      const feature = select('#home-feature');
+      feature.innerHTML = featureMarkup(display);
+      feature.hidden = false;
+    }
+  } catch (error) {
+    console.warn('Homepage displays are unavailable.', error.message);
+  }
+}
+
 if (page === 'home') {
+  void loadHomepageDisplay();
   const form = select('#reservation');
   const status = form.querySelector('.status');
   form.elements.visit_date.min = localDay();
@@ -382,6 +455,71 @@ async function staffDashboard() {
         editor.elements.name.focus();
       });
     },
+    async Homepage() {
+      const [display] = await rows('homepage_display', 'id=eq.1');
+      if (!display) throw new Error('Homepage display setup is missing.');
+      const choices = (values, current) => Object.entries(values).map(([value,label]) =>
+        '<option value="' + text(value) + '"' + (value === current ? ' selected' : '') + '>' + text(label) + '</option>').join('');
+      const toggle = (name, label, enabled) => '<label class="check"><input type="checkbox" name="' + name +
+        '"' + (enabled ? ' checked' : '') + '> ' + label + '</label>';
+      const field = (name, label, values) => '<label>' + label + '<select name="' + name + '">' +
+        choices(values, display[name]) + '</select></label>';
+      panel.innerHTML = '<h2>Homepage displays</h2>' + form('home-display',
+        '<section class="display-editor"><h3>Moving announcements</h3>' +
+        toggle('ticker_enabled','Show announcements on the homepage',display.ticker_enabled) +
+        '<label>Messages <span>One sentence per line, up to 10. Maximum 140 characters per line.</span>' +
+        '<textarea name="announcements" rows="5" maxlength="1410">' + text(display.announcements.join('\n')) + '</textarea></label>' +
+        field('ticker_direction','Direction',{left:'Right to left',right:'Left to right'}) +
+        '</section><section class="display-editor"><h3>Featured display</h3>' +
+        toggle('feature_enabled','Show featured display',display.feature_enabled) +
+        input('Heading','feature_title','maxlength="90" value="' + text(display.feature_title) + '"') +
+        '<label>Display text<textarea name="feature_text" rows="4" maxlength="500">' + text(display.feature_text) + '</textarea></label>' +
+        '<div class="display-choices">' + field('feature_theme','Color',featureThemes) +
+        field('feature_layout','Picture placement',featureLayouts) + '</div>' +
+        field('feature_link','Button link',featureLinks) +
+        input('Picture (JPEG, PNG or WebP, up to 3 MB)','picture','type="file" accept="image/jpeg,image/png,image/webp"') +
+        (display.feature_image ? toggle('remove_picture','Remove current picture',false) : '') +
+        input('Picture description','feature_alt','maxlength="160" value="' + text(display.feature_alt) + '"') +
+        '</section>','Save homepage displays');
+
+      const editor = select('#home-display');
+      let uploadedFile, uploadedName;
+      submit(editor, status, async (data) => {
+        const { picture, remove_picture, announcements, ...settings } = data;
+        const messages = announcements.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+        if (messages.length > 10 || messages.some((line) => line.length > 140)) {
+          throw new Error('Use up to 10 messages, with no more than 140 characters on each line.');
+        }
+        const edited = {
+          ...settings,
+          ticker_enabled: settings.ticker_enabled === 'on',
+          feature_enabled: settings.feature_enabled === 'on',
+          announcements: messages,
+          feature_title: settings.feature_title.trim(),
+          feature_image: remove_picture ? null : display.feature_image
+        };
+        if (edited.ticker_enabled && !messages.length) throw new Error('Enter an announcement or turn off the announcement strip.');
+        if (edited.feature_enabled && !edited.feature_title) throw new Error('Add a heading for the featured display.');
+        if (picture?.size) {
+          const extension = imageTypes[picture.type];
+          if (!extension || picture.size > 3145728) throw new Error('Choose a JPEG, PNG or WebP image under 3 MB.');
+          if (picture.name !== uploadedFile?.name || picture.size !== uploadedFile?.size ||
+              picture.lastModified !== uploadedFile?.lastModified) {
+            const fileName = crypto.randomUUID() + '.' + extension;
+            const upload = await fetch(config.url + featureMedia + '/homepage-media/' + fileName, {
+              method:'POST', body:picture,
+              headers:{ apikey:config.key, Authorization:'Bearer ' + session.access_token, 'Content-Type':picture.type }
+            });
+            if (!upload.ok) throw new Error('The picture could not be uploaded. Try again.');
+            uploadedFile = picture;
+            uploadedName = fileName;
+          }
+          edited.feature_image = uploadedName;
+        }
+        await update('homepage_display', 1, edited);
+        if (session && current === 'Homepage') await show('Homepage','Homepage displays saved.');
+      });
+    },
     async Access() {
       const people = await rows('staff_profiles', 'order=name');
       panel.innerHTML = '<h2>Staff accounts</h2><p>Create and confirm the sign-in account in Supabase first.</p>' +
@@ -428,7 +566,7 @@ async function staffDashboard() {
     select('#identity').textContent = profile.name + ' · ' + profile.role;
     const groups = [['Daily work',['Overview','Sales','Attendance','Reservations']]];
     if (manager()) groups.push(['Management',['Waitresses','Inventory','Reports','Audit']]);
-    if (admin()) groups.push(['Administration',['Menu','Access']]);
+    if (admin()) groups.push(['Administration',['Menu','Homepage','Access']]);
     tabs.innerHTML = groups.map(([label,views]) => '<div class="team-nav-group"><p>' + label + '</p>' +
       views.map((view) => '<button type="button" data-view="' + view + '">' + view + '</button>').join('') + '</div>').join('');
     tabs.onclick = (event) => { if (event.target.dataset.view) void show(event.target.dataset.view); };

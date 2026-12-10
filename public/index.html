@@ -8,8 +8,8 @@
   <title>BilorB Lounge &amp; Restaurant | Olodo, Ibadan</title>
   <link rel="icon" type="image/svg+xml" href="/bilorb-mark.svg">
   <link rel="stylesheet" href="/style.css">
-  <link rel="stylesheet" href="/guest.css?v=20261210-reservations">
-  <script type="module" src="/app.js"></script>
+  <link rel="stylesheet" href="/guest.css?v=20261210-displays">
+  <script type="module" src="/app.js?v=20261210-displays"></script>
 </head>
 <body class="guest" data-page="home">
 <a class="skip-link" href="#main">Skip to content</a>
@@ -24,6 +24,7 @@
   <a class="button bright header-book" href="/#book">Book a table</a>
 </header>
 <main id="main">
+  <section id="home-announcements" class="home-announcements" aria-label="Announcements" hidden></section>
   <section class="guest-hero" aria-labelledby="hero-title">
     <div class="hero-copy">
       <p class="label">OLODO, IBADAN</p>
@@ -36,6 +37,8 @@
       <img class="hero-emblem" src="/bilorb-mark.svg" width="70" height="70" alt="">
     </div>
   </section>
+
+  <section id="home-feature" class="guest-section home-feature" aria-labelledby="home-feature-title" hidden></section>
 
   <section class="guest-story guest-section" aria-labelledby="food-title">
     <div class="story-media"><img src="/table-spread.webp" width="960" height="640" loading="lazy" decoding="async" alt=""></div>

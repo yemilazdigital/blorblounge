@@ -38,3 +38,9 @@ Test the Pages URL with a sample reservation and separate accounts for each staf
 
 [Cloudflare Pages build settings](https://developers.cloudflare.com/pages/configuration/build-configuration/) · [Git integration](https://developers.cloudflare.com/pages/configuration/git-integration/)
 
+
+## Homepage displays
+
+Apply [the homepage display migration](supabase/migrations/202612100002_homepage_display.sql) in Supabase before deploying this update. This creates the display settings and the public image bucket with admin-only uploads. The displays start turned off.
+
+In the Team Portal, an admin can open **Homepage** under **Administration**. Enter one announcement per line, up to ten. For the featured display, choose the text, color, picture, placement, and optional button. Select the displays to show, then save. Uploaded feature pictures are public. Use JPEG, PNG, or WebP up to 3 MB.
