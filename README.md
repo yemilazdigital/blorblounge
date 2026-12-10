@@ -26,13 +26,17 @@ from auth.users
 where lower(email) = lower('bilorblounge@gmail.com');
 ```
 
-For subsequent team accounts, create the Auth user in Supabase and use the dashboard's Access tab to link it to a staff profile. The Waitresses register is separate from sign-in accounts. Sales staff choose a registered waitress when entering each sale.
+Apply [the staff account provisioning migration](supabase/migrations/202612100009_staff_account_provisioning.sql) before enabling account creation. In **Administration → Access**, an admin sets a staff member’s email, name, role and initial password. The admin shares that password privately. Signed-in team members can update their password under **Account → Change password**. Use **Link existing account** to give an existing confirmed Supabase account a staff profile.
+
+The Waitresses register is separate from sign-in accounts. Sales staff choose a registered waitress when entering each sale.
 
 Bookings are manual requests. Staff call the guest and update the reservation. Opening hours and seating capacity are pending venue confirmation. Inventory changes are recorded manually and the daily report uses the Africa/Lagos business date.
 
 ## Cloudflare Pages
 
 Use GitHub Desktop to publish to `yemilazdigital/blorblounge`. In Cloudflare Pages, connect that repository and select its production branch. Set the build command to `npm run build` and the output directory to `dist`. Configure `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` as build variables. Preview builds without those variables can show the layout without writing to production.
+
+For staff account creation, add the Supabase legacy `service_role` key as the encrypted `SUPABASE_SERVICE_ROLE_KEY` secret in the Pages project's **Settings → Variables and Secrets**, then deploy. The Pages Function uses the secret server-side. The static local preview does not run Pages Functions.
 
 Test the Pages URL with a sample reservation and separate accounts for each staff role. Once the Cloudflare zone is active for `bilorblounge.com`, add the domain in the Pages **Custom domains** settings. Preserve any existing DNS records when moving the nameservers from Namecheap. Scan the printed QR proof against the live site before placing it on tables.
 

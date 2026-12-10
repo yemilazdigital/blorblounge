@@ -817,17 +817,34 @@ async function staffDashboard() {
       const people = await rows('staff_profiles', 'order=name');
       const others = people.filter((person) => person.id !== profile.id);
       const roleOptions = Object.entries(jobWorkspaces).map(([key,work]) => option(key,work.label));
-      panel.innerHTML = '<h2>Staff accounts and roles</h2><p>Create and confirm the sign-in account in Supabase first.</p>' +
-        '<h3>Register staff account</h3>' + form('staff-profile', input('Work email','work_email','type="email" required') +
+      const staffFields = input('Work email','work_email','type="email" maxlength="254" required') +
           input('Name','display_name','maxlength="100" required') +
-          dropdown('Job role','access_role',roleOptions), 'Register staff account') +
+          dropdown('Job role','access_role',roleOptions);
+      panel.innerHTML = '<h2>Staff accounts and roles</h2>' +
+        '<h3>Create a staff account</h3><p>Choose an initial password of at least 12 characters and share it privately with the staff member.</p>' +
+        form('create-staff',staffFields +
+          input('Initial password','password','type="password" autocomplete="new-password" minlength="12" maxlength="72" required'),
+        'Create staff account') +
+        '<details><summary>Link existing account</summary><p>Use this for a confirmed sign-in that already exists in Supabase.</p>' +
+        form('staff-profile',staffFields,'Link staff account') + '</details>' +
         (others.length ? '<h3>Assign a job role</h3>' + form('assign-job-role',
           dropdown('Staff member','person_id',others.map((person) => option(person.id,person.name))) +
           dropdown('New job role','new_role',roleOptions),'Save role') : '') +
         '<h3>Team roster</h3>' + table(['Name','Role'],people.map((person) => [
           text(person.name) + (person.id === profile.id ? ' (you)' : ''),text(jobWorkspaces[person.role]?.label || person.role)
         ]));
-      register('staff-profile', (data) => rpc('register_staff',data), 'Staff account registered.');
+      register('create-staff', async (data) => {
+        const response = await fetch('/api/staff-accounts', {
+          method:'POST',
+          headers:{ Authorization:'Bearer ' + session.access_token, 'Content-Type':'application/json' },
+          body:JSON.stringify(data)
+        });
+        if (response.status !== 201) {
+          const result = await response.json().catch(() => ({}));
+          throw new Error(result.message || 'Staff account creation is unavailable on this deployment.');
+        }
+      }, 'Staff account created. They can sign in with their work email and initial password.');
+      register('staff-profile', (data) => rpc('register_staff',data), 'Staff account linked.');
       if (others.length) {
         const assignment = select('#assign-job-role');
         assignment.elements.person_id.addEventListener('change', () => {
@@ -835,6 +852,19 @@ async function staffDashboard() {
         });
         register('assign-job-role', ({person_id,new_role}) => update('staff_profiles',person_id,{role:new_role}), 'Role updated.');
       }
+    },
+    async 'Change password'() {
+      panel.innerHTML = '<h2>Change your password</h2><p>Choose a new password of at least 12 characters.</p>' +
+        form('change-password',
+          input('Current password','current_password','type="password" autocomplete="current-password" required') +
+          input('New password','password','type="password" autocomplete="new-password" minlength="12" maxlength="72" required') +
+          input('Confirm new password','confirm_password','type="password" autocomplete="new-password" minlength="12" maxlength="72" required'),
+        'Update password');
+      register('change-password', async ({ current_password,password,confirm_password }) => {
+        if (password !== confirm_password) throw new Error('The new passwords do not match.');
+        if (new TextEncoder().encode(password).length > 72) throw new Error('Use a password of at most 72 bytes.');
+        await api('/auth/v1/user',{ method:'PUT',body:{ current_password,password } });
+      },'Password updated.');
     }
   };
   async function show(view, message = '') {
@@ -867,6 +897,7 @@ async function staffDashboard() {
     const groups = [['Daily work',daily]];
     if (manager()) groups.push(['Management',['Weekly Programme','Team Activity','Waitresses','Inventory','Reports','Audit']]);
     if (admin()) groups.push(['Administration',['Menu','Homepage','Hero photos','Access']]);
+    groups.push(['Account',['Change password']]);
     tabs.innerHTML = groups.map(([label,views]) => '<div class="team-nav-group"><p>' + label + '</p>' +
       views.map((view) => '<button type="button" data-view="' + view + '">' + view + '</button>').join('') + '</div>').join('');
     tabs.onclick = (event) => { if (event.target.dataset.view) void show(event.target.dataset.view); };
