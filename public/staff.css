@@ -136,3 +136,67 @@
   .team-shortcuts, .stock-tools { grid-template-columns: minmax(0,1fr); }
   .duty-card { align-items: start; flex-direction: column; }
 }
+
+.staff-header {
+  padding-block: .8rem;
+  background: #0e2827;
+  color: #f9f2df;
+  border-top: 2px solid #c5a775;
+  border-bottom: 1px solid #65867c80;
+}
+.staff-header .wordmark img {
+  width: clamp(6.2rem, 10vw, 7rem);
+  filter: brightness(0) saturate(100%) invert(87%) sepia(25%) saturate(421%) hue-rotate(354deg) brightness(98%) contrast(92%);
+}
+.staff-header nav a { text-underline-offset: .25em; }
+.staff-header #logout { background: #efddba; color: #17372f; }
+[data-page="staff"] main:has(#dashboard[hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, .95fr) minmax(0, 1.05fr);
+}
+[data-page="staff"] main:has(#dashboard[hidden]) .staff-banner {
+  align-items: flex-start;
+  justify-content: center;
+  flex-direction: column-reverse;
+  gap: 1.3rem;
+  padding: clamp(2rem, 7vw, 6.5rem) clamp(1.25rem, 6vw, 6rem);
+}
+[data-page="staff"] main:has(#dashboard[hidden]) .staff-banner h1 { color: #efddba; }
+[data-page="staff"] main:has(#dashboard[hidden]) .staff-content {
+  align-self: center;
+  width: min(100%, 37rem);
+  margin-inline: auto;
+}
+.staff-content .login {
+  margin-inline: auto;
+  width: 100%;
+  max-width: none;
+  padding: clamp(1.3rem, 4vw, 2.65rem);
+  border-color: #d1dccd;
+  box-shadow: 0 .8rem 2.5rem #132e2320;
+}
+.staff-content .login h2 { font-size: clamp(1.95rem, 4vw, 3rem); }
+.staff-content #login > button[type="submit"] { width: 100%; margin-top: .35rem; min-height: 48px; }
+.password-field { display: grid; gap: .3rem; }
+.password-input { display: flex; border: 1px solid #9ca9a0; border-radius: 4px; background: #fffdf8; }
+.password-input:focus-within { outline: 2px solid #23605b; outline-offset: 1px; }
+.password-input input { min-width: 0; border: 0; background: transparent; outline: none; }
+.password-input button {
+  flex: none;
+  border: 0;
+  border-left: 1px solid #d2dcd2;
+  background: #e8efe6;
+  color: #17372f;
+  padding-inline: .7rem;
+  font-size: .85rem;
+  font-weight: 750;
+}
+.password-input button:hover { background: #d8e7d8; }
+.staff-footer { border-top: 1px solid #b99c70; color: #f6eddc; }
+.staff-footer-brand { display: flex; align-items: center; gap: .65rem; }
+.staff-footer a { text-underline-offset: .3em; }
+@media(max-width:720px) {
+  [data-page="staff"] main:has(#dashboard[hidden]) { grid-template-columns: minmax(0, 1fr); align-content: start; }
+  [data-page="staff"] main:has(#dashboard[hidden]) .staff-banner { flex-direction: row; justify-content: space-between; align-items: center; padding-block: 1.75rem; }
+  [data-page="staff"] main:has(#dashboard[hidden]) .staff-content { padding-block: 1.2rem 1.65rem; }
+}

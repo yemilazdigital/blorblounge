@@ -7,8 +7,8 @@
   <title>BilorB Team Portal</title>
   <link rel="icon" type="image/svg+xml" href="/bilorb-mark.svg">
   <link rel="stylesheet" href="/style.css">
-  <link rel="stylesheet" href="/staff.css?v=20261210-workspace">
-  <script type="module" src="/app.js?v=20261210-workspace"></script>
+  <link rel="stylesheet" href="/staff.css?v=20261210-sign-in">
+  <script type="module" src="/app.js?v=20261210-sign-in"></script>
 </head>
 <body data-page="staff">
   <a class="staff-skip" href="#main">Skip to content</a>
@@ -26,7 +26,13 @@
       <form id="login" class="login">
         <h2>Team sign-in</h2>
         <label>Work email<input name="email" type="email" autocomplete="username" required></label>
-        <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+        <div class="password-field">
+          <label for="team-password">Password</label>
+          <div class="password-input">
+            <input id="team-password" name="password" type="password" autocomplete="current-password" required>
+            <button id="password-toggle" type="button" aria-controls="team-password" hidden>Show password</button>
+          </div>
+        </div>
         <button class="button" type="submit">Sign in</button>
       </form>
       <div id="dashboard" class="team-workspace" hidden>
@@ -35,6 +41,9 @@
       </div>
     </div>
   </main>
-  <footer class="staff-footer"><a href="/">Guest homepage</a><span>BilorB Lounge &amp; Restaurant</span></footer>
+  <footer class="staff-footer">
+    <div class="staff-footer-brand"><img src="/bilorb-mark.svg" width="36" height="36" alt=""><span>BilorB Lounge &amp; Restaurant</span></div>
+    <a href="/">Guest homepage</a>
+  </footer>
 </body>
 </html>

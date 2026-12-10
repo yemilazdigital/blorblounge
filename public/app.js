@@ -32,7 +32,7 @@ const rpc = (name, body, options) => api('/rest/v1/rpc/' + name, { ...options, m
 function submit(form, status, action) {
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
-    const button = form.querySelector('button[type="submit"], button');
+    const button = form.querySelector('button[type="submit"]') || form.querySelector('button');
     if (button.disabled) return;
     button.disabled = true;
     status.textContent = '';
@@ -149,6 +149,17 @@ const notesField = () => '<label>Notes <span>(optional)</span><textarea name="no
 
 async function staffDashboard() {
   const login = select('#login');
+  const passwordInput = select('#team-password');
+  const passwordToggle = select('#password-toggle');
+  if (passwordInput && passwordToggle) {
+    function showPassword(visible) {
+      passwordInput.type = visible ? 'text' : 'password';
+      passwordToggle.textContent = visible ? 'Hide password' : 'Show password';
+    }
+    passwordToggle.hidden = false;
+    passwordToggle.addEventListener('click', () => showPassword(passwordInput.type === 'password'));
+    login.addEventListener('reset', () => showPassword(false));
+  }
   const status = select('#staff-status');
   const panel = select('#panel');
   const tabs = select('#tabs');
