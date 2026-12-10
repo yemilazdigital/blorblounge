@@ -21,7 +21,10 @@ async function api(path, { method = 'GET', body, token = session?.access_token, 
     const problem = await response.json().catch(() => ({}));
     throw new Error(problem.msg || problem.message || problem.error_description || 'The request could not be completed.');
   }
-  if (response.status !== 204) return response.json();
+  const payload = await response.text();
+  if (!payload.trim()) return;
+  try { return JSON.parse(payload); }
+  catch { throw new Error('The server returned an unexpected response. Refresh and try again.'); }
 }
 
 const rows = (table, query = '', options) => api('/rest/v1/' + table + '?' + query, options);
@@ -52,14 +55,29 @@ const featureLayouts = { 'image-left':'Picture on the left', 'image-right':'Pict
 const featureLinks = { '':'No button', '/#book':'Book a table', '/menu':'View menu', '/games':'Explore games', '/visit':'Find us' };
 const featureMedia = '/storage/v1/object';
 const imageTypes = { 'image/jpeg':'jpg', 'image/png':'png', 'image/webp':'webp' };
+const validImageName = /^[0-9a-f-]{36}\.(jpg|png|webp)$/;
+const publishedImage = (bucket,name) => validImageName.test(name ?? '') ?
+  config.url + featureMedia + '/public/' + bucket + '/' + name : '';
+
+async function uploadDisplayImage(bucket, file) {
+  const extension = imageTypes[file.type];
+  if (!extension || file.size > 3145728) throw new Error('Choose a JPEG, PNG or WebP image up to 3 MB.');
+  const name = crypto.randomUUID() + '.' + extension;
+  const response = await fetch(config.url + featureMedia + '/' + bucket + '/' + name, {
+    method:'POST', body:file,
+    headers:{ apikey:config.key, Authorization:'Bearer ' + session.access_token, 'Content-Type':file.type }
+  });
+  if (!response.ok) throw new Error('The picture could not be uploaded. Check the file and try again.');
+  return name;
+}
 
 function featureMarkup(display) {
   const layout = Object.hasOwn(featureLayouts, display.feature_layout) ? display.feature_layout : 'image-right';
   const theme = Object.hasOwn(featureThemes, display.feature_theme) ? display.feature_theme : 'teal';
   const link = Object.hasOwn(featureLinks, display.feature_link) ? display.feature_link : '';
-  const image = /^[0-9a-f-]{36}\.(jpg|png|webp)$/.test(display.feature_image ?? '') ?
-    '<img src="' + text(config.url + featureMedia + '/public/homepage-media/' + display.feature_image) +
-      '" alt="' + text(display.feature_alt) + '" loading="lazy" decoding="async">' : '';
+  const imageUrl = publishedImage('homepage-media', display.feature_image);
+  const image = imageUrl ? '<img src="' + text(imageUrl) + '" alt="' +
+    text(display.feature_alt) + '" loading="lazy" decoding="async">' : '';
   return '<div class="feature-card theme-' + theme + ' ' + layout + (image ? '' : ' feature-text-only') + '">' + image +
     '<div class="feature-copy"><h2 id="home-feature-title">' + text(display.feature_title) + '</h2>' +
     (display.feature_text ? '<p>' + text(display.feature_text) + '</p>' : '') +
@@ -191,9 +209,14 @@ async function loadGuestMenu() {
       }
       results.innerHTML = groups.map((group) =>
         '<section class="menu-category"><h2>' + text(group.name) + '</h2><ul class="menu-items">' +
-        group.items.map((item) => '<li class="menu-item"><div><h3>' + text(item.name) + '</h3>' +
-          (item.description ? '<p>' + text(item.description) + '</p>' : '') +
-          '</div><strong class="menu-price">' + guestPrice.format(item.price) + '</strong></li>').join('') +
+        group.items.map((item) => {
+          const photo = publishedImage('menu-media', item.photo_path);
+          return '<li class="menu-item">' +
+            (photo ? '<img class="menu-item-photo" src="' + text(photo) + '" width="72" height="72" loading="lazy" decoding="async" alt="">' : '') +
+            '<div><h3>' + text(item.name) + '</h3>' +
+            (item.description ? '<p>' + text(item.description) + '</p>' : '') +
+            '</div><strong class="menu-price">' + guestPrice.format(item.price) + '</strong></li>';
+        }).join('') +
         '</ul></section>'
       ).join('');
     }
@@ -442,23 +465,41 @@ async function staffDashboard() {
           dropdown('Category','category_id',categories.map((category) => option(category.id,category.name))) +
           nameField() + input('Description','description','maxlength="500"') +
           input('Price (NGN)','price','type="number" min="0" max="9999999999.99" step="0.01" required') +
+          input('Item photo (optional)','photo','type="file" accept="image/jpeg,image/png,image/webp"') +
+          '<p id="menu-photo-note" hidden></p><label id="menu-photo-remove" class="check" hidden><input name="remove_photo" type="checkbox"> Remove current photo</label>' +
           '<label class="check"><input name="available" type="checkbox" checked> Show on guest menu</label>', 'Save menu item') +
         table(['Item','Price','Visibility',''],items.map((item) => [
           text(item.name),money.format(item.price),item.available ? 'Visible' : 'Hidden',action('edit','Edit',record(item.id))
         ]));
       register('category',({ name }) => insert('menu_categories',{ name:name.trim() }),'Category added.');
       let selected;
-      register('item',async (data) => {
+      let upload;
+      register('item',async ({ photo,remove_photo,...data }) => {
         const item = { ...data, name:data.name.trim(), available:data.available === 'on' };
-        if (selected) await update('menu_items',selected,item);
+        if (photo?.size) {
+          if (!upload || photo.name !== upload.file.name || photo.size !== upload.file.size ||
+              photo.lastModified !== upload.file.lastModified) {
+            upload = { file:photo, name:await uploadDisplayImage('menu-media',photo) };
+          }
+          item.photo_path = upload.name;
+        } else if (remove_photo === 'on' && selected?.photo_path) {
+          item.photo_path = null;
+        }
+        if (selected) await update('menu_items',selected.id,item);
         else await insert('menu_items',item);
       },'Menu item saved.');
       onActions(({ id }) => {
         const item = items.find((row) => String(row.id) === id);
-        selected = item.id;
+        selected = item;
+        upload = undefined;
         const editor = select('#item');
         for (const key of ['category_id','name','description','price']) editor.elements[key].value = item[key];
         editor.elements.available.checked = item.available;
+        editor.elements.photo.value = '';
+        editor.elements.remove_photo.checked = false;
+        select('#menu-photo-note').textContent = item.photo_path ? 'A photo is attached. Choose a new file to replace it.' : '';
+        select('#menu-photo-note').hidden = !item.photo_path;
+        select('#menu-photo-remove').hidden = !item.photo_path;
         select('#menu-heading').textContent = 'Edit ' + item.name;
         editor.elements.name.focus();
       });
@@ -509,18 +550,10 @@ async function staffDashboard() {
         if (edited.ticker_enabled && !messages.length) throw new Error('Enter an announcement or turn off the announcement strip.');
         if (edited.feature_enabled && !edited.feature_title) throw new Error('Add a heading for the featured display.');
         if (picture?.size) {
-          const extension = imageTypes[picture.type];
-          if (!extension || picture.size > 3145728) throw new Error('Choose a JPEG, PNG or WebP image under 3 MB.');
           if (picture.name !== uploadedFile?.name || picture.size !== uploadedFile?.size ||
               picture.lastModified !== uploadedFile?.lastModified) {
-            const fileName = crypto.randomUUID() + '.' + extension;
-            const upload = await fetch(config.url + featureMedia + '/homepage-media/' + fileName, {
-              method:'POST', body:picture,
-              headers:{ apikey:config.key, Authorization:'Bearer ' + session.access_token, 'Content-Type':picture.type }
-            });
-            if (!upload.ok) throw new Error('The picture could not be uploaded. Try again.');
+            uploadedName = await uploadDisplayImage('homepage-media',picture);
             uploadedFile = picture;
-            uploadedName = fileName;
           }
           edited.feature_image = uploadedName;
         }

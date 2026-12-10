@@ -495,3 +495,12 @@
   .menu-awaiting { grid-template-columns: minmax(0,1fr); }
   .menu-awaiting img { min-height: 0; max-height: 10rem; object-position: 50% 42%; }
 }
+.menu-item-photo {
+  flex: 0 0 auto;
+  width: clamp(3rem, 9vw, 4.5rem);
+  height: auto;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: .45rem;
+}
+.menu-content .menu-item > div { flex: 1; }
