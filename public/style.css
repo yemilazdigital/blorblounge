@@ -6,3 +6,12 @@ header,footer{padding:1.2rem clamp(1rem,5vw,5rem);display:flex;align-items:cente
 @media(max-width:650px){.hero-mark{display:none}.booking,.visit{grid-template-columns:1fr}.cards{grid-template-columns:1fr}header{align-items:flex-start}header nav{justify-content:flex-end}}
 .check{display:flex;align-items:center;gap:.5rem}.table-wrap pre{max-width:34rem;white-space:pre-wrap;overflow-wrap:anywhere}.table-wrap details{min-width:8rem}.table-wrap th{white-space:nowrap}
 .field{display:grid;gap:.3rem;min-width:0}
+[data-page="staff"] .page-heading { background: #0e2827; }
+[data-page="staff"] #tabs { flex-wrap: nowrap; overflow-x: auto; padding: .3rem; }
+[data-page="staff"] #tabs button { flex: 0 0 auto; min-height: 44px; border-radius: 4px; }
+[data-page="staff"] #panel input, [data-page="staff"] #panel select { min-height: 44px; }
+[data-page="staff"] #panel input[type="checkbox"] { min-height: auto; }
+[data-page="staff"] .card { border-radius: 4px; }
+@media(max-width:440px) {
+  [data-page="staff"] #panel .form-row { grid-template-columns: 1fr; }
+}
