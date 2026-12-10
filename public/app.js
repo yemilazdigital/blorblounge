@@ -66,8 +66,7 @@ const heroPhotoUrl = (name) => builtInHeroPhotos.includes(name) ? '/' + name : p
 
 async function setupHeroSlideshow() {
   const visual = select('.hero-visual');
-  const controls = select('.hero-slide-controls');
-  if (!visual || !controls) return;
+  if (!visual) return;
 
   let photos = builtInHeroPhotos.map(heroPhotoUrl);
   try {
@@ -82,15 +81,13 @@ async function setupHeroSlideshow() {
   }
 
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
-  const pauseButton = controls.querySelector('[data-slide="pause"]');
-  let paused = motion.matches;
   let index = 0;
   let version = 0;
   let timer;
   const stop = () => clearTimeout(timer);
   const schedule = () => {
     stop();
-    if (!paused && !document.hidden && photos.length > 1) timer = setTimeout(() => show(index + 1), 7000);
+    if (!motion.matches && !document.hidden && photos.length > 1) timer = setTimeout(() => show(index + 1), 7000);
   };
   async function show(next) {
     stop();
@@ -110,20 +107,9 @@ async function setupHeroSlideshow() {
     }
     if (request === version) schedule();
   }
-  function setPaused(value) {
-    paused = value;
-    pauseButton.textContent = paused ? 'Play' : 'Pause';
-    schedule();
-  }
   if (photos.length > 1) {
-    controls.hidden = false;
-    pauseButton.addEventListener('click', () => {
-      setPaused(!paused);
-      if (!paused) void show(index + 1);
-    });
     document.addEventListener('visibilitychange', schedule);
-    motion.addEventListener('change', (event) => setPaused(event.matches));
-    setPaused(paused);
+    motion.addEventListener('change', schedule);
   }
   await show(0);
 }
