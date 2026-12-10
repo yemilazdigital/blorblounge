@@ -1,0 +1,40 @@
+# BilorB Lounge & Restaurant
+
+The public homepage accepts table requests. The guest menu at `/menu` lists available items, and `/staff` is the staff sign-in and operations dashboard. Use the [menu QR code](public/menu-qr.svg) on table cards once the production domain is live.
+
+## Local preview
+
+Use Node.js 22 or newer. There are no npm dependencies.
+
+```powershell
+node --env-file=.env.local build.mjs
+npm.cmd start
+```
+
+Open `http://127.0.0.1:4173`. If you have no local configuration, `npm.cmd run build` builds a preview with online features disabled. To enable them, create an ignored `.env.local` containing `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` for the BilorB project. The generated browser configuration contains only publishable credentials.
+
+## Supabase setup
+
+1. In the BilorB project, run [the initial migration](supabase/migrations/202612100001_initial.sql) once through the SQL Editor or your normal migration workflow. It creates the guest and staff data, seeds the menu categories, and applies row-level access policies.
+2. Configure email/password authentication for staff, and disable public Auth sign-ups. In Authentication > Users, create the first staff sign-in account with bilorblounge@gmail.com. Set its password in Supabase.
+3. In the SQL Editor, link that account to the admin role. Replace the example address with the email used in Authentication.
+
+```sql
+insert into public.staff_profiles (id, name, role)
+select id, 'BilorB Administrator', 'admin'
+from auth.users
+where lower(email) = lower('bilorblounge@gmail.com');
+```
+
+For subsequent team accounts, create the Auth user in Supabase and use the dashboard's Access tab to link it to a staff profile. The Waitresses register is separate from sign-in accounts. Sales staff choose a registered waitress when entering each sale.
+
+Bookings are manual requests. Staff call the guest and update the reservation. Opening hours and seating capacity are pending venue confirmation. Inventory changes are recorded manually and the daily report uses the Africa/Lagos business date.
+
+## Cloudflare Pages
+
+Use GitHub Desktop to publish to `yemilazdigital/blorblounge`. In Cloudflare Pages, connect that repository and select its production branch. Set the build command to `npm run build` and the output directory to `dist`. Configure `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` as build variables. Preview builds without those variables can show the layout without writing to production.
+
+Test the Pages URL with a sample reservation and separate accounts for each staff role. Once the Cloudflare zone is active for `bilorblounge.com`, add the domain in the Pages **Custom domains** settings. Preserve any existing DNS records when moving the nameservers from Namecheap. Scan the printed QR proof against the live site before placing it on tables.
+
+[Cloudflare Pages build settings](https://developers.cloudflare.com/pages/configuration/build-configuration/) · [Git integration](https://developers.cloudflare.com/pages/configuration/git-integration/)
+
