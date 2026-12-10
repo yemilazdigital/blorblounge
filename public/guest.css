@@ -64,7 +64,6 @@
 }
 @media (max-width: 600px) {
   .guest-header { align-items: center; gap: .65rem; padding-block: .85rem; }
-  .guest-header .brand img { width: 38px; height: 38px; }
   .guest-header nav { gap: .65rem; }
   .guest-header nav .button { padding-inline: .65rem; font-size: .875rem; }
   .guest-header nav a[href$="visit"], .guest[data-page="home"] .guest-header nav a[href="/menu"] { display: none; }

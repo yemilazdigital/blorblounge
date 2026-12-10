@@ -15,3 +15,19 @@ header,footer{padding:1.2rem clamp(1rem,5vw,5rem);display:flex;align-items:cente
 @media(max-width:440px) {
   [data-page="staff"] #panel .form-row { grid-template-columns: 1fr; }
 }
+header .brand.wordmark, footer .brand.wordmark {
+  display: inline-grid;
+  gap: .15rem;
+  flex-shrink: 0;
+  justify-items: center;
+}
+.brand.wordmark img {
+  width: clamp(6.25rem, 10vw, 8.25rem);
+  height: auto;
+}
+header .brand.wordmark small, footer .brand.wordmark small {
+  margin: 0;
+  font: 700 .52rem system-ui, sans-serif;
+  letter-spacing: .13em;
+  white-space: nowrap;
+}

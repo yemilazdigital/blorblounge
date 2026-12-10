@@ -43,7 +43,6 @@
 .staff-skip:focus { transform: none; }
 @media(max-width:600px) {
   .staff-header .brand { font-size: 1.55rem; gap: .35rem; }
-  .staff-header .brand img { width: 38px; height: 38px; }
   .staff-header .brand small { font-size: .47rem; }
   .staff-header nav { gap: .45rem; }
   .staff-banner img { width: 62px; height: 62px; }
