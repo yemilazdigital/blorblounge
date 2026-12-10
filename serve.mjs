@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 
 const pages = new Map([['/', 'index.html'], ['/menu', 'menu/index.html'], ['/staff', 'staff/index.html']]);
-const assets = new Set(['/app.js', '/style.css', '/config.js', '/bilorb-mark.svg', '/menu-qr.svg', '/guest.css', '/cocktail.webp']);
+const assets = new Set(['/app.js', '/style.css', '/config.js', '/bilorb-mark.svg', '/menu-qr.svg', '/guest.css', '/cocktail.webp', '/table-spread.webp', '/lounge-evening.webp', '/staff.css']);
 createServer(async (req, res) => {
   const path = new URL(req.url, 'http://localhost').pathname.replace(/\/$/, '') || '/';
   const file = pages.get(path) || (assets.has(path) ? path.slice(1) : null);

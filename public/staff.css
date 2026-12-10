@@ -1,0 +1,51 @@
+[data-page="staff"] {
+  color: #17372f;
+  background: #faf6ea;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+[data-page="staff"] main { flex: 1; }
+.staff-header, .staff-footer { padding-inline: clamp(1rem, 6vw, 6rem); }
+.staff-header nav { justify-content: flex-end; }
+.staff-header nav a:hover { text-decoration: underline; }
+.staff-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2rem;
+  background: radial-gradient(ellipse at right top, #23574e, #0e2827 70%);
+  padding: clamp(2rem, 5vw, 4.5rem) clamp(1rem, 6vw, 6rem);
+}
+.staff-banner .label { color: #a8d1c2; }
+.staff-banner img { filter: brightness(1.38); }
+#identity:empty { display: none; }
+#identity { margin-bottom: 0; color: #e7d8b8; }
+.staff-content { padding: clamp(1.25rem, 4vw, 3.5rem) clamp(1rem, 6vw, 6rem); }
+.staff-content .login, .staff-content #panel {
+  border: 1px solid #d6dfd1;
+  border-radius: .7rem;
+  background: #fffdf6;
+  padding: clamp(1rem, 4vw, 2.25rem);
+}
+.staff-content .login { gap: 1rem; }
+.staff-content .login h2, .staff-content #panel h2 { margin-top: 0; }
+.staff-content .login input { min-height: 46px; }
+.staff-content .button { min-height: 44px; }
+.staff-content #tabs { gap: .6rem; margin-bottom: 1rem; padding: .35rem; }
+.staff-content .table-wrap { border: 1px solid #d6dfd1; border-radius: .35rem; }
+.staff-content th { background: #e8efe6; }
+.staff-content tbody tr:nth-child(even) { background: #f7f5eb; }
+.staff-content tbody tr:last-child td { border-bottom: 0; }
+.staff-content .status:not(:empty) { padding: .75rem 1rem; border-left: 3px solid #58796a; background: #edf2e7; }
+.staff-footer { background: #0e2827; }
+.staff-skip { position: absolute; inset: .25rem auto auto .25rem; transform: translateY(-150%); background: white; padding: .6rem; z-index: 5; }
+.staff-skip:focus { transform: none; }
+@media(max-width:600px) {
+  .staff-header .brand { font-size: 1.55rem; gap: .35rem; }
+  .staff-header .brand img { width: 38px; height: 38px; }
+  .staff-header .brand small { font-size: .47rem; }
+  .staff-header nav { gap: .45rem; }
+  .staff-banner img { width: 62px; height: 62px; }
+  .staff-banner { gap: .5rem; }
+}

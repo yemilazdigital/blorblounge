@@ -31,9 +31,22 @@
     </div>
   </section>
 
-  <section class="guest-menu-intro guest-section">
-    <div><p class="label">FOOD &amp; DRINKS</p><h2>What are you having?</h2></div>
-    <div><p>Browse fast chop, swallow foods, grills, soft drinks, cocktails and more.</p><a class="text-link" href="/menu">View the full menu</a></div>
+  <section class="guest-story guest-section" aria-labelledby="food-title">
+    <div class="story-media"><img src="/table-spread.webp" width="960" height="640" loading="lazy" decoding="async" alt=""></div>
+    <div class="story-copy">
+      <p class="label">FOOD &amp; DRINKS</p><h2 id="food-title">What are you having?</h2>
+      <p>Browse fast chop, swallow foods, grills, soft drinks, cocktails and more.</p>
+      <a class="button" href="/menu">View the full menu</a>
+    </div>
+  </section>
+
+  <section class="guest-story story-lounge guest-section" aria-labelledby="lounge-title">
+    <div class="story-copy">
+      <p class="label">THE LOUNGE</p><h2 id="lounge-title">Make an evening of it.</h2>
+      <p>Meet up with friends for a drink or get the group together around a table.</p>
+      <a class="button outline" href="#book">Plan your visit</a>
+    </div>
+    <div class="story-media"><img src="/lounge-evening.webp" width="960" height="640" loading="lazy" decoding="async" alt=""></div>
   </section>
 
   <section class="guest-booking guest-section" id="book" aria-labelledby="booking-title">
@@ -67,7 +80,10 @@
     </div>
   </section>
 </main>
-<footer class="guest-footer"><span>BilorB Lounge &amp; Restaurant</span><a href="/staff">Staff sign-in</a></footer>
+<footer class="guest-footer">
+  <a class="brand" href="/"><img src="/bilorb-mark.svg" width="42" height="42" alt=""><span>BilorB<small>LOUNGE &amp; RESTAURANT</small></span></a>
+  <nav aria-label="Footer navigation"><a href="/menu">Menu</a><a href="#visit">Find us</a><a href="/staff">Staff sign-in</a></nav>
+</footer>
 <nav class="mobile-actions" aria-label="Quick actions"><a href="/menu">View menu</a><a href="#book">Book a table</a></nav>
 </body>
 </html>
