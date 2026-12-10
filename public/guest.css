@@ -673,7 +673,6 @@
   background: #032b37;
 }
 .hero-slide-controls button:hover { background: #075264; }
-.hero-slide-count { min-width: 3rem; text-align: center; font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: no-preference) {
   .hero-photo-enter { animation: hero-photo-enter .45s ease-out; }
   @keyframes hero-photo-enter { from { opacity: .4; } to { opacity: 1; } }

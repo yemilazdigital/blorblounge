@@ -58,7 +58,10 @@ const imageTypes = { 'image/jpeg':'jpg', 'image/png':'png', 'image/webp':'webp' 
 const validImageName = /^[0-9a-f-]{36}\.(jpg|png|webp)$/;
 const publishedImage = (bucket,name) => validImageName.test(name ?? '') ?
   config.url + featureMedia + '/public/' + bucket + '/' + name : '';
-const builtInHeroPhotos = ['cocktail.webp','table-spread.webp','lounge-evening.webp','snooker-room.webp'];
+const builtInHeroPhotos = [
+  'cocktail.webp','table-spread.webp','lounge-evening.webp','snooker-room.webp',
+  'hero-suya.jpg','hero-mocktail.jpg'
+];
 const heroPhotoUrl = (name) => builtInHeroPhotos.includes(name) ? '/' + name : publishedImage('homepage-media',name);
 
 async function setupHeroSlideshow() {
@@ -80,7 +83,6 @@ async function setupHeroSlideshow() {
 
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   const pauseButton = controls.querySelector('[data-slide="pause"]');
-  const count = controls.querySelector('.hero-slide-count');
   let paused = motion.matches;
   let index = 0;
   let version = 0;
@@ -103,7 +105,6 @@ async function setupHeroSlideshow() {
       await photo.decode();
       if (request !== version) return;
       if (visual.firstElementChild.src !== photo.src) visual.replaceChildren(photo);
-      count.textContent = (current + 1) + ' / ' + photos.length;
     } catch (error) {
       console.warn('A homepage photo could not load.', error.message);
     }
@@ -116,9 +117,10 @@ async function setupHeroSlideshow() {
   }
   if (photos.length > 1) {
     controls.hidden = false;
-    controls.querySelector('[data-slide="previous"]').addEventListener('click', () => show(index - 1));
-    controls.querySelector('[data-slide="next"]').addEventListener('click', () => show(index + 1));
-    pauseButton.addEventListener('click', () => setPaused(!paused));
+    pauseButton.addEventListener('click', () => {
+      setPaused(!paused);
+      if (!paused) void show(index + 1);
+    });
     document.addEventListener('visibilitychange', schedule);
     motion.addEventListener('change', (event) => setPaused(event.matches));
     setPaused(paused);
@@ -285,7 +287,7 @@ async function loadGuestMenu() {
       menu.innerHTML = '<section class="menu-empty menu-awaiting"><div><h2>Ask us what’s on the menu.</h2>' +
         '<p>Our online menu is being prepared. If you’re at BilorB, ask your server for today’s food, drinks, and prices.</p>' +
         '<a class="button" href="tel:+2347025479682">Call 0702 547 9682</a></div>' +
-        '<img src="/cocktail.webp" alt="" width="800" height="1000" loading="lazy"></section>';
+        '<img src="/menu-empty.jpg" alt="" width="1440" height="810" loading="lazy"></section>';
       return;
     }
     menu.innerHTML = '<div class="menu-controls">' +
