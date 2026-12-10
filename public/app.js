@@ -268,7 +268,13 @@ async function loadGuestMenu() {
     const [categories, items] = await Promise.all([
       rows('menu_categories', 'order=id'), rows('menu_items', 'available=eq.true&order=name')
     ]);
-    const listedCategories = categories.filter((category) => items.some((item) => item.category_id === category.id));
+    const itemsByCategory = new Map();
+    for (const item of items) {
+      const group = itemsByCategory.get(item.category_id);
+      if (group) group.push(item);
+      else itemsByCategory.set(item.category_id, [item]);
+    }
+    const listedCategories = categories.filter(({ id }) => itemsByCategory.has(id));
     if (!listedCategories.length) {
       menu.innerHTML = '<section class="menu-empty menu-awaiting"><div><h2>Ask us what’s on the menu.</h2>' +
         '<p>Our online menu is being prepared. If you’re at BilorB, ask your server for today’s food, drinks, and prices.</p>' +
@@ -280,10 +286,13 @@ async function loadGuestMenu() {
       '<div class="menu-search-field"><label for="menu-search">Search food and drinks</label>' +
       '<input id="menu-search" type="search" placeholder="Search food and drinks" autocomplete="off"></div>' +
       '<nav class="menu-links" aria-label="Filter by category">' +
-      [{ id: 'all', name: 'All items' }, ...listedCategories].map((category) =>
-        '<button type="button" data-category="' + text(category.id) + '" aria-pressed="' +
-        (category.id === 'all') + '">' + text(category.name) + '</button>'
-      ).join('') + '</nav></div><p class="menu-summary" role="status"></p><div class="menu-results"></div>';
+      [{ id: 'all', name: 'All items' }, ...listedCategories].map((category) => {
+        const count = category.id === 'all' ? items.length : itemsByCategory.get(category.id).length;
+        return '<button type="button" data-category="' + text(category.id) + '" aria-pressed="' +
+          (category.id === 'all') + '" aria-controls="menu-results">' + text(category.name) +
+          '<span class="menu-category-count" aria-label="' + count +
+          (count === 1 ? ' item' : ' items') + '">' + count + '</span></button>';
+      }).join('') + '</nav></div><p class="menu-summary" role="status"></p><div class="menu-results" id="menu-results"></div>';
 
     const search = select('#menu-search');
     const results = select('.menu-results');
@@ -297,20 +306,19 @@ async function loadGuestMenu() {
         .filter((category) => active === 'all' || String(category.id) === active)
         .map((category) => ({
           name: category.name,
-          items: items.filter((item) => item.category_id === category.id &&
+          items: itemsByCategory.get(category.id).filter((item) =>
             [item.name, item.description, category.name].join(' ').toLocaleLowerCase().includes(query))
         }))
         .filter((group) => group.items.length);
 
       const count = groups.reduce((total, group) => total + group.items.length, 0);
-      summary.textContent = query && count ? count + (count === 1 ? ' item found' : ' items found') : '';
-      summary.hidden = !summary.textContent;
+      summary.textContent = query ? count + (count === 1 ? ' item found' : ' items found') : '';
       if (!count) {
         const title = query ? 'No items match your search.' : 'Menu items coming soon.';
         const details = query ? 'Try a different search or select another category.' :
           'Please ask a member of staff for the available items and prices.';
         results.innerHTML = '<div class="menu-empty" role="status"><h2>' + title +
-          '</h2><p>' + details + '</p></div>';
+          '</h2><p>' + details + '</p><button class="button bright" type="button" data-clear-menu>Clear filters</button></div>';
         return;
       }
       results.innerHTML = groups.map((group) =>
@@ -327,15 +335,30 @@ async function loadGuestMenu() {
       ).join('');
     }
 
-    filters.addEventListener('click', (event) => {
-      const category = event.target.closest('button[data-category]');
-      if (!category) return;
+    function refreshResults() {
+      renderMenu();
+      const controls = filters.parentElement;
+      const top = summary.textContent ? summary : results;
+      const offset = top.getBoundingClientRect().top - controls.getBoundingClientRect().bottom;
+      if (offset < 0) window.scrollBy(0, offset - 12);
+    }
+    function chooseCategory(category) {
       active = category.dataset.category;
       for (const control of filters.children) control.setAttribute('aria-pressed', String(control === category));
-      category.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-      renderMenu();
+      refreshResults();
+    }
+    filters.addEventListener('click', (event) => {
+      const category = event.target.closest('button[data-category]');
+      if (category) chooseCategory(category);
     });
-    search.addEventListener('input', renderMenu);
+    results.addEventListener('click', (event) => {
+      if (!event.target.closest('[data-clear-menu]')) return;
+      search.value = '';
+      chooseCategory(filters.firstElementChild);
+      filters.scrollLeft = 0;
+      search.focus();
+    });
+    search.addEventListener('input', refreshResults);
     renderMenu();
   } catch (error) {
     console.error(error);

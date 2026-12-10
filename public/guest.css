@@ -785,25 +785,70 @@ header .brand.home-lockup {
 }
 [data-page="menu"] .guest-menu-header h1 { font-size: clamp(2.6rem, 6.4vw, 6.25rem); }
 [data-page="menu"] .guest-menu-header img { object-position: center 49%; }
+[data-page="menu"] .menu-content {
+  background: radial-gradient(ellipse at 95% 0%, #0f5060, transparent 36rem), #082f3b;
+  color: var(--ivory);
+}
 .menu-content .menu-controls {
-  box-shadow: 0 .45rem 1.3rem #12374112;
+  background: #092e39;
+  border-color: #397480;
+  box-shadow: 0 .55rem 1.5rem #051e2990;
   padding-block: .8rem;
 }
-.menu-content .menu-links button { padding-inline: .95rem; }
+.menu-content .menu-search-field input {
+  background: #fffdf3;
+  max-width: none;
+}
+.menu-content .menu-links {
+  scrollbar-color: #6b9da5 #0e404c;
+  scroll-snap-type: x proximity;
+}
+.menu-content .menu-links button {
+  display: inline-flex;
+  align-items: center;
+  gap: .55rem;
+  border-radius: .55rem;
+  border-color: #568490;
+  padding-inline: .82rem;
+  background: #113f4c;
+  color: var(--ivory);
+  scroll-snap-align: start;
+}
+.menu-content .menu-links button:hover { border-color: var(--gold); }
+.menu-content .menu-links button[aria-pressed="true"] {
+  background: var(--gold);
+  border-color: var(--gold);
+  color: var(--brand-ink);
+}
+.menu-category-count {
+  min-width: 1.6rem;
+  padding: .12rem .32rem;
+  border-radius: .3rem;
+  background: #fff2;
+  text-align: center;
+  font-size: .78rem;
+  font-variant-numeric: tabular-nums;
+}
+.menu-links [aria-pressed="true"] .menu-category-count { background: #042b381c; }
+.menu-content .menu-summary { color: #c4e4e6; font-size: .93rem; }
+.menu-content .menu-summary:empty { display: none; }
 .menu-content .menu-results { gap: clamp(.9rem, 2vw, 1.55rem); }
 .menu-content .menu-category {
-  border: 1px solid var(--brand-line);
-  border-radius: .8rem;
-  box-shadow: 0 .55rem 1.55rem #1237410d;
+  border: 1px solid #477785;
+  border-radius: .9rem;
+  background: #103b48;
+  box-shadow: 0 .55rem 1.55rem #041c2850;
 }
+.menu-content .menu-category:only-child { grid-column: 1 / -1; }
 .menu-content .menu-category h2 {
   display: flex;
   align-items: center;
   gap: .6rem;
   padding: .8rem clamp(.8rem, 2vw, 1.5rem);
   color: var(--brand-cream);
-  background: linear-gradient(105deg,var(--brand-night),var(--brand-deep));
+  background: linear-gradient(105deg,#104957,#103b48);
   border: 0;
+  border-bottom: 1px solid #477785;
   font-size: clamp(1.4rem, 2.6vw, 2rem);
 }
 .menu-content .menu-category h2::before {
@@ -821,6 +866,7 @@ header .brand.home-lockup {
   align-items: start;
   gap: .6rem .8rem;
   padding-block: 1rem;
+  border-color: #6b9da54d;
 }
 .menu-content .menu-item:has(.menu-item-photo) {
   grid-template-columns: auto minmax(0,1fr) auto;
@@ -831,13 +877,15 @@ header .brand.home-lockup {
   background: var(--brand-mist);
 }
 .menu-content .menu-item h3 { margin-top: .1rem; font-size: clamp(1rem, 1.45vw, 1.18rem); }
-.menu-content .menu-item p { line-height: 1.42; }
+.menu-content .menu-item p { color: #c8e1e6; line-height: 1.42; margin: .3rem 0 0; }
 .menu-content .menu-price {
-  border: 1px solid #ecd790;
-  padding: .26rem .47rem;
-  color: var(--brand-ink);
-  background: #fff1bd;
+  border: 1px solid #ffd15a66;
+  padding: .3rem .52rem;
+  color: var(--gold);
+  background: #072c38;
 }
+.menu-content .menu-empty { background: #103b48; border-color: #477785; }
+.menu-content .menu-empty .button { margin-top: .85rem; }
 @media(min-width: 940px) {
   .menu-content .menu-controls {
     grid-template-columns: minmax(0, 1fr) minmax(16rem, 23rem);
@@ -849,6 +897,10 @@ header .brand.home-lockup {
   .menu-content .menu-links { grid-area: filters; }
 }
 @media(max-width: 440px) {
+  [data-page="menu"] { --gutter: 1rem; }
+  .menu-content .menu-controls { gap: .45rem; padding-block: .55rem; }
+  .menu-content .menu-item { column-gap: .55rem; }
+  .menu-content .menu-price { font-size: .94rem; }
   .menu-content .menu-item:has(.menu-item-photo) { grid-template-columns: auto minmax(0,1fr); }
   .menu-content .menu-item:has(.menu-item-photo) .menu-item-photo { grid-row: span 2; }
   .menu-content .menu-item:has(.menu-item-photo) .menu-price { grid-column: 2; justify-self: start; }
