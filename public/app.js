@@ -161,8 +161,9 @@ async function staffDashboard() {
   const action = (id, label, data = '') => button(label, 'type="button" data-action="' + id + '" ' + data);
   const record = (id) => 'data-id="' + text(id) + '"';
   const register = (id, callback, success) => submit(document.getElementById(id), status, async (data) => {
-    await callback(data);
-    await show(current, success);
+    const view = current;
+    const message = await callback(data);
+    if (session && current === view) await show(view, typeof message === 'string' ? message : success);
   });
   const onActions = (handler) => {
     panel.onclick = async (event) => {
@@ -176,7 +177,33 @@ async function staffDashboard() {
     };
   };
   const recent = (order = 'id.desc') => 'order=' + order + '&limit=100';
+  const getOpenShift = async () => {
+    const [shift] = await rows('shifts', 'staff_id=eq.' + profile.id + '&clock_out=is.null&limit=1');
+    return shift;
+  };
+  const dutyCard = (shift) => '<div class="duty-card"><div><span class="duty-badge">' +
+    (shift ? 'On duty' : 'Off duty') + '</span><h3>Current shift</h3><p>' +
+    (shift ? 'Checked in at ' + moment.format(new Date(shift.clock_in)) : 'Your shift starts when you check in.') +
+    '</p></div>' + action(shift ? 'clock_out' : 'clock_in', shift ? 'Check out' : 'Check in') + '</div>';
+  const handleShift = async ({ action: name }) => {
+    const view = current;
+    await rpc(name, {});
+    if (current === view && session) await show(view, name === 'clock_in' ? 'You are checked in.' : 'You are checked out.');
+  };
   const views = {
+    async Overview() {
+      const shift = await getOpenShift();
+      const shortcuts = [
+        ['Sales','Record a sale','Enter a payment under the registered waitress.'],
+        ['Attendance','View shifts','Review your check-in and check-out history.']
+      ];
+      if (manager()) shortcuts.push(['Inventory','Manage stock','Check quantities and record stock movements.']);
+      if (admin()) shortcuts.push(['Menu','Update the menu','Add items, change prices, or hide sold-out dishes.']);
+      panel.innerHTML = '<h2>Overview</h2>' + dutyCard(shift) + '<div class="team-shortcuts">' +
+        shortcuts.map(([view,title,description]) => '<div class="team-shortcut"><h3>' + text(title) + '</h3><p>' +
+          text(description) + '</p>' + action('open', title, 'data-view="' + view + '"') + '</div>').join('') + '</div>';
+      onActions((data) => data.action === 'open' ? show(data.view) : handleShift(data));
+    },
     async Sales() {
       const [waitresses, sales] = await Promise.all([
         rows('waitresses', 'active=eq.true&order=name'),
@@ -184,8 +211,8 @@ async function staffDashboard() {
       ]);
       panel.innerHTML = '<h2>Record a sale</h2>' + (waitresses.length ? form('sale',
         dropdown('Waitress', 'waitress_id', waitresses.map((w) => option(w.id, w.name))) +
-        '<div class="form-row">' + input('Amount (NGN)', 'amount', 'type="number" min="0.01" max="9999999999.99" step="0.01" required') +
-        dropdown('Payment', 'payment', ['Cash','Transfer','POS','Other'].map((p) => option(p,p))) +
+        '<div class="form-row">' + input('Amount (NGN)', 'amount', 'type="number" inputmode="decimal" min="0.01" max="9999999999.99" step="0.01" required') +
+        dropdown('Payment method', 'payment', ['Cash','Transfer','POS','Other'].map((p) => option(p,p))) +
         dateField('Sale date', 'sale_date') + '</div>' + notesField(), 'Save sale') :
         '<p>A manager or admin must register a waitress before staff can save sales.</p>') +
         '<h3>Recent sales</h3>' + table(['Date','Waitress','Amount','Payment','Status'], sales.map((s) => [
@@ -213,21 +240,16 @@ async function staffDashboard() {
       });
     },
     async Attendance() {
-      const [open, shifts] = await Promise.all([
-        rows('shifts', 'staff_id=eq.' + profile.id + '&clock_out=is.null&limit=1'),
+      const [shift, shifts] = await Promise.all([
+        getOpenShift(),
         rows('shifts', 'select=*,staff_profiles(name)&' + recent('clock_in.desc'))
       ]);
-      panel.innerHTML = '<h2>Staff attendance</h2><p>' +
-        (open.length ? 'On duty since ' + moment.format(new Date(open[0].clock_in)) : 'Off duty') + '</p>' +
-        action(open.length ? 'clock_out' : 'clock_in', open.length ? 'Check out' : 'Check in') +
-        '<h3>Recent shifts</h3>' + table(['Staff member','Checked in','Checked out'], shifts.map((shift) => [
-          text(shift.staff_profiles?.name || profile.name), moment.format(new Date(shift.clock_in)),
-          shift.clock_out ? moment.format(new Date(shift.clock_out)) : 'On duty'
+      panel.innerHTML = '<h2>Staff attendance</h2>' + dutyCard(shift) +
+        '<h3>Recent shifts</h3>' + table(['Staff member','Checked in','Checked out'], shifts.map((entry) => [
+          text(entry.staff_profiles?.name || profile.name), moment.format(new Date(entry.clock_in)),
+          entry.clock_out ? moment.format(new Date(entry.clock_out)) : 'On duty'
         ]));
-      onActions(async ({ action: name }) => {
-        await rpc(name, {});
-        await show(current, name === 'clock_in' ? 'You are checked in.' : 'You are checked out.');
-      });
+      onActions(handleShift);
     },
     async Reservations() {
       const list = await rows('reservations', 'order=visit_date.asc,visit_time.asc&or=(status.eq.pending,visit_date.gte.' + localDay() + ')&limit=100');
@@ -264,17 +286,39 @@ async function staffDashboard() {
       const [stock, movements] = await Promise.all([
         rows('inventory', 'order=name'), rows('stock_movements', 'select=*,inventory(name)&' + recent())
       ]);
-      panel.innerHTML = '<h2>Inventory</h2>' + form('add-stock', nameField() + input('Unit', 'unit', 'placeholder="bottles, kg, packs" maxlength="30" required'), 'Add stock item') +
-        table(['Item','On hand','Unit'], stock.map((item) => [text(item.name),text(item.quantity),text(item.unit)])) +
-        (stock.length ? '<h3>Adjust stock</h3>' + form('adjust-stock',
-          dropdown('Item','item',stock.map((item) => option(item.id,item.name))) +
-          input('Quantity change (use a minus sign for stock removed)','change','type="number" step="0.001" required') +
-          input('Reason','note','maxlength="200" required'), 'Save adjustment') : '') +
+      panel.innerHTML = '<h2>Inventory</h2><div class="stock-summary">' +
+        '<h3>Stock on hand</h3><label for="stock-search">Find a stock item</label>' +
+        '<input id="stock-search" type="search" placeholder="Search by item or unit" autocomplete="off">' +
+        '<div id="stock-results"></div></div><div class="stock-tools">' +
+        (stock.length ? '<section><h3>Adjust stock</h3>' + form('adjust-stock',
+          dropdown('Item','item',stock.map((item) => option(item.id,item.name + ' (' + item.unit + ')'))) +
+          dropdown('Movement','direction',[option('in','Stock in'),option('out','Stock out')]) +
+          input('Quantity','change','type="number" inputmode="decimal" min="0.001" max="999999999.999" step="0.001" required') +
+          input('Reason','note','maxlength="200" required'), 'Save adjustment') + '</section>' : '') +
+        '<section><h3>Add a stock item</h3>' + form('add-stock', nameField() +
+          input('Unit', 'unit', 'placeholder="bottles, kg, packs" maxlength="30" required'), 'Add stock item') + '</section></div>' +
         '<h3>Recent stock movements</h3>' + table(['Time','Item','Change','Balance','Reason'], movements.map((m) => [
           moment.format(new Date(m.created_at)),text(m.inventory?.name),text(m.delta),text(m.balance),text(m.reason)
         ]));
+      const search = select('#stock-search');
+      const results = select('#stock-results');
+      function renderStock() {
+        const query = search.value.trim().toLocaleLowerCase();
+        const matches = stock.filter((item) => (item.name + ' ' + item.unit).toLocaleLowerCase().includes(query));
+        results.innerHTML = table(['Item','On hand','Unit',''], matches.map((item) => [
+          text(item.name),'<strong>' + text(item.quantity) + '</strong>',text(item.unit),action('adjust','Adjust',record(item.id))
+        ]));
+      }
+      search.addEventListener('input', renderStock);
+      renderStock();
+      onActions(({ id }) => {
+        const editor = select('#adjust-stock');
+        editor.elements.namedItem('item').value = id;
+        editor.elements.direction.focus();
+      });
       register('add-stock', ({ name,unit }) => insert('inventory',{ name:name.trim(),unit:unit.trim() }), 'Stock item created.');
-      if (stock.length) register('adjust-stock', ({ item,change,note }) => rpc('adjust_stock',{ item:Number(item),change:Number(change),note }), 'Stock adjusted.');
+      if (stock.length) register('adjust-stock', ({ item,change,direction,note }) =>
+        rpc('adjust_stock',{ item:Number(item),change:Number(change) * (direction === 'out' ? -1 : 1),note }), 'Stock adjusted.');
     },
     async Reports() {
       panel.innerHTML = '<h2>Daily business report</h2>' + form('report',dateField('Business date (Ibadan)','day'),'Run report') + '<div id="report-results" aria-live="polite"></div>';
@@ -350,7 +394,7 @@ async function staffDashboard() {
   async function show(view, message = '') {
     const request = ++generation;
     current = view;
-    for (const tab of tabs.children) tab.setAttribute('aria-pressed',String(tab.dataset.view === view));
+    for (const tab of tabs.querySelectorAll('[data-view]')) tab.setAttribute('aria-pressed',String(tab.dataset.view === view));
     tabs.inert = true;
     panel.onclick = null;
     status.textContent = message;
@@ -371,12 +415,13 @@ async function staffDashboard() {
     logout.hidden = false;
     dashboard.hidden = false;
     select('#identity').textContent = profile.name + ' · ' + profile.role;
-    const available = ['Sales','Attendance','Reservations'];
-    if (manager()) available.push('Waitresses','Inventory','Reports','Audit');
-    if (admin()) available.push('Menu','Access');
-    tabs.innerHTML = available.map((view) => '<button type="button" data-view="' + view + '">' + view + '</button>').join('');
+    const groups = [['Daily work',['Overview','Sales','Attendance','Reservations']]];
+    if (manager()) groups.push(['Management',['Waitresses','Inventory','Reports','Audit']]);
+    if (admin()) groups.push(['Administration',['Menu','Access']]);
+    tabs.innerHTML = groups.map(([label,views]) => '<div class="team-nav-group"><p>' + label + '</p>' +
+      views.map((view) => '<button type="button" data-view="' + view + '">' + view + '</button>').join('') + '</div>').join('');
     tabs.onclick = (event) => { if (event.target.dataset.view) void show(event.target.dataset.view); };
-    await show('Sales');
+    await show('Overview');
   });
   logout.addEventListener('click',async () => {
     logout.disabled = true;

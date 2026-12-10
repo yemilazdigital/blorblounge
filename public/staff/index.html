@@ -7,8 +7,8 @@
   <title>BilorB Team Portal</title>
   <link rel="icon" type="image/svg+xml" href="/bilorb-mark.svg">
   <link rel="stylesheet" href="/style.css">
-  <link rel="stylesheet" href="/staff.css">
-  <script type="module" src="/app.js"></script>
+  <link rel="stylesheet" href="/staff.css?v=20261210-workspace">
+  <script type="module" src="/app.js?v=20261210-workspace"></script>
 </head>
 <body data-page="staff">
   <a class="staff-skip" href="#main">Skip to content</a>
@@ -29,7 +29,10 @@
         <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
         <button class="button" type="submit">Sign in</button>
       </form>
-      <div id="dashboard" hidden><nav id="tabs" aria-label="Dashboard sections"></nav><section id="panel"></section></div>
+      <div id="dashboard" class="team-workspace" hidden>
+        <nav id="tabs" aria-label="Dashboard sections"></nav>
+        <section id="panel" aria-label="Selected workspace section"></section>
+      </div>
     </div>
   </main>
   <footer class="staff-footer"><a href="/">Guest homepage</a><span>BilorB Lounge &amp; Restaurant</span></footer>

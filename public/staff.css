@@ -48,3 +48,91 @@
   .staff-banner img { width: 62px; height: 62px; }
   .staff-banner { gap: .5rem; }
 }
+
+.team-workspace {
+  display: grid;
+  grid-template-columns: minmax(11rem, 14rem) minmax(0, 1fr);
+  align-items: start;
+  gap: clamp(.85rem, 2.6vw, 2.2rem);
+}
+[data-page="staff"] .team-workspace #tabs {
+  display: grid;
+  gap: 1rem;
+  overflow: visible;
+  padding: .8rem;
+  margin: 0;
+  border: 1px solid #d6dfd1;
+  border-radius: .65rem;
+  background: #fffdf6;
+}
+.team-nav-group { display: grid; gap: .2rem; }
+.team-nav-group p {
+  color: #506951;
+  margin: .25rem .55rem;
+  font-size: .78rem;
+  font-weight: 750;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+}
+[data-page="staff"] .team-nav-group button {
+  border: 1px solid transparent;
+  text-align: left;
+  width: 100%;
+}
+.team-nav-group button:hover { background: #e6eee4; }
+.staff-content #panel { min-width: 0; }
+.staff-content #panel > h2 { font-size: clamp(1.9rem, 4vw, 3rem); }
+.staff-content #panel > h3 { margin-top: 1.6rem; }
+.duty-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1.15rem;
+  margin-bottom: 1.2rem;
+  background: #e8efe6;
+  border: 1px solid #cad9c9;
+  border-radius: .55rem;
+}
+.duty-card h3 { margin-block: .5rem .2rem; }
+.duty-card p { margin: 0; color: #456357; }
+.duty-badge {
+  display: inline-block;
+  padding: .18rem .56rem;
+  border-radius: 99rem;
+  color: #16493c;
+  background: #d3e4d4;
+  font-weight: 750;
+}
+.team-shortcuts, .stock-tools {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .85rem;
+}
+.team-shortcut, .stock-tools section {
+  padding: 1rem;
+  border: 1px solid #d6dfd1;
+  border-radius: .55rem;
+}
+.team-shortcut h3, .stock-tools h3, .stock-summary h3 { margin-top: 0; }
+.team-shortcut p { color: #456357; }
+.stock-summary { margin-bottom: 1.25rem; }
+.stock-summary input { max-width: 25rem; margin-top: .35rem; }
+.stock-tools section form { margin-bottom: 0 !important; }
+.staff-content .table-wrap { max-width: 100%; }
+.staff-content :is(th, td) { overflow-wrap: anywhere; }
+[data-page="staff"] main:has(#dashboard:not([hidden])) .staff-banner { padding-block: 1.1rem; }
+[data-page="staff"] main:has(#dashboard:not([hidden])) .staff-banner h1 { font-size: clamp(2rem, 5vw, 3.5rem); }
+[data-page="staff"] main:has(#dashboard:not([hidden])) .staff-banner img { width: clamp(3.25rem, 7vw, 5rem); height: auto; }
+@media(max-width:800px) {
+  .team-workspace { grid-template-columns: minmax(0,1fr); }
+  [data-page="staff"] .team-workspace #tabs { display: flex; flex-wrap: nowrap; gap: .75rem; overflow-x: auto; }
+  .team-nav-group { display: flex; flex: 0 0 auto; align-items: center; gap: .25rem; flex-wrap: nowrap; }
+  .team-nav-group:not(:first-child) { padding-inline-start: .75rem; border-inline-start: 1px solid #d6dfd1; }
+  .team-nav-group p { margin-inline: .2rem; }
+  [data-page="staff"] .team-nav-group button { width: auto; padding-inline: .65rem; }
+}
+@media(max-width:500px) {
+  .team-shortcuts, .stock-tools { grid-template-columns: minmax(0,1fr); }
+  .duty-card { align-items: start; flex-direction: column; }
+}
