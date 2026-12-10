@@ -64,14 +64,18 @@ if (page === 'home') {
 
 if (page === 'menu') {
   const menu = select('#menu');
+  const guestPrice = new Intl.NumberFormat('en-NG', {
+    style: 'currency', currency: 'NGN', trailingZeroDisplay: 'stripIfInteger'
+  });
   try {
     const [categories, items] = await Promise.all([
       rows('menu_categories', 'order=id'), rows('menu_items', 'available=eq.true&order=name')
     ]);
     menu.innerHTML = '<div class="menu-controls">' +
-      '<label for="menu-search">Search food and drinks</label><input id="menu-search" type="search" placeholder="Search the menu" autocomplete="off">' +
+      '<div class="menu-search-field"><label for="menu-search">Search food and drinks</label>' +
+      '<input id="menu-search" type="search" placeholder="Search food and drinks" autocomplete="off"></div>' +
       '<nav class="menu-links" aria-label="Filter by category">' +
-      [{ id: 'all', name: 'All' }, ...categories].map((category) =>
+      [{ id: 'all', name: 'All items' }, ...categories].map((category) =>
         '<button type="button" data-category="' + text(category.id) + '" aria-pressed="' +
         (category.id === 'all') + '">' + text(category.name) + '</button>'
       ).join('') + '</nav></div><p class="menu-summary" role="status"></p><div class="menu-results"></div>';
@@ -81,35 +85,52 @@ if (page === 'menu') {
     const summary = select('.menu-summary');
     const filters = select('.menu-links');
     let active = 'all';
+
     function renderMenu() {
-      const query = search.value.trim().toLowerCase();
-      let count = 0;
-      results.innerHTML = categories.filter((category) => active === 'all' || String(category.id) === active)
-        .map((category) => {
-          const entries = items.filter((item) => item.category_id === category.id &&
-            [item.name, item.description, category.name].join(' ').toLowerCase().includes(query));
-          count += entries.length;
-          if (!entries.length && query) return '';
-          return '<section class="menu-category"><h2>' + text(category.name) + '</h2>' +
-            (entries.map((item) => '<article class="menu-item"><div><strong>' + text(item.name) + '</strong>' +
-              (item.description ? '<p>' + text(item.description) + '</p>' : '') + '</div><strong>' +
-              money.format(item.price) + '</strong></article>').join('') || '<p>Items coming soon.</p>') + '</section>';
-        }).join('');
-      summary.textContent = query ? (count ? count + (count === 1 ? ' item found' : ' items found') : 'No items match your search.') : '';
-      summary.hidden = !query;
+      const query = search.value.trim().toLocaleLowerCase();
+      const groups = categories
+        .filter((category) => active === 'all' || String(category.id) === active)
+        .map((category) => ({
+          name: category.name,
+          items: items.filter((item) => item.category_id === category.id &&
+            [item.name, item.description, category.name].join(' ').toLocaleLowerCase().includes(query))
+        }))
+        .filter((group) => group.items.length);
+
+      const count = groups.reduce((total, group) => total + group.items.length, 0);
+      summary.textContent = query && count ? count + (count === 1 ? ' item found' : ' items found') : '';
+      summary.hidden = !summary.textContent;
+      if (!count) {
+        const title = query ? 'No items match your search.' : 'Menu items coming soon.';
+        const details = query ? 'Try a different search or select another category.' :
+          'Please ask a member of staff for the available items and prices.';
+        results.innerHTML = '<div class="menu-empty" role="status"><h2>' + title +
+          '</h2><p>' + details + '</p></div>';
+        return;
+      }
+      results.innerHTML = groups.map((group) =>
+        '<section class="menu-category"><h2>' + text(group.name) + '</h2><ul class="menu-items">' +
+        group.items.map((item) => '<li class="menu-item"><div><h3>' + text(item.name) + '</h3>' +
+          (item.description ? '<p>' + text(item.description) + '</p>' : '') +
+          '</div><strong class="menu-price">' + guestPrice.format(item.price) + '</strong></li>').join('') +
+        '</ul></section>'
+      ).join('');
     }
+
     filters.addEventListener('click', (event) => {
       const category = event.target.closest('button[data-category]');
       if (!category) return;
       active = category.dataset.category;
       for (const control of filters.children) control.setAttribute('aria-pressed', String(control === category));
+      category.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       renderMenu();
     });
     search.addEventListener('input', renderMenu);
     renderMenu();
   } catch (error) {
     console.error(error);
-    menu.innerHTML = '<p>The online menu is temporarily unavailable. Call <a href="tel:+2347025479682">0702 547 9682</a> for today’s menu.</p>';
+    menu.innerHTML = '<div class="menu-empty" role="status"><h2>The online menu is temporarily unavailable.</h2>' +
+      '<p>Ask a member of staff or call <a href="tel:+2347025479682">0702 547 9682</a> for today’s menu.</p></div>';
   } finally {
     menu.setAttribute('aria-busy', 'false');
   }
