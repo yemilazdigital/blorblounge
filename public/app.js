@@ -135,7 +135,7 @@ if (page === 'home') {
   });
 }
 
-if (page === 'menu') {
+async function loadGuestMenu() {
   const menu = select('#menu');
   const guestPrice = new Intl.NumberFormat('en-NG', {
     style: 'currency', currency: 'NGN', trailingZeroDisplay: 'stripIfInteger'
@@ -144,11 +144,19 @@ if (page === 'menu') {
     const [categories, items] = await Promise.all([
       rows('menu_categories', 'order=id'), rows('menu_items', 'available=eq.true&order=name')
     ]);
+    const listedCategories = categories.filter((category) => items.some((item) => item.category_id === category.id));
+    if (!listedCategories.length) {
+      menu.innerHTML = '<section class="menu-empty menu-awaiting"><div><h2>Ask us what’s on the menu.</h2>' +
+        '<p>Our online menu is being prepared. If you’re at BilorB, ask your server for today’s food, drinks, and prices.</p>' +
+        '<a class="button" href="tel:+2347025479682">Call 0702 547 9682</a></div>' +
+        '<img src="/cocktail.webp" alt="" width="800" height="1000" loading="lazy"></section>';
+      return;
+    }
     menu.innerHTML = '<div class="menu-controls">' +
       '<div class="menu-search-field"><label for="menu-search">Search food and drinks</label>' +
       '<input id="menu-search" type="search" placeholder="Search food and drinks" autocomplete="off"></div>' +
       '<nav class="menu-links" aria-label="Filter by category">' +
-      [{ id: 'all', name: 'All items' }, ...categories].map((category) =>
+      [{ id: 'all', name: 'All items' }, ...listedCategories].map((category) =>
         '<button type="button" data-category="' + text(category.id) + '" aria-pressed="' +
         (category.id === 'all') + '">' + text(category.name) + '</button>'
       ).join('') + '</nav></div><p class="menu-summary" role="status"></p><div class="menu-results"></div>';
@@ -161,7 +169,7 @@ if (page === 'menu') {
 
     function renderMenu() {
       const query = search.value.trim().toLocaleLowerCase();
-      const groups = categories
+      const groups = listedCategories
         .filter((category) => active === 'all' || String(category.id) === active)
         .map((category) => ({
           name: category.name,
@@ -587,4 +595,5 @@ async function staffDashboard() {
   });
 }
 
+if (page === 'menu') void loadGuestMenu();
 if (page === 'staff') void staffDashboard();
