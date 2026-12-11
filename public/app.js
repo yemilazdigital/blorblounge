@@ -783,6 +783,7 @@ async function staffDashboard() {
       }
       const today = localDay();
       const formatDay = new Intl.DateTimeFormat('en-NG',{dateStyle:'medium',timeZone:'UTC'});
+      const receiptNumber = (id) => String(id).replaceAll('-','').slice(0,12).toUpperCase();
       panel.innerHTML = '<div class="sale-heading"><h2>Record a sale</h2><p>Enter a completed payment and select the server who handled the sale.</p></div>' +
         (latestSale && !latestSale.voided ? '<aside class="sale-receipt-ready"><div><strong>Sale saved</strong><p>' + text(money.format(latestSale.amount)) +
           ' · ' + text(latestSale.payment) + '</p></div>' + action('print-sale','Print receipt',record(latestSale.id)) + '</aside>' : '') +
@@ -810,7 +811,8 @@ async function staffDashboard() {
           const state = sale.voided ? 'Voided' : 'Recorded';
           const items = sale.sale_items || [];
           return '<li class="sales-record" data-search-text="' +
-            text([date,sale.sale_date,server,amount,sale.payment,state,sale.notes,...items.map((item) => item.item_name)].join(' ')) + '">' +
+            text([date,sale.sale_date,server,amount,sale.payment,state,sale.notes,receiptNumber(sale.id),
+              ...items.map((item) => item.item_name)].join(' ')) + '">' +
             '<div class="sales-record-top"><div><strong>' + text(server) + '</strong><p><time datetime="' +
             text(sale.sale_date) + '">' + text(date) + '</time> · ' + text(sale.payment) + '</p></div><strong>' + text(amount) + '</strong></div>' +
             '<div class="sales-record-bottom"><span class="sales-state" data-voided="' + Boolean(sale.voided) + '">' + state + '</span>' +
@@ -886,19 +888,37 @@ async function staffDashboard() {
           if (request === generation && session) lastSaleId = saleId;
         }, 'Sale saved.');
       }
-      function printReceipt(sale) {
+      async function printReceipt(sale) {
         select('.print-receipt')?.remove();
         const receipt = document.createElement('section');
+        const items = sale.sale_items || [];
+        const units = items.reduce((sum,item) => sum + Number(item.quantity),0);
+        const businessDate = formatDay.format(new Date(sale.sale_date + 'T00:00:00Z'));
+        const details = [
+          ['Receipt no.',receiptNumber(sale.id)],
+          ['Business date',businessDate],
+          ...(sale.created_at ? [['Recorded (Ibadan)',moment.format(new Date(sale.created_at))]] : []),
+          ['Server',sale.waitresses?.name || '—'],
+          ['Payment',sale.payment]
+        ];
         receipt.className = 'print-receipt';
-        receipt.innerHTML = '<header><h1>BilorB Lounge &amp; Restaurant</h1><p>Okeomi Junction, Olodo, Ibadan · 0702 547 9682</p></header>' +
-          '<h2>' + (sale.voided ? 'Voided receipt' : 'Sales receipt') + '</h2><p>Receipt ' + text(sale.id) +
-          '</p><p>Business date ' + text(formatDay.format(new Date(sale.sale_date + 'T00:00:00Z'))) +
-          ' · ' + text(sale.payment) + '</p><p>Server ' + text(sale.waitresses?.name || '—') + '</p>' +
-          (sale.sale_items?.length ? table(['Item','Qty','Unit price','Subtotal'],sale.sale_items.map((item) => [
-            text(item.item_name),text(item.quantity),money.format(item.unit_price),money.format(item.unit_price * item.quantity)
-          ])) : '') +
-          '<p class="receipt-total"><strong>' + (sale.voided ? 'Voided total' : 'Total paid') + '</strong><strong>' + money.format(sale.amount) + '</strong></p>';
+        receipt.innerHTML = '<header class="receipt-brand"><img src="/bilorb-wordmark.svg" width="132" height="53" alt="BilorB">' +
+          '<h1>Lounge &amp; Restaurant</h1><p>Okeomi Junction, Olodo, Iwo Road</p><p>Ibadan, Oyo State · 0702 547 9682</p></header>' +
+          '<h2>' + (sale.voided ? 'Voided receipt' : 'Sales receipt') + '</h2>' +
+          '<dl class="receipt-meta">' + details.map(([label,value]) =>
+            '<div><dt>' + text(label) + '</dt><dd>' + text(value) + '</dd></div>').join('') + '</dl>' +
+          (items.length ? '<table class="receipt-items"><thead><tr><th scope="col">Item</th><th scope="col">Amount</th></tr></thead><tbody>' +
+            items.map((item) => '<tr><td><strong>' + text(item.item_name) + '</strong><small>' +
+              text(item.quantity) + ' × ' + text(money.format(item.unit_price)) + '</small></td><td>' +
+              text(money.format(item.unit_price * item.quantity)) + '</td></tr>').join('') + '</tbody></table>' : '') +
+          '<div class="receipt-summary">' + (items.length ? '<p>' + units + (units === 1 ? ' unit sold' : ' units sold') + '</p>' : '') +
+          '<p class="receipt-total"><strong>' + (sale.voided ? 'Voided total' : 'Total paid') + '</strong><strong>' +
+          text(money.format(sale.amount)) + '</strong></p></div>' +
+          '<footer class="receipt-footer"><p>' + (sale.voided ? 'This sale was voided.' : 'Thank you for visiting BilorB.') +
+          '</p><p>bilorblounge.com</p></footer>';
         document.body.append(receipt);
+        await receipt.querySelector('img').decode().catch(() => {});
+        if (!receipt.isConnected || !session) return;
         window.addEventListener('afterprint',() => receipt.remove(),{ once:true });
         window.print();
       }
