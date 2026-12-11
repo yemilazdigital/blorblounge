@@ -6,6 +6,55 @@
   flex-direction: column;
 }
 [data-page="staff"] main { flex: 1; }
+.staff-attendance { display: grid; gap: clamp(1rem, 3vw, 1.65rem); }
+.attendance-heading {
+  padding: clamp(1.15rem, 3.5vw, 2.25rem);
+  border: 1px solid var(--brand-line);
+  border-radius: .85rem;
+  background: radial-gradient(ellipse at top right, var(--brand-deep), transparent 80%), var(--brand-night);
+}
+.attendance-heading h2 { margin: 0 0 .5rem; }
+.attendance-heading p, .attendance-results { margin: 0; color: var(--brand-muted); }
+.staff-attendance .duty-card {
+  margin: 0;
+  border-inline-start: 4px solid var(--brand-teal);
+  background: var(--brand-canvas);
+}
+.staff-attendance .duty-badge.is-active { color: #b8f0f7; background: #17434d; }
+.attendance-history h3 { margin: 0 0 .8rem; }
+.attendance-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: .75rem;
+  margin-bottom: .75rem;
+}
+.attendance-filters :is(input,select), .staff-attendance .duty-card .button { min-height: 44px; }
+.attendance-list { display: grid; gap: .65rem; margin: .65rem 0 0; padding: 0; list-style: none; }
+.attendance-record {
+  display: grid;
+  gap: .8rem;
+  padding: clamp(.85rem, 2vw, 1.25rem);
+  background: var(--brand-canvas);
+  border: 1px solid var(--brand-line);
+  border-radius: .75rem;
+  overflow-wrap: anywhere;
+}
+.attendance-person { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem; }
+.attendance-record dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, .65fr);
+  gap: .65rem;
+  margin: 0;
+  padding-top: .75rem;
+  border-top: 1px solid var(--brand-line);
+}
+.attendance-record dt { color: var(--brand-muted); font-size: .85rem; }
+.attendance-record dd { margin: .15rem 0 0; font-variant-numeric: tabular-nums; }
+@media (max-width: 560px) {
+  .attendance-filters { grid-template-columns: minmax(0, 1fr); }
+  .attendance-record dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .staff-attendance .duty-card .button { width: 100%; }
+}
 .reservation-heading {
   display: flex;
   justify-content: space-between;

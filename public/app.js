@@ -844,7 +844,6 @@ async function staffDashboard() {
 
   const recordSearchLabels = {
     'Work Log':'Search your work log', 'Team Activity':'Search team activity',
-    Attendance:'Search recent shifts',
     Inventory:'Search stock movements', Salary:'Search payroll history',
     Access:'Search team roster'
   };
@@ -1293,15 +1292,51 @@ async function staffDashboard() {
       });
     },
     async Attendance() {
+      const request = generation;
       const [shift, shifts] = await Promise.all([
         getOpenShift(),
         rows('shifts', 'select=*,staff_profiles(name)&' + recent('clock_in.desc'))
       ]);
-      panel.innerHTML = '<h2>Staff attendance</h2>' + dutyCard(shift) +
-        '<h3>Recent shifts</h3>' + table(['Staff member','Checked in','Checked out'], shifts.map((entry) => [
-          text(entry.staff_profiles?.name || profile.name), moment.format(new Date(entry.clock_in)),
-          entry.clock_out ? moment.format(new Date(entry.clock_out)) : 'On duty'
-        ]));
+      if (request !== generation || !session) return;
+      const records = shifts.map((entry) => {
+        const name = entry.staff_profiles?.name || (entry.staff_id === profile.id ? profile.name : 'Staff member');
+        const start = moment.format(new Date(entry.clock_in));
+        const end = entry.clock_out ? moment.format(new Date(entry.clock_out)) : '';
+        const minutes = Math.floor((Date.parse(entry.clock_out) - Date.parse(entry.clock_in)) / 60000);
+        const duration = minutes >= 0 ? Math.floor(minutes / 60) + 'h ' + minutes % 60 + 'm' : '—';
+        return { name,start,end,duration };
+      });
+      panel.innerHTML = '<div class="staff-attendance"><div class="attendance-heading">' +
+        '<h2>Staff attendance</h2><p>Manage your shift and review recent attendance. Times are local to Ibadan.</p></div>' +
+        dutyCard(shift) + '<section class="attendance-history" aria-labelledby="attendance-history-title">' +
+        '<h3 id="attendance-history-title">Shift history</h3><div class="attendance-filters">' +
+        input('Search shifts','attendance_search','type="search" placeholder="Staff name or check-in date" autocomplete="off"') +
+        '<label>Shift status<select id="attendance-status"><option value="">All shifts</option>' +
+        '<option value="open">On duty</option><option value="closed">Completed</option></select></label></div>' +
+        '<p class="attendance-results" role="status"></p><ul class="attendance-list" aria-label="Recent shifts"></ul></section></div>';
+      const search = panel.querySelector('[name="attendance_search"]');
+      const filter = select('#attendance-status');
+      const results = panel.querySelector('.attendance-results');
+      const list = panel.querySelector('.attendance-list');
+      const showPage = paginate(list,'Shift history',(entries) => {
+        list.innerHTML = entries.map(({ name,start,end,duration }) => '<li class="attendance-record">' +
+          '<div class="attendance-person"><strong>' + text(name) + '</strong><span class="duty-badge' +
+          (end ? '">Completed' : ' is-active">On duty') + '</span></div><dl>' +
+          '<div><dt>Checked in</dt><dd>' + text(start) + '</dd></div>' +
+          '<div><dt>Checked out</dt><dd>' + text(end || '—') + '</dd></div>' +
+          '<div><dt>Duration</dt><dd>' + text(end ? duration : 'In progress') + '</dd></div></dl></li>').join('');
+      });
+      function applyFilters() {
+        const matches = records.filter(({ name,start,end }) =>
+          (!filter.value || filter.value === (end ? 'closed' : 'open')) &&
+          matchesSearch([name,start,end].join(' '),search.value));
+        results.textContent = matches.length ? matches.length + (matches.length === 1 ? ' shift' : ' shifts') :
+          records.length ? 'No shifts match your filters.' : 'No shifts recorded yet.';
+        showPage(matches);
+      }
+      search.addEventListener('input',applyFilters);
+      filter.addEventListener('change',applyFilters);
+      applyFilters();
       onActions(handleShift);
     },
     async Reservations() {
