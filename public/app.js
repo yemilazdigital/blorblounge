@@ -831,8 +831,7 @@ async function staffDashboard() {
   }
 
   const recordSearchLabels = {
-    'Work Log':'Search your work log',
-    Inventory:'Search stock movements'
+    'Work Log':'Search your work log'
   };
   const addTableSearch = (container,label) => addListSearch(container,container?.querySelectorAll('tbody tr'),label);
   function addPickerSearch(picker,label) {
@@ -889,7 +888,7 @@ async function staffDashboard() {
       if (job().entries) shortcuts.unshift(['Work Log','Open work log',job().guidance || 'Record a shift update, issue, or handover.']);
       if (!admin()) shortcuts.push(['Payroll','My pay','View your pay, adjustments and payments.']);
       const management = manager() ? [
-        ['Inventory','Manage stock','Check quantities and record stock movements.'],
+        ['Stock Management','Manage stock','Check quantities and record stock movements.'],
         ['Team Updates','Review team updates','See reports and handovers submitted by the team.'],
         ['Reports','Business reports','Review sales and attendance totals.'],
         ['Staff Accounts','Staff accounts','Edit staff details and manage account access.']
@@ -912,7 +911,7 @@ async function staffDashboard() {
       onActions((data) => {
         if (data.action === 'review-stock') {
           inventoryFilter = 'attention';
-          return navigate('Inventory');
+          return navigate('Stock Management');
         }
         return data.action === 'open' ? navigate(data.view) : handleShift(data);
       });
@@ -1156,7 +1155,7 @@ async function staffDashboard() {
         'Save sale') + '</div>' :
         '<p class="sale-entry">' + (!servers.length ?
           'No active waitstaff are available. Assign the Waitstaff role in Staff Accounts to add someone to Sales.' :
-          'No menu items are ready for sale. Ask a manager to set up stock recipes in Inventory.') + '</p>') +
+          'No menu items are ready for sale. Ask a manager to set up recipes in Stock Management.') + '</p>') +
         '<section class="sales-history" aria-labelledby="sales-history-heading"><h3 id="sales-history-heading">Recent sales</h3>' +
         (sales.length ? '<ul class="sales-list">' + sales.map((sale) => {
           const date = formatDay.format(new Date(sale.sale_date + 'T00:00:00Z'));
@@ -1327,7 +1326,7 @@ async function staffDashboard() {
       }
       onActions(async ({ action:operation,id }) => {
         if (operation === 'open-recipes' && manager()) {
-          await navigate('Inventory');
+          await navigate('Stock Management');
           const recipes = select('#inventory-recipes');
           if (recipes) {
             recipes.open = true;
@@ -1592,7 +1591,7 @@ async function staffDashboard() {
         if (request === generation && session) await show('Waitstaff Roster','Waitstaff entry updated.');
       });
     },
-    async Inventory() {
+    async 'Stock Management'() {
       const request = generation;
       const [items, movements, menu, links] = await Promise.all([
         rows('inventory', 'order=name'), rows('stock_movements', 'select=*,inventory(name)&' + recent()),
@@ -1631,9 +1630,10 @@ async function staffDashboard() {
       const tool = (id,title,content) => '<details class="inventory-tool" id="' + id + '"' +
         (openInventoryTools.has(id) ? ' open' : '') + '><summary>' + title + '</summary>' +
         '<div class="inventory-tool-content">' + content + '</div></details>';
-      panel.innerHTML = '<div class="inventory-heading inventory-heading-actions"><div><h2>Inventory</h2>' +
+      panel.innerHTML = '<div class="inventory-heading"><div><h2>Stock management</h2>' +
         '<p>View stock levels, record movements, and manage menu recipes.</p></div>' +
-        action('new-item','Add stock item') + '</div>' +
+        '<div class="inventory-heading-actions">' + action('new-item','Add stock item') +
+        (handlesSales() ? action('stock-sales','Open Sales') : '') + '</div></div>' +
         '<dl class="inventory-metrics"><div><dt>Stock items</dt><dd>' + stock.length + '</dd></div>' +
         '<div data-alert="' + Boolean(lowCount) + '"><dt>Running low</dt><dd>' + lowCount +
         '</dd></div><div data-alert="' + Boolean(outCount) + '"><dt>Out of stock</dt><dd>' + outCount + '</dd></div></dl>' +
@@ -1675,9 +1675,18 @@ async function staffDashboard() {
           'Save ingredient') + '<div id="stock-recipe-results" aria-live="polite"></div>' :
           '<p>Add a stock item and a menu item to create your first link.</p>')) + '</div></section>' +
         '<section class="inventory-movements" aria-labelledby="inventory-movements-title"><h3 id="inventory-movements-title">Recent stock movements</h3>' +
-        table(['Time','Item','Change','Balance','Reason'], movements.map((m) => [
-          moment.format(new Date(m.created_at)),text(m.inventory?.name),text(m.delta),text(m.balance),text(m.reason)
-        ])) + '</section>';
+        (movements.length ? '<ul class="inventory-movement-list">' + movements.map((movement) => {
+          const name = movement.inventory?.name || 'Stock item';
+          const date = moment.format(new Date(movement.created_at));
+          const change = (Number(movement.delta) > 0 ? '+' : '') + quantityFormat.format(movement.delta);
+          return '<li data-search-text="' + text([name,date,change,movement.balance,movement.reason].join(' ')) +
+            '"><div class="inventory-movement-heading"><strong>' + text(name) + '</strong><time datetime="' +
+            text(movement.created_at) + '">' + text(date) + '</time></div><dl><div><dt>Change</dt><dd>' + text(change) +
+            '</dd></div><div><dt>Balance after movement</dt><dd>' + text(quantityFormat.format(movement.balance)) +
+            '</dd></div></dl>' + (movement.reason ? '<p>' + text(movement.reason) + '</p>' : '') + '</li>';
+        }).join('') + '</ul>' : '<p>No stock movements recorded yet.</p>') + '</section>';
+      const movementList = panel.querySelector('.inventory-movement-list');
+      addListSearch(movementList,movementList?.children,'Search stock movements');
       const search = select('#stock-search');
       const filter = select('#inventory-filter');
       const results = select('#stock-results');
@@ -1739,11 +1748,12 @@ async function staffDashboard() {
       });
       renderStock();
       onActions(async ({ action:operation,id }) => {
+        if (operation === 'stock-sales' && handlesSales()) return navigate('Sales');
         if (operation === 'remove-ingredient') {
           const menuId = select('#menu-stock-link')?.elements.menu_id.value;
           if (!menuId) return;
           await rpc('set_menu_stock_link',{ menu_id:menuId, stock_id:id, units:null });
-          if (session && current === 'Inventory') await show('Inventory','Ingredient removed.');
+          if (session && current === 'Stock Management') await show('Stock Management','Ingredient removed.');
           return;
         }
         if (operation === 'new-item' || operation === 'edit-item') {
@@ -1759,9 +1769,9 @@ async function staffDashboard() {
           if (outcome === 'deleted' && item.photo_path) {
             await api(featureMedia + '/inventory-media',{ method:'DELETE',body:{ prefixes:[item.photo_path] } }).catch(() => {});
           }
-          if (session && current === 'Inventory') {
+          if (session && current === 'Stock Management') {
             if (restore) inventoryFilter = 'all';
-            await show('Inventory','Stock item ' + outcome + '.');
+            await show('Stock Management','Stock item ' + outcome + '.');
           }
           return;
         }
@@ -2065,7 +2075,7 @@ async function staffDashboard() {
       const entities = {
         staff_profiles:'Staff accounts', menu_categories:'Menu categories', menu_items:'Menu items',
         reservations:'Reservations', waitresses:'Waitstaff Roster', sales:'Sales', shifts:'Attendance',
-        inventory:'Inventory', stock_movements:'Stock movements', job_logs:'Work logs',
+        inventory:'Stock Management', stock_movements:'Stock movements', job_logs:'Work logs',
         homepage_display:'Homepage display', homepage_hero_slides:'Hero photos', weekly_programme:'Weekly programme'
       };
       const actions = { INSERT:'Created', UPDATE:'Updated', DELETE:'Deleted' };
@@ -2355,7 +2365,7 @@ async function staffDashboard() {
           item_price:Number(item.price), visible:item.available, stock_unit,
           opening_quantity:Number(opening_quantity), menu_photo:item.photo_path ?? null
         });
-        return 'Menu item saved and linked to Inventory.';
+        return 'Menu item saved and linked to Stock Management.';
       },'Menu item saved.');
       onActions(async ({ action: change, id }) => {
         const editor = select('#item');
@@ -2657,7 +2667,7 @@ async function staffDashboard() {
     }
   };
   async function show(view, message = '') {
-    if (current === 'Inventory') {
+    if (current === 'Stock Management') {
       openInventoryTools = new Set(Array.from(panel.querySelectorAll('.inventory-tool[open]'),({ id }) => id));
     }
     const request = ++generation;
@@ -2673,7 +2683,7 @@ async function staffDashboard() {
       await views[view]();
       if (request === generation && session) {
         if (recordSearchLabels[view]) {
-          addTableSearch(panel.querySelector(':scope > .table-wrap, .inventory-movements > .table-wrap'),recordSearchLabels[view]);
+          addTableSearch(panel.querySelector(':scope > .table-wrap'),recordSearchLabels[view]);
         }
         const pickerSearch = {
           Sales:['#sale select[name="waitress_id"]','Find waitstaff'],
@@ -2719,7 +2729,7 @@ async function staffDashboard() {
     if (handlesSales()) daily.push('Sales','Reservations');
     if (job().entries) daily.push('Work Log');
     const groups = [['Daily work',daily]];
-    if (manager()) groups.push(['Management',['Weekly Programme','Gallery','Team Updates','Waitstaff Roster','Inventory','Reports','Audit',...(!admin() ? ['Staff Accounts'] : [])]]);
+    if (manager()) groups.push(['Management',['Weekly Programme','Gallery','Team Updates','Waitstaff Roster','Stock Management','Reports','Audit',...(!admin() ? ['Staff Accounts'] : [])]]);
     if (admin()) groups.push(['Administration',['Menu','Homepage','Hero photos','Staff Accounts','Payroll']]);
     groups.push(['Account',admin() ? ['Change password'] : ['Payroll','Change password']]);
     tabs.innerHTML = groups.map(([label,views]) => '<div class="team-nav-group"><p>' + label + '</p>' +
@@ -2734,7 +2744,7 @@ async function staffDashboard() {
       Sales:'record payment till', Reservations:'booking table guest', 'Work Log':'handover shift notes',
       'Table Orders':'guest orders table QR code scan',
       'Weekly Programme':'events schedule', Gallery:'photos captions', 'Team Updates':'staff handovers activity work logs',
-      'Waitstaff Roster':'register server waiter waitress table service', Inventory:'stock goods quantities', Reports:'business revenue',
+      'Waitstaff Roster':'register server waiter waitress table service', 'Stock Management':'inventory stock goods quantities', Reports:'business revenue',
       Audit:'changes history', Menu:'food drinks prices', Homepage:'public display announcements',
       'Hero photos':'header slideshow pictures', 'Staff Accounts':'access team roster job roles permissions',
       Payroll:'my pay salary wages bonus debt payment', 'Change password':'account security'

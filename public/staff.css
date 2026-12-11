@@ -1049,16 +1049,22 @@
 .team-shortcut-featured .team-shortcut-arrow { background: var(--brand-canvas); }
 .staff-content #panel:has(> .inventory-heading) { padding: 0; border: 0; background: transparent; }
 .inventory-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .85rem;
   padding: clamp(1.15rem, 3.5vw, 2.15rem);
   border-radius: .95rem;
-  border-top: 2px solid var(--brand-trim);
+  border: 1px solid var(--brand-line);
   background: radial-gradient(ellipse at top right, #0b6576, transparent 72%), var(--brand-night);
   color: var(--brand-cream);
 }
 .inventory-heading h2 { margin: 0 0 .35rem; font-size: clamp(2rem, 4.5vw, 3.25rem); }
 .inventory-heading p { margin: 0; color: #d6eaeb; }
-.inventory-heading-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; }
-.inventory-heading-actions .button { background: var(--brand-deep); color: var(--brand-cream); }
+.inventory-heading-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.inventory-heading-actions .button { background: var(--brand-deep); color: var(--brand-cream); min-height: 44px; }
+.inventory-heading-actions [data-action="stock-sales"] { background: var(--brand-canvas); border-color: #7299a2; }
 .inventory-metrics, .inventory-filters, .inventory-list, .inventory-tool-grid { display: grid; gap: clamp(.55rem, 1.5vw, .95rem); }
 .inventory-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 1rem 0; }
 .inventory-metrics > div {
@@ -1107,27 +1113,28 @@
   padding: clamp(.85rem, 2vw, 1.1rem);
   border: 1px solid var(--brand-line);
   border-radius: .75rem;
-  background: var(--brand-surface);
+  background: var(--brand-canvas);
   box-shadow: 0 .18rem .5rem #063b4910;
   overflow-wrap: anywhere;
 }
+.inventory-item[data-state="low"] { border-inline-start: 4px solid #69c9d8; }
+.inventory-item[data-state="out"] { border-inline-start: 4px solid var(--brand-muted); }
 .inventory-item-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .4rem .7rem; }
 .inventory-item h4 { margin: 0; font-size: 1.12rem; }
 .inventory-state { border-radius: 2rem; padding: .18rem .5rem; font-size: .78rem; font-weight: 750; }
 .inventory-state[data-state="available"] { background: var(--brand-mist); color: var(--brand-muted); }
-.inventory-state[data-state="low"] { background: var(--brand-mist); color: var(--brand-muted); }
-.inventory-state[data-state="out"] { background: var(--brand-canvas); color: var(--brand-muted); }
+.inventory-state[data-state="low"] { background: #17434d; color: #b8f0f7; }
+.inventory-state[data-state="out"] { background: var(--brand-surface); color: var(--brand-cream); border: 1px solid var(--brand-line); }
 .inventory-state[data-state="archived"] { background: var(--brand-surface); color: var(--brand-muted); }
 .inventory-photo { display: block; width: 100%; max-height: 12rem; aspect-ratio: 16 / 9; object-fit: cover; border-radius: .55rem; }
 .inventory-item-balance { padding: .65rem .75rem; border-radius: .55rem; background: var(--brand-mist); }
-.inventory-item[data-state="low"] .inventory-item-balance { background: var(--brand-mist); }
 .inventory-item[data-state="out"] .inventory-item-balance { background: var(--brand-surface); }
 .inventory-quantity { display: flex; align-items: baseline; flex-wrap: wrap; gap: .2rem .45rem; margin: 0; }
 .inventory-quantity strong { font-size: 1.65rem; font-variant-numeric: tabular-nums; line-height: 1.1; }
 .inventory-quantity span { font-size: .88rem; }
 .inventory-threshold { margin: .3rem 0 0; color: var(--brand-muted); }
 .inventory-item-actions { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: auto; }
-.inventory-item-actions .button { background: transparent; border: 1px solid var(--brand-line); color: var(--brand-cream); padding: .35rem .6rem; font-size: .85rem; }
+.inventory-item-actions .button { background: transparent; border: 1px solid var(--brand-line); color: var(--brand-cream); padding: .35rem .6rem; min-height: 44px; font-size: .85rem; }
 .inventory-item-actions .button:hover { background: var(--brand-mist); }
 .inventory-item-actions [data-action="delete-item"] { color: var(--brand-muted); }
 #inventory-cancel-edit { margin-top: .6rem; }
@@ -1138,8 +1145,14 @@
 .inventory-tool-content { padding: .85rem; }
 .inventory-tool-content > p { margin-top: 0; color: var(--brand-muted); }
 .staff-content #panel .inventory-tool-content form { margin-bottom: 0; }
-.inventory-movements .table-wrap { margin-bottom: 0; }
-.inventory-movements table { min-width: 31rem; }
+.inventory-movement-list { display: grid; gap: .65rem; margin: .75rem 0 0; padding: 0; list-style: none; }
+.inventory-movement-list > li { padding: .85rem 1rem; border: 1px solid var(--brand-line); border-radius: .65rem; background: var(--brand-canvas); overflow-wrap: anywhere; }
+.inventory-movement-heading, .inventory-movement-list dl { display: flex; flex-wrap: wrap; gap: .35rem 1rem; }
+.inventory-movement-heading { justify-content: space-between; }
+.inventory-movement-heading time, .inventory-movement-list dt { color: var(--brand-muted); font-size: .85rem; }
+.inventory-movement-list dl { margin: .55rem 0 0; }
+.inventory-movement-list dd { margin: 0; color: #b8f0f7; font-variant-numeric: tabular-nums; }
+.inventory-movement-list p { margin: .4rem 0 0; white-space: pre-wrap; }
 .stock-recipe-list { display: grid; gap: .4rem; margin: .45rem 0 0; padding: 0; list-style: none; }
 .stock-recipe-list li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .45rem; padding: .4rem .55rem; border: 1px solid var(--brand-line); border-radius: .45rem; background: var(--brand-surface); }
 .stock-recipe-list .button { background: transparent; border: 1px solid var(--brand-line); color: var(--brand-muted); padding: .35rem .6rem; }
@@ -1156,7 +1169,8 @@
 }
 @media(max-width:500px) {
   .team-shortcuts { grid-template-columns: minmax(0,1fr); }
-  .inventory-heading-actions .button { width: 100%; }
+  .inventory-heading-actions { width: 100%; }
+  .inventory-heading-actions .button, .inventory-item-actions .button { flex: 1 1 7rem; }
   .duty-card { align-items: start; flex-direction: column; }
   .team-overview .duty-card .button { width: 100%; }
 }
