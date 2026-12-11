@@ -471,6 +471,14 @@
 .report-dates, .report-metrics, .report-breakdowns { display: grid; gap: .7rem; }
 .report-dates { grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); }
 .report-dates input { min-height: 44px; }
+.report-presets { display: flex; flex-wrap: wrap; gap: .4rem; }
+.report-presets .button {
+  min-height: 2.75rem;
+  padding: .45rem .7rem;
+  border: 1px solid var(--brand-line);
+  background: var(--brand-mist);
+  color: var(--brand-ink);
+}
 .report-results-heading {
   display: flex;
   flex-wrap: wrap;
@@ -479,6 +487,7 @@
   gap: .65rem;
 }
 .report-results-heading h3 { margin: 0; }
+.report-results-heading p { margin: .15rem 0 0; }
 .report-metrics { grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); }
 .report-metrics > div { padding: .75rem; border: 1px solid var(--brand-line); border-radius: .6rem; background: var(--brand-mist); }
 .report-metrics > div:first-child { background: var(--brand-night); color: var(--brand-cream); }

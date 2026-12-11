@@ -1425,46 +1425,113 @@ async function staffDashboard() {
       }
     },
     async Reports() {
+      const request = generation;
+      const people = await rows('staff_profiles','select=id,name,role,status&order=name,id');
+      if (request !== generation || !session) return;
+      const peopleById = new Map(people.map((person) => [person.id,person]));
       const today = localDay();
       const dateLabel = new Intl.DateTimeFormat('en-NG',{ dateStyle:'medium',timeZone:'UTC' });
       const dateText = (day) => dateLabel.format(new Date(day + 'T00:00:00Z'));
       const number = new Intl.NumberFormat('en-NG');
+      const hours = new Intl.NumberFormat('en-NG',{ maximumFractionDigits:2 });
       const metricColumns = ['Net sales (NGN)','Recorded sales','Voided sales','Confirmed reservations','Staff shifts started'];
+      const staffColumns = ['Sales served','Served sales value (NGN)','Sales recorded','Recorded sales value (NGN)',
+        'Associated voids','Shifts started','Completed shift hours','Work log entries'];
       const counts = (r) => [r.sales,r.voids,r.reservations,r.shifts];
       const totals = (r) => [r.revenue,...counts(r)];
-      panel.innerHTML = '<div class="report-heading"><h2>Business reports</h2><p>Review sales, reservations and shifts by business date (Ibadan).</p></div>' +
-        form('report', '<div class="report-dates">' +
+      const staffTotals = (r) => [r.served,r.served_value,r.recorded,r.recorded_value,r.voided,r.shifts,r.hours,r.work_logs];
+      const staffValues = (r) => staffTotals(r).map((value,index) =>
+        index === 1 || index === 3 ? money.format(value) : index === 6 ? hours.format(value) : number.format(value));
+      const staffLabel = ({ name,role,status }) => name + ' · ' + (jobWorkspaces[role]?.label || role) +
+        (status && status !== 'active' ? ' · ' + status : '');
+      panel.innerHTML = '<div class="report-heading"><h2>Business reports</h2><p>Review business totals or choose a staff member for their sales and attendance. Dates use Ibadan time.</p></div>' +
+        form('report', '<div class="field"><label for="report-staff">Report for</label><select id="report-staff" name="staff_id">' +
+          option('','Whole business') + people.map((person) => option(person.id,staffLabel(person))).join('') +
+          '</select></div><div class="report-presets" aria-label="Date shortcuts">' +
+          '<button class="button" type="button" data-period="today">Today</button>' +
+          '<button class="button" type="button" data-period="week">Last 7 days</button>' +
+          '<button class="button" type="button" data-period="month">This month</button></div><div class="report-dates">' +
           input('From','start_day','type="date" value="' + today.slice(0,8) + '01" required') +
           input('To','end_day','type="date" value="' + today + '" required') +
           '</div>','Run report') + '<div id="report-results"></div>';
       const editor = select('#report');
       const results = select('#report-results');
+      addPickerSearch(editor.elements.staff_id,'Find a staff member');
+      editor.querySelector('.report-presets').addEventListener('click',(event) => {
+        const preset = event.target.closest('[data-period]')?.dataset.period;
+        if (!preset) return;
+        const weekStart = new Date(today + 'T00:00:00Z');
+        weekStart.setUTCDate(weekStart.getUTCDate() - 6);
+        editor.elements.start_day.value = preset === 'today' ? today :
+          preset === 'week' ? weekStart.toISOString().slice(0,10) : today.slice(0,8) + '01';
+        editor.elements.end_day.value = today;
+      });
       const csvCell = (value) => {
         const content = String(value ?? '');
         const safe = typeof value === 'string' && /^[\s\uFEFF]*[=+\-@\t\r\n]/u.test(content) ? "'" + content : content;
         return '"' + safe.replaceAll('"','""') + '"';
       };
-      function download(report,start,end) {
-        const lines = [
+      function download(lines,filename) {
+        const url = URL.createObjectURL(new Blob(['\uFEFF' + lines.map((line) => line.map(csvCell).join(',')).join('\r\n')],
+          { type:'text/csv;charset=utf-8' }));
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = filename;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url),1000);
+      }
+      function businessExport(report,start,end) {
+        download([
           ['BilorB business report'],['From',start,'To',end,'Time zone','Africa/Lagos'],[],
           metricColumns,totals(report),[],
           ['Business date',...metricColumns],...report.daily.map((r) => [r.day,...totals(r)]),[],
           ['Server','Recorded sales','Net sales (NGN)'],...report.waitresses.map((r) => [r.name,r.sales,r.revenue]),[],
           ['Payment method','Recorded sales','Net sales (NGN)'],...report.payments.map((r) => [r.payment,r.sales,r.revenue])
-        ];
-        const url = URL.createObjectURL(new Blob(['\uFEFF' + lines.map((line) => line.map(csvCell).join(',')).join('\r\n')],
-          { type:'text/csv;charset=utf-8' }));
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = 'bilorb-business-report-' + start + '-to-' + end + '.csv';
-        link.click();
-        setTimeout(() => URL.revokeObjectURL(url),1000);
+        ],'bilorb-business-report-' + start + '-to-' + end + '.csv');
       }
-      submit(editor,status,async ({ start_day,end_day }) => {
+      const breakdown = (heading,columns,entries) => '<section class="report-breakdown"><h3>' + text(heading) + '</h3>' +
+        table(columns,entries) + '</section>';
+      const metrics = (columns,values) => '<dl class="report-metrics">' + columns.map((label,index) =>
+        '<div><dt>' + text(label) + '</dt><dd>' + text(values[index]) + '</dd></div>').join('') + '</dl>';
+      const reportHeading = (title,period) => '<div class="report-results-heading"><div><h3>' + text(title) + '</h3>' +
+        (period ? '<p>' + text(period) + '</p>' : '') +
+        '</div><button type="button" id="report-download" class="button">Download CSV</button></div>';
+      const shiftColumns = ['Checked in (Ibadan)','Checked out (Ibadan)','Hours in selected period'];
+      const shiftValues = (shift) => [
+        moment.format(new Date(shift.clock_in)),
+        shift.clock_out ? moment.format(new Date(shift.clock_out)) : 'Still open',
+        shift.hours
+      ];
+      function renderStaffReport(report,person,start,end,period) {
+        results.innerHTML = reportHeading(staffLabel(person),period) + metrics(staffColumns,staffValues(report)) +
+          '<p class="report-note">Served and recorded sales describe different roles and can include the same transaction. ' +
+          'Sales totals exclude voids. Hours count completed shifts within the selected dates.</p>' +
+          (report.daily.length ? breakdown('Daily staff activity',['Date',...staffColumns],report.daily.map((entry) =>
+            [dateText(entry.day),...staffValues(entry)].map(text))) : '<p>No daily staff activity was recorded in this date range.</p>') +
+          '<div class="report-shifts">' + breakdown('Shift details',shiftColumns,report.shift_details.map((shift) => {
+            const [clockIn,clockOut,worked] = shiftValues(shift);
+            return [text(clockIn),text(clockOut),worked == null ? '—' : hours.format(worked)];
+          })) + '</div>';
+        const dailyTable = results.querySelector(':scope > .report-breakdown .table-wrap');
+        addTableSearch(dailyTable,'Search daily staff activity');
+        addTableSearch(results.querySelector('.report-shifts .table-wrap'),'Search shifts');
+        results.querySelector('#report-download').onclick = () => download([
+          ['BilorB individual staff report'],['Staff member',person.name,'Job role',jobWorkspaces[person.role]?.label || person.role],
+          ['From',start,'To',end,'Time zone','Africa/Lagos'],[],
+          staffColumns,staffTotals(report),[],
+          ['Business date',...staffColumns],...report.daily.map((entry) => [entry.day,...staffTotals(entry)]),[],
+          shiftColumns,...report.shift_details.map(shiftValues)
+        ],'bilorb-staff-report-' + start + '-to-' + end + '.csv');
+      }
+      submit(editor,status,async ({ start_day,end_day,staff_id }) => {
         if (start_day > end_day) throw new Error('Choose an end date on or after the start date.');
         results.textContent = 'Loading report…';
         let report;
-        try { report = await rpc('business_report',{ start_day,end_day }); }
+        const person = peopleById.get(staff_id);
+        try {
+          report = person ? await rpc('staff_activity_report',{ target:person.id,start_day,end_day }) :
+            await rpc('business_report',{ start_day,end_day });
+        }
         catch (error) {
           if (!results.isConnected || !session) return;
           results.textContent = '';
@@ -1472,13 +1539,9 @@ async function staffDashboard() {
         }
         if (!results.isConnected || !session) return;
         const period = start_day === end_day ? dateText(start_day) : dateText(start_day) + ' – ' + dateText(end_day);
+        if (person) return renderStaffReport(report,person,start_day,end_day,period);
         const values = [money.format(report.revenue),...counts(report).map((value) => number.format(value))];
-        const breakdown = (heading,columns,entries) => '<section class="report-breakdown"><h3>' + heading + '</h3>' +
-          table(columns,entries) + '</section>';
-        results.innerHTML = '<div class="report-results-heading"><h3>' + text(period) + '</h3>' +
-          '<button type="button" id="report-download" class="button">Download CSV</button></div>' +
-          '<dl class="report-metrics">' + metricColumns.map((label,index) => '<div><dt>' + text(label) +
-            '</dt><dd>' + text(values[index]) + '</dd></div>').join('') + '</dl>' +
+        results.innerHTML = reportHeading(period) + metrics(metricColumns,values) +
           (report.daily.length ? '<p class="report-note">Net sales exclude voided transactions.</p>' +
             breakdown('Daily activity',['Date',...metricColumns],report.daily.map((r) => [
               text(dateText(r.day)),money.format(r.revenue),...counts(r).map((value) => number.format(value))
@@ -1489,10 +1552,10 @@ async function staffDashboard() {
             breakdown('Payment methods',['Method','Sales','Net sales'],report.payments.map((r) => [
               text(r.payment),number.format(r.sales),money.format(r.revenue)
             ])) + '</div>' : '<p class="report-note">No business activity was recorded in this date range.</p>');
-        const [dailyTable,serverTable] = results.querySelectorAll('.table-wrap');
-        addTableSearch(dailyTable,'Search daily activity');
-        if (report.waitresses.length) addTableSearch(serverTable,'Search sales by server');
-        results.querySelector('#report-download').onclick = () => download(report,start_day,end_day);
+        const tables = results.querySelectorAll('.report-breakdown');
+        const labels = ['Search daily activity','Search sales by server','Search payment methods'];
+        tables.forEach((section,index) => addTableSearch(section.querySelector('.table-wrap'),labels[index]));
+        results.querySelector('#report-download').onclick = () => businessExport(report,start_day,end_day);
       });
     },
     async Audit() {
