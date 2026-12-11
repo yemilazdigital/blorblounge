@@ -1084,7 +1084,21 @@
   border: 0;
   background: transparent;
 }
-.team-overview > h2 { margin: 0 0 .9rem; font-size: clamp(1.85rem, 3.5vw, 3rem); }
+.team-dashboard-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .65rem 1rem;
+  margin-bottom: .85rem;
+  padding: clamp(1rem, 4vw, 2.25rem);
+  border: 1px solid var(--brand-line);
+  border-radius: .85rem;
+  background: radial-gradient(ellipse at top right, var(--brand-deep), transparent 80%), var(--brand-night);
+}
+.team-dashboard-heading h2 { margin: 0 0 .35rem; font-size: clamp(2rem, 4.5vw, 3.35rem); }
+.team-dashboard-heading p { margin: 0; }
+.team-dashboard-heading time { padding: .4rem .65rem; border: 1px solid #7299a2; border-radius: .45rem; font-size: .875rem; }
 .team-shortcut-group { margin-top: clamp(1.15rem, 3vw, 2rem); }
 .staff-content .team-shortcuts-title {
   display: flex;
@@ -1124,14 +1138,15 @@
 }
 .duty-badge.is-active { background: var(--brand-deep); }
 .team-overview .duty-card {
-  background: linear-gradient(120deg, var(--brand-night), var(--brand-deep));
+  background: var(--brand-surface);
   color: var(--brand-cream);
-  border-top: 2px solid var(--brand-trim);
+  border-inline-start: 4px solid var(--brand-teal);
   border-radius: .9rem;
   padding: clamp(1rem, 3vw, 1.6rem);
 }
-.team-overview .duty-card p { color: #d5eaed; }
-.team-overview .duty-card .button { background: var(--brand-deep); color: var(--brand-cream); }
+.team-overview .duty-badge { color: var(--brand-muted); }
+.team-overview .duty-badge.is-active { background: #17434d; color: #b8f0f7; }
+.team-overview .duty-card .button { background: var(--brand-deep); color: var(--brand-cream); min-height: 44px; }
 .team-shortcuts {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1152,12 +1167,13 @@
   box-shadow: 0 .2rem .65rem #063b490d;
 }
 .team-shortcut:hover { background: var(--brand-mist); border-color: var(--brand-deep); }
-.team-shortcut-featured, .team-shortcut-featured:hover {
+.team-shortcut-featured {
   background: var(--brand-deep);
   color: var(--brand-cream);
-  border-color: var(--brand-deep);
+  border-color: #7299a2;
+  box-shadow: inset 3px 0 #a7e3ed;
 }
-.team-shortcut-featured { box-shadow: inset 3px 0 var(--brand-trim); }
+.team-shortcut-featured:hover { background: var(--brand-night); border-color: #a7e3ed; }
 .team-shortcut-copy { display: grid; gap: .25rem; }
 .team-shortcut-copy strong { font-size: 1.05rem; }
 .team-shortcut-copy > span { color: var(--brand-muted); font-size: .9rem; }

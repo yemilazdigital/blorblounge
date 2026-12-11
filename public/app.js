@@ -874,7 +874,7 @@ async function staffDashboard() {
     if (current === view && session) await show(view, name === 'clock_in' ? 'You are checked in.' : 'You are checked out.');
   };
   const views = {
-    async Overview() {
+    async Dashboard() {
       const request = generation;
       const [shift, restock] = await Promise.all([
         getOpenShift(),
@@ -884,9 +884,13 @@ async function staffDashboard() {
       const shortcuts = [['Attendance','View shifts','Review check-in and check-out history.']];
       if (handlesOrders()) shortcuts.push(['Table Orders','Table orders','Review orders sent from table QR codes.']);
       shortcuts.push(['Messages','Staff messages','Send private updates to selected coworkers.']);
-      if (handlesSales()) shortcuts.unshift(['Sales','Record a sale','Record a payment and select who served the table.']);
+      if (handlesSales()) {
+        shortcuts.unshift(['Sales','Record a sale','Save a payment and print the receipt.']);
+        shortcuts.push(['Reservations','Table reservations','Review booking requests and upcoming visits.']);
+      }
       if (job().entries) shortcuts.unshift(['Work Log','Open work log',job().guidance || 'Record a shift update, issue, or handover.']);
-      if (!admin()) shortcuts.push(['Payroll','My pay','View your pay, adjustments and payments.']);
+      const account = [['Change password','Change password','Update your Team Portal sign-in.']];
+      if (!admin()) account.unshift(['Payroll','My pay','View your pay, adjustments and payments.']);
       const management = manager() ? [
         ['Stock Management','Manage stock','Check quantities and record stock movements.'],
         ['Team Updates','Review team updates','See reports and handovers submitted by the team.'],
@@ -902,12 +906,15 @@ async function staffDashboard() {
           '"><span class="team-shortcut-copy"><strong>' + text(title) + '</strong><span>' + text(description) +
           '</span></span><span class="team-shortcut-arrow" aria-hidden="true">→</span></button>').join('') +
         '</div></section>';
-      panel.innerHTML = '<div class="team-overview"><h2>' + text(job().title) + '</h2>' + dutyCard(shift) +
+      const todayLabel = new Intl.DateTimeFormat('en-NG',{ dateStyle:'full',timeZone:'Africa/Lagos' }).format(new Date());
+      panel.innerHTML = '<div class="team-overview"><div class="team-dashboard-heading"><div><h2>Dashboard</h2><p>' +
+        text(job().title) + '</p></div><time datetime="' + text(localDay()) + '">' + text(todayLabel) + '</time></div>' + dutyCard(shift) +
         (restock.length ? '<aside class="inventory-alert"><div><strong>Stock needs attention</strong>' +
           '<p>At least one item is running low or out of stock.</p></div>' +
           action('review-stock','Review stock') + '</aside>' : '') +
-        shortcutGroup('Quick actions',shortcuts,true) +
-        (management.length ? shortcutGroup('Management',management) : '') + '</div>';
+        shortcutGroup('Daily work',shortcuts,true) +
+        (management.length ? shortcutGroup('Management',management) : '') +
+        shortcutGroup('My account',account) + '</div>';
       onActions((data) => {
         if (data.action === 'review-stock') {
           inventoryFilter = 'attention';
@@ -2859,7 +2866,7 @@ async function staffDashboard() {
     logout.hidden = false;
     dashboard.hidden = false;
     select('#identity').textContent = profile.name + ' · ' + job().label;
-    const daily = ['Overview','Attendance','Messages'];
+    const daily = ['Dashboard','Attendance','Messages'];
     if (handlesOrders()) daily.push('Table Orders');
     if (handlesSales()) daily.push('Sales','Reservations');
     if (job().entries) daily.push('Work Log');
@@ -2874,7 +2881,7 @@ async function staffDashboard() {
     sectionPicker.onchange = () => void navigate(sectionPicker.value);
     tabs.onclick = (event) => { if (event.target.dataset.view) void navigate(event.target.dataset.view); };
     const tasks = {
-      Overview:'dashboard home quick actions', Attendance:'shift clock in clock out check in check out',
+      Dashboard:'overview home quick actions', Attendance:'shift clock in clock out check in check out',
       Messages:'inbox send reply private team communication',
       Sales:'record payment till', Reservations:'booking table guest', 'Work Log':'handover shift notes',
       'Table Orders':'guest orders table QR code scan',
@@ -2909,7 +2916,7 @@ async function staffDashboard() {
       else matches[0]?.focus();
     };
     filterSections();
-    await show('Overview');
+    await show('Dashboard');
   }
 
   async function getAccount(auth) {
