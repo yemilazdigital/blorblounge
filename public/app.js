@@ -2343,16 +2343,28 @@ async function staffDashboard() {
       });
     },
     async Gallery() {
+      const request = generation;
       const photos = await rows('gallery_photos',galleryQuery);
-      panel.innerHTML = '<h2>Gallery</h2><p>' + photos.length + ' of ' + galleryLimit + ' photos used.</p>' +
+      if (request !== generation || !session) return;
+      panel.innerHTML = '<div class="staff-gallery-heading"><div><h2>Gallery</h2>' +
+        '<p>Manage the photos guests see on the public gallery.</p></div><div class="staff-gallery-actions">' +
+        '<a class="button" href="/gallery/" target="_blank" rel="noopener">View public gallery <span aria-hidden="true">↗</span></a>' +
+        (handlesSales() ? action('gallery-sales','Open Sales') : '') + '</div></div>' +
+        '<section class="staff-gallery-upload" aria-labelledby="staff-gallery-upload-title">' +
+        '<div class="staff-gallery-capacity"><div><h3 id="staff-gallery-upload-title">Add a photo</h3>' +
+        '<p>' + photos.length + ' of ' + galleryLimit + ' photo spaces used</p></div><meter min="0" max="' + galleryLimit +
+        '" value="' + photos.length + '" aria-label="Gallery spaces used"></meter></div>' +
         (photos.length < galleryLimit ? '<p>JPEG, PNG and WebP photos are resized and compressed before upload.</p>' +
           form('gallery-upload',input('Photo','photo','type="file" accept="image/jpeg,image/png,image/webp" required') +
             input('Photo caption','description','maxlength="160" required'),'Upload photo') :
-          '<p>Remove a photo to free space for a new one.</p>') +
+          '<p>Remove a photo to free space for a new one.</p>') + '</section>' +
+        '<section class="staff-gallery-library" aria-labelledby="staff-gallery-library-title"><h3 id="staff-gallery-library-title">Published photos</h3>' +
         (photos.length ? '<ul class="gallery-admin-grid">' + photos.map((photo) =>
-          '<li><img src="' + text(publishedImage(galleryBucket,photo.image_path)) + '" alt="" loading="lazy">' +
-          '<p>' + text(photo.description) + '</p>' +
-          action('remove-gallery-photo','Remove photo',record(photo.slot)) + '</li>').join('') + '</ul>' : '');
+          '<li data-search-text="' + text(photo.description) + '"><img src="' +
+          text(publishedImage(galleryBucket,photo.image_path)) + '" alt="" loading="lazy" decoding="async">' +
+          '<div class="staff-gallery-card-body"><p>' + text(photo.description) + '</p>' +
+          action('remove-gallery-photo','Remove photo',record(photo.slot) + ' aria-label="Remove photo: ' + text(photo.description) + '"') +
+          '</div></li>').join('') + '</ul>' : '<p>No photos have been published yet.</p>') + '</section>';
       const editor = select('#gallery-upload');
       if (editor) {
         let uploaded;
@@ -2367,7 +2379,9 @@ async function staffDashboard() {
           await rpc('add_gallery_photo',{ photo_path:uploaded.path, photo_description:description });
         },'Photo added to the public gallery.');
       }
-      onActions(async ({ id }) => {
+      onActions(async ({ action:operation,id }) => {
+        if (operation === 'gallery-sales' && handlesSales()) return navigate('Sales');
+        if (operation !== 'remove-gallery-photo') return;
         const photo = photos.find(({ slot }) => String(slot) === id);
         if (!photo || !window.confirm('Remove this photo from the public gallery?')) return;
         await api('/rest/v1/gallery_photos?slot=eq.' + encodeURIComponent(id) +
