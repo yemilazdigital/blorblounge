@@ -762,7 +762,7 @@ async function staffDashboard() {
     },
     async Sales() {
       const request = generation;
-      const saleFields = 'select=*,waitresses(name),sale_items(item_name,quantity,unit_price)';
+      const saleFields = 'select=*,waitresses(name),cashier:staff_profiles!sales_recorded_by_fkey(name),sale_items(item_name,quantity,unit_price)';
       const [servers, menu, sales, ready] = await Promise.all([
         rows('waitresses', 'active=eq.true&order=name'),
         rows('menu_items', 'select=id,name,price&available=eq.true&order=name,id'),
@@ -785,6 +785,7 @@ async function staffDashboard() {
       const today = localDay();
       const formatDay = new Intl.DateTimeFormat('en-NG',{dateStyle:'medium',timeZone:'UTC'});
       const receiptNumber = (id) => String(id).replaceAll('-','').slice(0,12).toUpperCase();
+      const recordedBy = (sale) => sale.cashier?.name || (sale.recorded_by === profile.id ? profile.name : '—');
       panel.innerHTML = '<div class="sale-heading"><h2>Record a sale</h2><p>Enter a completed payment and select the server who handled the sale.</p></div>' +
         (latestSale && !latestSale.voided ? '<aside class="sale-receipt-ready"><div><strong>Sale saved</strong><p>' + text(money.format(latestSale.amount)) +
           ' · ' + text(latestSale.payment) + '</p></div>' + action('print-sale','Print receipt',record(latestSale.id)) + '</aside>' : '') +
@@ -812,7 +813,7 @@ async function staffDashboard() {
           const state = sale.voided ? 'Voided' : 'Recorded';
           const items = sale.sale_items || [];
           return '<li class="sales-record" data-search-text="' +
-            text([date,sale.sale_date,server,amount,sale.payment,state,sale.notes,receiptNumber(sale.id),
+            text([date,sale.sale_date,server,recordedBy(sale),amount,sale.payment,state,sale.notes,receiptNumber(sale.id),
               ...items.map((item) => item.item_name)].join(' ')) + '">' +
             '<div class="sales-record-top"><div><strong>' + text(server) + '</strong><p><time datetime="' +
             text(sale.sale_date) + '">' + text(date) + '</time> · ' + text(sale.payment) + '</p></div><strong>' + text(amount) + '</strong></div>' +
@@ -900,6 +901,7 @@ async function staffDashboard() {
           ['Business date',businessDate],
           ...(sale.created_at ? [['Recorded (Ibadan)',moment.format(new Date(sale.created_at))]] : []),
           ['Server',sale.waitresses?.name || '—'],
+          ['Recorded by',recordedBy(sale)],
           ['Payment',sale.payment]
         ];
         receipt.className = 'print-receipt';
