@@ -650,16 +650,19 @@
 }
 [data-page="staff"] .team-nav-group button {
   border: 1px solid transparent;
-  text-align: left;
+  text-align: start;
   width: 100%;
+  min-height: 44px;
 }
 [data-page="staff"] .team-nav-group button:not([aria-pressed="true"]):hover { background: var(--brand-mist); }
 [data-page="staff"] .team-nav-group button[aria-pressed="true"] {
-  box-shadow: inset 3px 0 var(--brand-trim);
+  border-color: #7299a2;
+  box-shadow: inset 3px 0 #a7e3ed;
 }
 .staff-content #panel { min-width: 0; }
-.team-section-picker { display: none; }
 .team-navigation { display: grid; gap: .6rem; min-width: 0; }
+.team-menu-toggle { display: none; }
+.team-menu { display: grid; gap: .55rem; min-width: 0; }
 @media (min-width: 801px) {
   .team-navigation { position: sticky; top: 1rem; }
   [data-page="staff"] .team-workspace #tabs {
@@ -1331,9 +1334,25 @@
 [data-page="staff"] main:has(#dashboard:not([hidden])) .staff-banner img { width: clamp(3.25rem, 7vw, 5rem); height: auto; }
 @media(max-width:800px) {
   .team-workspace { grid-template-columns: minmax(0,1fr); }
-  [data-page="staff"] .team-workspace #tabs:not(.is-filtered) { display: none; }
-  .team-section-picker { display: grid; color: var(--brand-cream); }
-  .team-section-picker select { min-height: 46px; border-color: var(--brand-line); color: inherit; }
+  .team-menu-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .65rem;
+    min-height: 56px;
+    padding: .65rem .9rem;
+    border: 1px solid #7299a2;
+    border-radius: .75rem;
+    background: var(--brand-night);
+    color: var(--brand-cream);
+    text-align: start;
+  }
+  .team-menu-label { display: block; margin-bottom: .12rem; color: #c4edf2; font-size: .8rem; }
+  .team-menu-chevron { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: .45rem; background: var(--brand-canvas); }
+  .team-menu-toggle[aria-expanded="true"] .team-menu-chevron { transform: rotate(180deg); }
+  .team-menu-toggle[aria-expanded="false"] + .team-menu { display: none; }
+  .team-menu { padding: .75rem; border: 1px solid var(--brand-line); border-radius: .75rem; background: var(--brand-canvas); }
+  [data-page="staff"] .team-workspace #tabs { max-height: 50dvh; overflow-y: auto; scrollbar-width: thin; }
 }
 @media(max-width:500px) {
   .team-shortcuts { grid-template-columns: minmax(0,1fr); }

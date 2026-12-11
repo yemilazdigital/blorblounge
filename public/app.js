@@ -706,8 +706,18 @@ async function staffDashboard() {
   const status = select('#staff-status');
   const panel = select('#panel');
   const tabs = select('#tabs');
-  const sectionPicker = select('#team-section');
+  const menuToggle = select('#team-menu-toggle');
+  const currentSection = select('#team-current-section');
   const sectionSearch = select('#team-section-search');
+  menuToggle.addEventListener('click',() => {
+    menuToggle.setAttribute('aria-expanded',String(menuToggle.getAttribute('aria-expanded') !== 'true'));
+  });
+  select('.team-navigation').addEventListener('keydown',(event) => {
+    if (event.key !== 'Escape' || menuToggle.getAttribute('aria-expanded') !== 'true' || !menuToggle.getClientRects().length) return;
+    event.preventDefault();
+    menuToggle.setAttribute('aria-expanded','false');
+    menuToggle.focus();
+  });
   const sectionSearchStatus = select('#team-search-status');
   const logout = select('#logout');
   const dashboard = select('#dashboard');
@@ -2872,8 +2882,8 @@ async function staffDashboard() {
     }
     const request = ++generation;
     current = view;
-    sectionPicker.value = view;
-    sectionPicker.disabled = true;
+    currentSection.textContent = view;
+    menuToggle.disabled = true;
     for (const tab of tabs.querySelectorAll('[data-view]')) tab.setAttribute('aria-pressed',String(tab.dataset.view === view));
     tabs.inert = true;
     panel.onclick = null;
@@ -2902,12 +2912,13 @@ async function staffDashboard() {
     finally {
       if (request === generation) {
         tabs.inert = false;
-        sectionPicker.disabled = false;
+        menuToggle.disabled = false;
       }
     }
   }
 
   async function navigate(view) {
+    menuToggle.setAttribute('aria-expanded','false');
     await show(view);
     if (session && current === view) panel.focus();
   }
@@ -2924,6 +2935,7 @@ async function staffDashboard() {
     login.hidden = true;
     logout.hidden = false;
     dashboard.hidden = false;
+    menuToggle.setAttribute('aria-expanded','false');
     select('#identity').textContent = profile.name + ' · ' + job().label;
     const daily = ['Dashboard','Attendance','Messages'];
     if (handlesOrders()) daily.push('Table Orders');
@@ -2935,10 +2947,10 @@ async function staffDashboard() {
     groups.push(['Account',admin() ? ['Change password'] : ['Payroll','Change password']]);
     tabs.innerHTML = groups.map(([label,views]) => '<div class="team-nav-group"><p>' + label + '</p>' +
       views.map((view) => '<button type="button" data-view="' + view + '">' + view + '</button>').join('') + '</div>').join('');
-    sectionPicker.innerHTML = groups.map(([label,sections]) => '<optgroup label="' + text(label) + '">' +
-      sections.map((view) => option(view,view)).join('') + '</optgroup>').join('');
-    sectionPicker.onchange = () => void navigate(sectionPicker.value);
-    tabs.onclick = (event) => { if (event.target.dataset.view) void navigate(event.target.dataset.view); };
+    tabs.onclick = (event) => {
+      const button = event.target.closest('[data-view]');
+      if (button) void navigate(button.dataset.view);
+    };
     const tasks = {
       Dashboard:'overview home quick actions', Attendance:'shift clock in clock out check in check out',
       Messages:'inbox send reply private team communication',
@@ -2963,7 +2975,6 @@ async function staffDashboard() {
         group.hidden = groupCount === 0;
         count += groupCount;
       }
-      tabs.classList.toggle('is-filtered',Boolean(query));
       sectionSearchStatus.textContent = query ? (count ? count + (count === 1 ? ' section found' : ' sections found') : 'No matching sections.') : '';
     }
     sectionSearch.value = '';

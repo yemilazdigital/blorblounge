@@ -7,8 +7,8 @@
   <title>BiLORB Team Portal</title>
   <link rel="icon" type="image/svg+xml" href="/bilorb-mark.svg">
   <link rel="stylesheet" href="/style.css?v=20261211-dark-biLORB">
-  <link rel="stylesheet" id="staff-styles" href="/staff.css?v=20261211-order-queue">
-  <script type="module" src="/app.js?v=20261211-order-queue"></script>
+  <link rel="stylesheet" id="staff-styles" href="/staff.css?v=20261211-workspace-menu">
+  <script type="module" src="/app.js?v=20261211-workspace-menu"></script>
 </head>
 <body data-page="staff">
   <a class="staff-skip" href="#main">Skip to content</a>
@@ -42,14 +42,17 @@
       </form>
       <div id="dashboard" class="team-workspace" hidden>
         <div class="team-navigation">
-          <label class="team-section-picker" for="team-section">Workspace section
-            <select id="team-section"></select>
-          </label>
-          <label class="team-section-search" for="team-section-search">Search workspace sections
-            <input id="team-section-search" type="search" placeholder="Search by section or task" autocomplete="off" aria-controls="tabs">
-          </label>
-          <nav id="tabs" aria-label="Dashboard sections"></nav>
-          <p id="team-search-status" class="staff-search-status" role="status"></p>
+          <button class="team-menu-toggle" id="team-menu-toggle" type="button" aria-expanded="false" aria-controls="team-menu">
+            <span><span class="team-menu-label">Workspace menu</span><strong id="team-current-section">Dashboard</strong></span>
+            <span class="team-menu-chevron" aria-hidden="true">⌄</span>
+          </button>
+          <div class="team-menu" id="team-menu">
+            <label class="team-section-search" for="team-section-search">Find a section
+              <input id="team-section-search" type="search" placeholder="Search by section or task" autocomplete="off" aria-controls="tabs">
+            </label>
+            <p id="team-search-status" class="staff-search-status" role="status"></p>
+            <nav id="tabs" aria-label="Workspace sections"></nav>
+          </div>
         </div>
         <section id="panel" aria-label="Selected workspace section" tabindex="-1"></section>
       </div>
