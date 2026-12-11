@@ -1668,9 +1668,10 @@ async function staffDashboard() {
     },
     async 'Stock Management'() {
       const request = generation;
-      const [items, movements, menu, links] = await Promise.all([
+      const [items, movements, menu, links, payrollPeople] = await Promise.all([
         rows('inventory', 'order=name'), rows('stock_movements', 'select=*,inventory(name)&' + recent()),
-        rows('menu_items','select=id,name,available,photo_path&order=name,id'), rows('menu_stock_links')
+        rows('menu_items','select=id,name,available,photo_path&order=name,id'), rows('menu_stock_links'),
+        admin() ? rows('staff_profiles','select=id,name,role&status=neq.archived&order=name,id') : []
       ]);
       if (request !== generation || !session) return;
       const stock = items.filter((item) => !item.archived_at);
@@ -1722,6 +1723,18 @@ async function staffDashboard() {
         '<p id="inventory-filter-status" class="staff-search-status" role="status"></p>' +
         '<div id="stock-results"></div></section><section class="inventory-management" aria-labelledby="inventory-tools-title">' +
         '<h3 id="inventory-tools-title">Stock tools</h3><div class="inventory-tool-grid">' +
+        (stock.length ? tool('inventory-loss','Record missing stock',
+          '<p>Record the missing quantity and why it was removed from stock.</p>' +
+          form('stock-loss',dropdown('Stock item','loss_item',stockOptions) +
+            input('Quantity missing','missing_quantity','type="number" inputmode="decimal" min="0.001" max="999999999.999" step="0.001" required') +
+            input('Incident details or reference','incident_note','maxlength="200" required') +
+            (admin() ? '<fieldset class="sale-items"><legend>Optional payroll charge</legend>' +
+              '<label>Staff member<select name="staff_account">' + option('','No payroll charge') +
+              payrollPeople.map(({ id,name,role }) => option(id,name + ' · ' + (jobWorkspaces[role]?.label || role))).join('') +
+              '</select></label>' + input('Approved charge (₦)','approved_charge',
+              'type="number" inputmode="decimal" min="0.01" max="9999999999.99" step="0.01"') +
+              '<p>The approved amount goes to the staff member’s outstanding balance. Recording it does not deduct pay.</p></fieldset>' : ''),
+          'Save missing stock')) : '') +
         (stock.length ? tool('inventory-adjust','Adjust stock',form('adjust-stock',
           dropdown('Item','item',stockOptions) +
           dropdown('Movement','direction',[option('in','Stock in'),option('out','Stock out')]) +
@@ -1754,11 +1767,13 @@ async function staffDashboard() {
           const name = movement.inventory?.name || 'Stock item';
           const date = moment.format(new Date(movement.created_at));
           const change = (Number(movement.delta) > 0 ? '+' : '') + quantityFormat.format(movement.delta);
-          return '<li data-search-text="' + text([name,date,change,movement.balance,movement.reason].join(' ')) +
+          const reference = movement.loss_key ? 'Missing stock #' + movement.id : '';
+          return '<li data-search-text="' + text([name,date,change,movement.balance,movement.reason,reference].join(' ')) +
             '"><div class="inventory-movement-heading"><strong>' + text(name) + '</strong><time datetime="' +
             text(movement.created_at) + '">' + text(date) + '</time></div><dl><div><dt>Change</dt><dd>' + text(change) +
             '</dd></div><div><dt>Balance after movement</dt><dd>' + text(quantityFormat.format(movement.balance)) +
-            '</dd></div></dl>' + (movement.reason ? '<p>' + text(movement.reason) + '</p>' : '') + '</li>';
+            '</dd></div></dl>' + (reference ? '<p class="stock-loss-reference">' + text(reference) + '</p>' : '') +
+            (movement.reason ? '<p>' + text(movement.reason) + '</p>' : '') + '</li>';
         }).join('') + '</ul>' : '<p>No stock movements recorded yet.</p>') + '</section>';
       const movementList = panel.querySelector('.inventory-movement-list');
       addListSearch(movementList,movementList?.children,'Search stock movements');
@@ -1900,6 +1915,22 @@ async function staffDashboard() {
       }
       if (stock.length) register('adjust-stock', ({ item,change,direction,note }) =>
         rpc('adjust_stock',{ item:Number(item),change:Number(change) * (direction === 'out' ? -1 : 1),note }), 'Stock adjusted.');
+      const lossForm = select('#stock-loss');
+      if (lossForm) {
+        const lossId = crypto.randomUUID();
+        addPickerSearch(lossForm.elements.loss_item,'Find a stock item');
+        register('stock-loss',async ({ loss_item,missing_quantity,incident_note,staff_account,approved_charge }) => {
+          if (Boolean(staff_account) !== Boolean(approved_charge)) {
+            throw new Error('Choose a staff member and enter the approved charge, or leave both blank.');
+          }
+          const reference = await rpc('record_stock_loss',{
+            loss_id:lossId, stock_item:loss_item, missing_quantity,
+            incident_note:incident_note.trim(), staff_account:staff_account || null, approved_charge:approved_charge || null
+          });
+          return 'Missing stock #' + reference + ' recorded. ' +
+            (staff_account ? 'Stock reduced and payroll balance updated.' : 'Stock reduced.');
+        });
+      }
       if (thresholdForm) {
         const picker = thresholdForm.elements.threshold_item;
         picker.addEventListener('change', () => { thresholdForm.elements.level.value = byId.get(picker.value)?.reorder_level ?? ''; });
@@ -1959,7 +1990,8 @@ async function staffDashboard() {
       const editors = [
         ['salary','Set monthly base pay',amount('Monthly base pay (₦)') + reason('Reason for changing base pay'),'Save base pay'],
         ['bonus','Award a weekly bonus',amount('Bonus (₦)') + dateField('Week ending','week') + period + reason('Reason for bonus'),'Save bonus'],
-        ['debt','Record a shortfall or missing goods',amount('Outstanding amount (₦)') + reason('Incident details or reference'),'Record shortfall'],
+        ['debt','Record a payroll shortfall','<p>For missing goods, record the incident in Stock Management to update stock and payroll together.</p>' +
+          amount('Outstanding amount (₦)') + reason('Incident details or reference'),'Record shortfall'],
         ['repayment','Record a debt repayment',amount('Amount repaid (₦)') + reason('Repayment reference or note'),'Record repayment'],
         ['payment','Record a salary payment',period + input('Approved deduction from outstanding balance (₦)','value',
           'type="number" inputmode="decimal" min="0" max="9999999999.99" step="0.01" value="0" required') +
@@ -1986,9 +2018,11 @@ async function staffDashboard() {
           '<label>Entry type<select id="payroll-kind-filter">' + option('','All entry types') +
           Object.entries(entryLabels).map(([kind,label]) => option(kind,label)).join('') + '</select></label></div>' +
           '<p class="payroll-context" id="payroll-results-count" role="status"></p><ul class="payroll-history">' + entries.map((entry) =>
-          '<li data-kind="' + text(entry.kind) + '"><div class="payroll-entry-heading"><div><strong>' + text(entryLabels[entry.kind]) + '</strong><time datetime="' +
+          '<li data-kind="' + text(entry.kind) + '"><div class="payroll-entry-heading"><div><strong>' +
+          text(entry.stock_movement_id ? 'Missing stock charge' : entryLabels[entry.kind]) + '</strong><time datetime="' +
           text(entry.created_at) + '">' + text(moment.format(new Date(entry.created_at))) + '</time></div><strong>' +
           text(money.format(entry.amount)) + '</strong></div><div class="payroll-entry-details">' +
+          (entry.stock_movement_id ? '<span>Missing stock #' + text(entry.stock_movement_id) + '</span>' : '') +
           (entry.pay_month ? '<span>Pay month ' + text(entry.pay_month.slice(0,7)) + '</span>' : '') +
           (entry.week_ending ? '<span>Week ending ' + text(entry.week_ending) + '</span>' : '') +
           (entry.kind === 'payment' ? '<span>Base ' + money.format(entry.base_salary) + '</span><span>Bonus ' +

@@ -1324,6 +1324,10 @@
 .inventory-movement-list dl { margin: .55rem 0 0; }
 .inventory-movement-list dd { margin: 0; color: #b8f0f7; font-variant-numeric: tabular-nums; }
 .inventory-movement-list p { margin: .4rem 0 0; white-space: pre-wrap; }
+.inventory-movement-list .stock-loss-reference { color: #b8f0f7; font-weight: 700; }
+#stock-loss :is(input,select,.button) { min-height: 44px; }
+#stock-loss fieldset { display: grid; gap: .65rem; }
+#stock-loss fieldset p { margin: 0; color: var(--brand-muted); font-size: .875rem; }
 .stock-recipe-list { display: grid; gap: .4rem; margin: .45rem 0 0; padding: 0; list-style: none; }
 .stock-recipe-list li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .45rem; padding: .4rem .55rem; border: 1px solid var(--brand-line); border-radius: .45rem; background: var(--brand-surface); }
 .stock-recipe-list .button { background: transparent; border: 1px solid var(--brand-line); color: var(--brand-muted); padding: .35rem .6rem; }
