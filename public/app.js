@@ -2542,8 +2542,10 @@ async function staffDashboard() {
       register('hero-add',saveSlide(),'Hero photo added.');
       slides.forEach(({ id }) => register('hero-slide-' + id,saveSlide(id),'Hero photo saved.'));
     },
-    async Homepage() {
+    async 'Homepage Editor'() {
+      const request = generation;
       const [display] = await rows('homepage_display', 'id=eq.1');
+      if (request !== generation || !session) return;
       if (!display) throw new Error('Homepage display setup is missing.');
       const choices = (values, current) => Object.entries(values).map(([value,label]) =>
         '<option value="' + text(value) + '"' + (value === current ? ' selected' : '') + '>' + text(label) + '</option>').join('');
@@ -2551,25 +2553,46 @@ async function staffDashboard() {
         '"' + (enabled ? ' checked' : '') + '> ' + label + '</label>';
       const field = (name, label, values) => '<label>' + label + '<select name="' + name + '">' +
         choices(values, display[name]) + '</select></label>';
-      panel.innerHTML = '<h2>Homepage displays</h2>' + form('home-display',
-        '<section class="display-editor"><h3>Moving announcements</h3>' +
+      const image = publishedImage('homepage-media',display.feature_image);
+      panel.innerHTML = '<div class="homepage-editor-heading"><div><h2>Homepage editor</h2>' +
+        '<p>Update the announcements and featured content guests see on the homepage.</p></div>' +
+        '<a class="button" href="/" target="_blank" rel="noopener">View public homepage <span aria-hidden="true">↗</span></a></div>' +
+        form('home-display',
+        '<div class="homepage-editor-grid"><section class="display-editor" aria-labelledby="homepage-announcements-title">' +
+        '<div class="homepage-editor-section-heading"><h3 id="homepage-announcements-title">Announcements</h3><span id="ticker-state"></span></div>' +
         toggle('ticker_enabled','Show announcements on the homepage',display.ticker_enabled) +
         '<label>Messages <span>One sentence per line, up to 10. Maximum 140 characters per line.</span>' +
         '<textarea name="announcements" rows="5" maxlength="1410">' + text(display.announcements.join('\n')) + '</textarea></label>' +
+        '<p id="homepage-message-count"></p>' +
         field('ticker_direction','Direction',{left:'Right to left',right:'Left to right'}) +
-        '</section><section class="display-editor"><h3>Featured display</h3>' +
+        '</section><section class="display-editor" aria-labelledby="homepage-feature-title">' +
+        '<div class="homepage-editor-section-heading"><h3 id="homepage-feature-title">Featured content</h3><span id="feature-state"></span></div>' +
         toggle('feature_enabled','Show featured display',display.feature_enabled) +
         input('Heading','feature_title','maxlength="90" value="' + text(display.feature_title) + '"') +
         '<label>Display text<textarea name="feature_text" rows="4" maxlength="500">' + text(display.feature_text) + '</textarea></label>' +
         '<div class="display-choices">' + field('feature_theme','Color',featureThemes) +
         field('feature_layout','Picture placement',featureLayouts) + '</div>' +
         field('feature_link','Button link',featureLinks) +
+        (image ? '<figure class="homepage-editor-photo"><img src="' + text(image) + '" alt="' +
+          text(display.feature_alt) + '" loading="lazy"><figcaption>Current picture</figcaption></figure>' : '') +
         input('Picture (JPEG, PNG or WebP, up to 3 MB)','picture','type="file" accept="image/jpeg,image/png,image/webp"') +
         (display.feature_image ? toggle('remove_picture','Remove current picture',false) : '') +
         input('Picture description','feature_alt','maxlength="160" value="' + text(display.feature_alt) + '"') +
-        '</section>','Save homepage displays');
+        '</section></div>','Save homepage changes');
 
       const editor = select('#home-display');
+      function updateEditorStatus() {
+        for (const name of ['ticker','feature']) {
+          const enabled = editor.elements[name + '_enabled'].checked;
+          const indicator = editor.querySelector('#' + name + '-state');
+          indicator.textContent = enabled ? 'Enabled' : 'Hidden';
+          indicator.dataset.enabled = String(enabled);
+        }
+        const count = editor.elements.announcements.value.split(/\r?\n/).filter((line) => line.trim()).length;
+        editor.querySelector('#homepage-message-count').textContent = count + ' of 10 messages';
+      }
+      editor.addEventListener('input',updateEditorStatus);
+      updateEditorStatus();
       let uploadedFile, uploadedName;
       submit(editor, status, async (data) => {
         const { picture, remove_picture, announcements, ...settings } = data;
@@ -2596,7 +2619,7 @@ async function staffDashboard() {
           edited.feature_image = uploadedName;
         }
         await update('homepage_display', 1, edited);
-        if (session && current === 'Homepage') await show('Homepage','Homepage displays saved.');
+        if (request === generation && session) await show('Homepage Editor','Homepage changes saved.');
       });
     },
     async 'Staff Accounts'() {
@@ -2769,7 +2792,7 @@ async function staffDashboard() {
     if (job().entries) daily.push('Work Log');
     const groups = [['Daily work',daily]];
     if (manager()) groups.push(['Management',['Weekly Programme','Gallery','Team Updates','Waitstaff Roster','Stock Management','Business Reports','Audit Trail',...(!admin() ? ['Staff Accounts'] : [])]]);
-    if (admin()) groups.push(['Administration',['Menu Management','Homepage','Hero photos','Staff Accounts','Payroll']]);
+    if (admin()) groups.push(['Administration',['Menu Management','Homepage Editor','Hero photos','Staff Accounts','Payroll']]);
     groups.push(['Account',admin() ? ['Change password'] : ['Payroll','Change password']]);
     tabs.innerHTML = groups.map(([label,views]) => '<div class="team-nav-group"><p>' + label + '</p>' +
       views.map((view) => '<button type="button" data-view="' + view + '">' + view + '</button>').join('') + '</div>').join('');
@@ -2784,7 +2807,7 @@ async function staffDashboard() {
       'Table Orders':'guest orders table QR code scan',
       'Weekly Programme':'events schedule', Gallery:'photos captions', 'Team Updates':'staff handovers activity work logs',
       'Waitstaff Roster':'register server waiter waitress table service', 'Stock Management':'inventory stock goods quantities', 'Business Reports':'revenue staff performance csv',
-      'Audit Trail':'changes history audit log', 'Menu Management':'food drinks prices items categories qr', Homepage:'public display announcements',
+      'Audit Trail':'changes history audit log', 'Menu Management':'food drinks prices items categories qr', 'Homepage Editor':'public display featured content announcements',
       'Hero photos':'header slideshow pictures', 'Staff Accounts':'access team roster job roles permissions',
       Payroll:'my pay salary wages bonus debt payment', 'Change password':'account security'
     };
