@@ -221,6 +221,21 @@
 .footer-invite h2 em { color: var(--gold); }
 .footer-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .7rem; }
 .footer-actions .button { min-height: 44px; }
+.footer-group .footer-social-link {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: .55rem;
+  min-height: 44px;
+  margin-top: .35rem;
+  padding: .4rem .75rem;
+  border: 1px solid #ffd35980;
+  border-radius: .5rem;
+  color: var(--ivory);
+}
+.footer-social-link svg { color: var(--gold); flex: none; }
+.footer-group .footer-social-link:hover { background: #ffd35922; color: var(--gold); }
+.footer-group .footer-social-link:focus-visible { outline-color: var(--gold); }
 .footer-details {
   align-items: start;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr) minmax(0, 1fr);
