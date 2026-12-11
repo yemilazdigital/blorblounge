@@ -34,8 +34,8 @@ export async function onRequestPost({ request, env }) {
         !name || name.length > 100 || !staffRoles.has(role)) {
       return reply(400,'Enter a valid email, staff name and job role.');
     }
-    if (typeof password !== 'string' || password.length < 12 || new TextEncoder().encode(password).length > 72) {
-      return reply(400,'Use a password with at least 12 characters and at most 72 bytes.');
+    if (typeof password !== 'string' || password.length < 6 || new TextEncoder().encode(password).length > 72) {
+      return reply(400,'Use a password with at least 6 characters and at most 72 bytes.');
     }
 
     const created = await fetch(base + '/auth/v1/admin/users', {

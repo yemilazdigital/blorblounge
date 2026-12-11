@@ -1022,9 +1022,9 @@ async function staffDashboard() {
           input('Name','display_name','maxlength="100" required') +
           dropdown('Job role','access_role',roleOptions);
       panel.innerHTML = '<h2>Staff accounts and roles</h2>' +
-        '<h3>Create a staff account</h3><p>Choose an initial password of at least 12 characters and share it privately with the staff member.</p>' +
+        '<h3>Create a staff account</h3><p>Choose an initial password of at least 6 characters and share it privately with the staff member.</p>' +
         form('create-staff',staffFields +
-          input('Initial password','password','type="password" autocomplete="new-password" minlength="12" maxlength="72" required'),
+          input('Initial password','password','type="password" autocomplete="new-password" minlength="6" maxlength="72" required'),
         'Create staff account') +
         '<details><summary>Link existing account</summary><p>Use this for a confirmed sign-in that already exists in Supabase.</p>' +
         form('staff-profile',staffFields,'Link staff account') + '</details>' +
@@ -1055,11 +1055,11 @@ async function staffDashboard() {
       }
     },
     async 'Change password'() {
-      panel.innerHTML = '<h2>Change your password</h2><p>Choose a new password of at least 12 characters.</p>' +
+      panel.innerHTML = '<h2>Change your password</h2><p>Choose a new password of at least 6 characters.</p>' +
         form('change-password',
           input('Current password','current_password','type="password" autocomplete="current-password" required') +
-          input('New password','password','type="password" autocomplete="new-password" minlength="12" maxlength="72" required') +
-          input('Confirm new password','confirm_password','type="password" autocomplete="new-password" minlength="12" maxlength="72" required'),
+          input('New password','password','type="password" autocomplete="new-password" minlength="6" maxlength="72" required') +
+          input('Confirm new password','confirm_password','type="password" autocomplete="new-password" minlength="6" maxlength="72" required'),
         'Update password');
       register('change-password', async ({ current_password,password,confirm_password }) => {
         if (password !== confirm_password) throw new Error('The new passwords do not match.');
