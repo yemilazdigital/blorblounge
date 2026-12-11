@@ -844,10 +844,10 @@ async function staffDashboard() {
     },
     async Sales() {
       const request = generation;
-      const saleFields = 'select=*,waitresses(name),cashier:staff_profiles!sales_recorded_by_fkey(name),sale_items(item_name,quantity,unit_price)';
+      const saleFields = 'select=*,waitresses(name),cashier:staff_profiles!sales_recorded_by_fkey(name),sale_items(menu_item_id,item_name,quantity,unit_price)';
       const [servers, menu, sales, ready] = await Promise.all([
         rows('waitresses', 'active=eq.true&order=name'),
-        rows('menu_items', 'select=id,name,price&available=eq.true&order=name,id'),
+        rows('menu_items', 'select=id,name,price,photo_path&available=eq.true&order=name,id'),
         rows('sales', saleFields + '&' + recent('created_at.desc')),
         rpc('sale_ready_menu_items',{})
       ]);
@@ -856,6 +856,7 @@ async function staffDashboard() {
       }
       if (request !== generation || !session) return;
       const readyIds = new Set(ready.map(({ menu_item_id }) => String(menu_item_id)));
+      const menuPhotos = new Map(menu.map(({ id,photo_path }) => [String(id),publishedImage('menu-media',photo_path)]));
       const sellable = menu.filter(({ id }) => readyIds.has(String(id)));
       const unlinked = menu.length - sellable.length;
       const latestSale = sales.find(({ id }) => id === lastSaleId);
@@ -902,9 +903,12 @@ async function staffDashboard() {
             '<div class="sales-record-bottom"><span class="sales-state" data-voided="' + Boolean(sale.voided) + '">' + state + '</span>' +
             action('print-sale','Print receipt',record(sale.id)) +
             (manager() && !sale.voided ? action('void','Void sale',record(sale.id)) : '') + '</div>' +
-            (items.length ? '<details><summary>Items sold</summary><ul>' + items.map((item) =>
-              '<li>' + text(item.quantity) + ' × ' + text(item.item_name) + ' · ' + text(money.format(item.unit_price)) +
-              ' each</li>').join('') + '</ul></details>' : '') +
+            (items.length ? '<details><summary>Items sold</summary><ul class="sale-history-items">' + items.map((item) => {
+              const photo = menuPhotos.get(String(item.menu_item_id));
+              return '<li>' + (photo ? '<img class="sale-item-photo" src="' + text(photo) + '" width="48" height="48" alt="" loading="lazy" decoding="async">' : '') +
+                '<span>' + text(item.quantity) + ' × ' + text(item.item_name) + ' · ' +
+                text(money.format(item.unit_price)) + ' each</span></li>';
+            }).join('') + '</ul></details>' : '') +
             (sale.notes ? '<details><summary>Receipt or notes</summary><p>' + text(sale.notes) + '</p></details>' : '') + '</li>';
         }).join('') + '</ul>' : '<p>No sales have been recorded yet.</p>') + '</section>';
       const list = panel.querySelector('.sales-list');
@@ -915,8 +919,9 @@ async function staffDashboard() {
         const itemsById = new Map(sellable.map((item) => [String(item.id),item]));
         const itemOptions = sellable.map(({ id,name,price }) => option(id,name + ' · ' + money.format(price))).join('');
         const addLine = () => {
-          lines.insertAdjacentHTML('beforeend','<div class="sale-line"><label>Menu item<select required>' +
-            option('','Choose an item') + itemOptions + '</select></label>' +
+          lines.insertAdjacentHTML('beforeend','<div class="sale-line"><div class="sale-line-product">' +
+            '<img class="sale-item-photo" width="48" height="48" alt="" hidden>' +
+            '<label>Menu item<select required>' + option('','Choose an item') + itemOptions + '</select></label></div>' +
             '<label>Quantity<input type="number" inputmode="numeric" min="1" max="2147483647" step="1" value="1" required></label>' +
             '<span class="sale-line-total"><span>Subtotal</span><strong>—</strong></span>' +
             '<button type="button" class="button sale-line-remove">Remove</button></div>');
@@ -930,6 +935,12 @@ async function staffDashboard() {
             const item = line.querySelector('select');
             const quantity = line.querySelector('input');
             const product = itemsById.get(item.value);
+            const image = line.querySelector('.sale-item-photo');
+            const photo = menuPhotos.get(item.value);
+            image.hidden = !photo;
+            if (photo) {
+              if (image.getAttribute('src') !== photo) image.src = photo;
+            } else image.removeAttribute('src');
             const subtotal = product && quantity.validity.valid ?
               Math.round(Number(product.price) * 100) * quantity.valueAsNumber : null;
             item.setCustomValidity(selected.has(item.value) ? 'Change the quantity on the existing line for this item.' : '');
@@ -1101,11 +1112,31 @@ async function staffDashboard() {
       const request = generation;
       const [items, movements, menu, links] = await Promise.all([
         rows('inventory', 'order=name'), rows('stock_movements', 'select=*,inventory(name)&' + recent()),
-        rows('menu_items','select=id,name,available&order=name,id'), rows('menu_stock_links')
+        rows('menu_items','select=id,name,available,photo_path&order=name,id'), rows('menu_stock_links')
       ]);
       if (request !== generation || !session) return;
       const stock = items.filter((item) => !item.archived_at);
       const photos = new Map();
+      const linkedPhotos = new Map();
+      const linksByMenu = new Map();
+      const countableUnit = /^(?:bottles?|cans?|packs?|packets?|plates?|pieces?|pcs?|units?|items?|portions?|servings?|each)$/i;
+      const byId = new Map(items.map((item) => [String(item.id),item]));
+      for (const link of links) {
+        const id = String(link.menu_item_id);
+        const recipe = linksByMenu.get(id) ?? [];
+        recipe.push(link);
+        linksByMenu.set(id,recipe);
+      }
+      for (const item of menu) {
+        const recipe = linksByMenu.get(String(item.id));
+        if (recipe?.length !== 1 || Number(recipe[0].units_per_sale) !== 1) continue;
+        const stockId = String(recipe[0].inventory_id);
+        if (!countableUnit.test(byId.get(stockId)?.unit.trim() ?? '')) continue;
+        const photo = publishedImage('menu-media',item.photo_path);
+        if (!photo) continue;
+        // Shared stock gets a photo only when all qualifying menu photos agree.
+        linkedPhotos.set(stockId,linkedPhotos.has(stockId) && linkedPhotos.get(stockId) !== photo ? null : photo);
+      }
       const outCount = stock.filter((item) => Number(item.quantity) === 0).length;
       const lowCount = stock.filter((item) => Number(item.quantity) > 0 && item.needs_restock).length;
       const stockOptions = stock.map(({ id,name,unit }) => option(id,name + ' (' + unit + ')'));
@@ -1167,7 +1198,6 @@ async function staffDashboard() {
       const filter = select('#inventory-filter');
       const results = select('#stock-results');
       filter.value = inventoryFilter;
-      const byId = new Map(items.map((item) => [String(item.id),item]));
       const thresholdForm = select('#stock-threshold');
       const itemForm = select('#add-stock');
       let selectedItem;
@@ -1187,11 +1217,13 @@ async function staffDashboard() {
         select('#inventory-cancel-edit').hidden = !item;
         select('#inventory-photo-remove').hidden = !item?.photo_path;
         const note = select('#inventory-photo-note');
-        note.hidden = !item?.photo_path;
-        note.textContent = item?.photo_path ? 'Choose a new photo to replace the current one.' : '';
+        const menuPhoto = linkedPhotos.get(String(item?.id));
+        note.hidden = !item?.photo_path && !menuPhoto;
+        note.textContent = item?.photo_path ? 'Choose a new photo to replace the current one.' :
+          'This stock item uses its linked menu photo. Upload a stock photo here to override it.';
         itemForm.elements.name.focus();
       }
-      function renderStock() {
+      function renderStock(reset = true) {
         const matches = (filter.value === 'archived' ? items.filter((item) => item.archived_at) : stock).filter((item) => {
           const out = Number(item.quantity) === 0;
           return matchesSearch(item.name + ' ' + item.unit,search.value) &&
@@ -1199,12 +1231,12 @@ async function staffDashboard() {
         });
         select('#inventory-filter-status').textContent = stock.length && (search.value.trim() || filter.value !== 'all') ?
           matches.length + (matches.length === 1 ? ' matching item' : ' matching items') : '';
-        updateStockPage(matches);
+        updateStockPage(matches,{ reset });
       }
       const updateStockPage = paginate(results,'Stock on hand',(visible) => {
         results.innerHTML = visible.length ? '<ul class="inventory-list">' + visible.map((item) => {
           const state = item.archived_at ? 'archived' : Number(item.quantity) === 0 ? 'out' : item.needs_restock ? 'low' : 'available';
-          const photo = photos.get(item.photo_path);
+          const photo = photos.get(item.photo_path) || linkedPhotos.get(String(item.id));
           return '<li class="inventory-item" data-state="' + state + '"><div class="inventory-item-heading"><h4>' + text(item.name) + '</h4><span class="inventory-state" data-state="' +
             state + '">' + { out:'Out of stock', low:'Running low', available:'In stock', archived:'Archived' }[state] + '</span></div>' +
             (photo ? '<img class="inventory-photo" src="' + text(photo) + '" loading="lazy" decoding="async" alt="">' : '') +
@@ -1216,7 +1248,7 @@ async function staffDashboard() {
             action('threshold','Set alert',record(item.id)) + action('delete-item','Delete',record(item.id))) + '</div></li>';
         }).join('') + '</ul>' : '<p>' + (items.length ? 'No stock items match these filters.' : 'No stock items yet.') + '</p>';
       });
-      search.addEventListener('input', renderStock);
+      search.addEventListener('input', () => renderStock());
       filter.addEventListener('change', () => {
         inventoryFilter = filter.value;
         renderStock();
@@ -1252,7 +1284,7 @@ async function staffDashboard() {
         if (operation === 'filter-stock') {
           search.value = '';
           filter.value = inventoryFilter = 'attention';
-          renderStock();
+          renderStock(false);
           filter.focus();
           return;
         }
