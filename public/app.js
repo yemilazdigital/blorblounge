@@ -501,7 +501,7 @@ async function staffDashboard() {
   const sectionPicker = select('#team-section');
   const logout = select('#logout');
   const dashboard = select('#dashboard');
-  let profile, current, generation = 0, programmeDay;
+  let profile, current, generation = 0, programmeDay, payrollStaff;
   const manager = () => profile.role === 'manager' || profile.role === 'admin';
   const admin = () => profile.role === 'admin';
   const job = () => jobWorkspaces[profile.role] || jobWorkspaces.staff;
@@ -549,6 +549,8 @@ async function staffDashboard() {
       if (manager()) shortcuts.push(['Team Activity','Review team activity','See reports and handovers submitted by the team.']);
       if (manager()) shortcuts.push(['Reports','Business reports','Review sales and attendance totals.']);
       if (admin()) shortcuts.push(['Access','Staff accounts','Register staff accounts or assign a job role.']);
+      shortcuts.push(['Salary',admin() ? 'Staff payroll' : 'My salary',
+        admin() ? 'Set salaries, record bonuses and review staff balances.' : 'View your salary, adjustments and payments.']);
       panel.innerHTML = '<div class="team-overview"><h2>' + text(job().title) + '</h2>' + dutyCard(shift) +
         '<h3 class="team-shortcuts-title">Quick actions</h3><div class="team-shortcuts">' +
         shortcuts.map(([view,title,description]) => '<button class="team-shortcut" type="button" data-action="open" data-view="' +
@@ -724,6 +726,58 @@ async function staffDashboard() {
       register('add-stock', ({ name,unit }) => insert('inventory',{ name:name.trim(),unit:unit.trim() }), 'Stock item created.');
       if (stock.length) register('adjust-stock', ({ item,change,direction,note }) =>
         rpc('adjust_stock',{ item:Number(item),change:Number(change) * (direction === 'out' ? -1 : 1),note }), 'Stock adjusted.');
+    },
+    async Salary() {
+      const people = admin() ? await rows('staff_profiles','select=id,name,role&order=name,id') : [profile];
+      const person = people.find(({ id }) => id === payrollStaff) || people[0];
+      const [summary, entries] = await Promise.all([
+        rpc('payroll_summary',{ target:person.id }),
+        rows('payroll_entries','staff_id=eq.' + encodeURIComponent(person.id) + '&' + recent())
+      ]);
+      const entryLabels = { salary:'Salary set', bonus:'Weekly bonus', debt:'Shortfall or missing goods',
+        repayment:'Debt repayment', payment:'Salary paid' };
+      const amount = (label) => input(label,'value','type="number" min="0.01" max="9999999999.99" step="0.01" required');
+      const period = input('Payroll month','month','type="month" required');
+      const reason = (label) => input(label,'reason','maxlength="500" required');
+      const editors = [
+        ['salary','Set monthly salary',amount('Monthly salary (₦)') + reason('Reason for setting or changing salary'),'Save salary'],
+        ['bonus','Award a weekly bonus',amount('Bonus (₦)') + dateField('Week ending','week') + period + reason('Reason for bonus'),'Save bonus'],
+        ['debt','Record a shortfall or missing goods',amount('Outstanding amount (₦)') + reason('Incident details or reference'),'Record shortfall'],
+        ['repayment','Record a debt repayment',amount('Amount repaid (₦)') + reason('Repayment reference or note'),'Record repayment'],
+        ['payment','Record a salary payment',period + input('Approved deduction from outstanding balance (₦)','value',
+          'type="number" min="0" max="9999999999.99" step="0.01" value="0" required') +
+          reason('Payment reference') + '<p>Record a completed payment. The net amount uses the current monthly salary plus bonuses assigned to that month, less the deduction entered here.</p>',
+        'Mark month paid']
+      ];
+      panel.innerHTML = '<div class="payroll"><h2>' + (admin() ? 'Staff payroll' : 'My salary') + '</h2>' +
+        (admin() ? dropdown('Staff member','payroll-staff',people.map(({ id,name,role }) =>
+          option(id,name + ' · ' + (jobWorkspaces[role]?.label || role)))) : '') +
+        '<div class="payroll-balances"><div><span>Monthly salary</span><strong>' +
+        (summary.salary == null ? 'Awaiting setup' : money.format(summary.salary)) +
+        '</strong></div><div><span>Outstanding staff debt</span><strong>' + money.format(summary.balance) + '</strong></div></div>' +
+        (admin() ? '<div class="payroll-editors">' + editors.map(([kind,title,fields,label]) =>
+          '<details><summary>' + title + '</summary>' + form('payroll-' + kind,fields,label) + '</details>').join('') + '</div>' : '') +
+        '<h3>Payroll history</h3>' + (entries.length ? table(['Recorded','Entry','Amount','Details'],entries.map((entry) => [
+          text(moment.format(new Date(entry.created_at))), text(entryLabels[entry.kind]), money.format(entry.amount),
+          (entry.pay_month ? '<strong>' + text(entry.pay_month.slice(0,7)) + '</strong><br>' : '') +
+          (entry.week_ending ? 'Week ending ' + text(entry.week_ending) + '<br>' : '') +
+          (entry.kind === 'payment' ? 'Base ' + money.format(entry.base_salary) + ' · Bonus ' + money.format(entry.bonus_total) +
+            ' · Deduction ' + money.format(entry.deducted) + '<br>' : '') + text(entry.note)
+        ])) : '<p>No payroll entries yet.</p>') + '</div>';
+      if (!admin()) return;
+      const staffPicker = panel.querySelector('[name="payroll-staff"]');
+      staffPicker.value = person.id;
+      staffPicker.onchange = ({ target }) => {
+        if (!target.value) { target.value = person.id; return; }
+        payrollStaff = target.value;
+        void show('Salary');
+      };
+      for (const [kind] of editors) {
+        register('payroll-' + kind, ({ value,reason,month,week }) => rpc('record_payroll_entry',{
+          target:person.id, entry_kind:kind, value, reason,
+          period:month ? month + '-01' : null, earned_week:week || null
+        }), 'Payroll entry saved.');
+      }
     },
     async Reports() {
       panel.innerHTML = '<h2>Daily business report</h2>' + form('report',dateField('Business date (Ibadan)','day'),'Run report') + '<div id="report-results" aria-live="polite"></div>';
@@ -1044,6 +1098,7 @@ async function staffDashboard() {
     const [account] = await rows('staff_profiles','id=eq.' + auth.user.id,{ token:auth.access_token });
     if (!account) throw new Error('This account needs a staff profile. Contact your administrator.');
     profile = account;
+    payrollStaff = undefined;
     session = auth;
     login.reset();
     login.hidden = true;
@@ -1056,7 +1111,7 @@ async function staffDashboard() {
     const groups = [['Daily work',daily]];
     if (manager()) groups.push(['Management',['Weekly Programme','Gallery','Team Activity','Waitresses','Inventory','Reports','Audit']]);
     if (admin()) groups.push(['Administration',['Menu','Homepage','Hero photos','Access']]);
-    groups.push(['Account',['Change password']]);
+    groups.push(['Account',['Salary','Change password']]);
     tabs.innerHTML = groups.map(([label,views]) => '<div class="team-nav-group"><p>' + label + '</p>' +
       views.map((view) => '<button type="button" data-view="' + view + '">' + view + '</button>').join('') + '</div>').join('');
     sectionPicker.innerHTML = groups.map(([label,sections]) => '<optgroup label="' + text(label) + '">' +

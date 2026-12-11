@@ -308,6 +308,25 @@
 }
 .display-editor h3 { margin-top: 0; }
 .display-editor label span { color: #365c65; font-size: .9rem; }
+.payroll-balances, .payroll-editors {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  align-items: start;
+  gap: .75rem;
+  margin-block: 1rem;
+}
+.payroll-balances > div, .payroll-editors > details {
+  border: 1px solid var(--brand-line);
+  border-radius: .65rem;
+  padding: .85rem 1rem;
+}
+.payroll-balances > div { display: grid; gap: .25rem; background: var(--brand-mist); }
+.payroll-balances strong { font-size: 1.35rem; overflow-wrap: anywhere; }
+.payroll-editors summary { cursor: pointer; font-weight: 700; }
+.payroll-editors form { margin-top: .85rem; margin-bottom: 0 !important; }
+.payroll-editors form p { margin: 0; font-size: .9rem; }
+.payroll .table-wrap { overflow-x: auto; }
+.payroll table { min-width: 33rem; }
 .display-choices { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .65rem; }
 @media(max-width: 450px) {
   .display-choices { grid-template-columns: minmax(0,1fr); }
