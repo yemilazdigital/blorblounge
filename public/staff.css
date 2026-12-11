@@ -6,6 +6,64 @@
   flex-direction: column;
 }
 [data-page="staff"] main { flex: 1; }
+.staff-message-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: clamp(1rem, 3vw, 2rem);
+  align-items: start;
+}
+.staff-message-compose, .staff-message-card, .staff-message-empty {
+  padding: clamp(1rem, 2vw, 1.4rem);
+  border: 1px solid #bed3d7;
+  border-radius: .85rem;
+  background: #fffdf6;
+}
+.staff-message-compose h3, .staff-message-card h3 { margin: 0 0 .65rem; }
+.staff-message-compose fieldset { min-inline-size: 0; border: 0; padding: 0; margin: 0; }
+.staff-message-compose legend { font-weight: 700; }
+.staff-message-recipients { max-height: 14rem; overflow-y: auto; }
+.staff-message-recipients label {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  min-height: 2.75rem;
+  padding: .35rem .6rem;
+  background: #e9f3f4;
+  border-radius: .45rem;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.staff-message-recipients label + label { margin-top: .3rem; }
+.staff-message-recipients label[hidden] { display: none; }
+.staff-message-recipients small { display: block; }
+.staff-message-toolbar, .staff-message-actions, .staff-message-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .45rem .75rem;
+}
+.staff-message-toolbar { margin-bottom: .85rem; }
+.staff-message-toolbar .button, .staff-message-actions .button {
+  background: #e9f3f4;
+  color: var(--brand-ink);
+  border: 1px solid #bed3d7;
+}
+.staff-message-toolbar .button[aria-pressed="true"] { background: var(--brand-night); color: white; }
+.staff-message-card { margin-bottom: .75rem; overflow-wrap: anywhere; }
+.staff-message-meta { justify-content: space-between; margin-bottom: .45rem; font-size: .875rem; }
+.staff-message-card h3 small {
+  display: inline-block;
+  font: 700 .75rem/1.4 system-ui, sans-serif;
+  padding: .15rem .45rem;
+  vertical-align: middle;
+  border-radius: 1rem;
+  background: var(--brand-citrus);
+  color: var(--brand-ink);
+}
+.staff-message-body { white-space: pre-wrap; }
+@media (max-width: 760px) {
+  .staff-message-layout { grid-template-columns: minmax(0, 1fr); }
+}
 .staff-header, .staff-footer { padding-inline: clamp(1rem, 6vw, 6rem); }
 .staff-banner {
   display: flex;

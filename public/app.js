@@ -683,6 +683,7 @@ async function staffDashboard() {
       ]);
       if (request !== generation || !session) return;
       const shortcuts = [['Attendance','View shifts','Review check-in and check-out history.']];
+      shortcuts.push(['Messages','Staff messages','Send private updates to selected coworkers.']);
       if (handlesSales()) shortcuts.unshift(['Sales','Record a sale','Enter a payment under the registered server.']);
       if (job().entries) shortcuts.unshift(['Work Log','Open work log',job().guidance || 'Record a shift update, issue, or handover.']);
       if (manager()) shortcuts.push(['Inventory','Manage stock','Check quantities and record stock movements.']);
@@ -1477,6 +1478,137 @@ async function staffDashboard() {
       });
       render();
     },
+    async Messages() {
+      const request = generation;
+      const [people, inbox] = await Promise.all([
+        rpc('staff_message_directory',{}),
+        rpc('list_staff_messages',{ sent:false })
+      ]);
+      if (request !== generation || !session) return;
+      const peopleById = new Map(people.map((person) => [person.id,person]));
+      let sent = false;
+      let messages = [];
+      let loading = false;
+      const pageSize = 25;
+      panel.innerHTML = '<div class="staff-messages"><h2>Messages</h2><div class="staff-message-layout">' +
+        '<section class="staff-message-mailbox" aria-label="Mailbox"><div class="staff-message-toolbar">' +
+        action('inbox','Inbox','aria-pressed="true"') + action('sent','Sent','aria-pressed="false"') +
+        action('refresh','Refresh') + (people.length ? action('compose','New message') : '') +
+        '</div><div id="staff-message-list"></div></section>' +
+        '<section class="staff-message-compose" aria-labelledby="message-compose-heading"><h3 id="message-compose-heading">New message</h3>' +
+        (people.length ? form('staff-message',
+          '<fieldset><legend>To</legend>' +
+          input('Find coworkers','find_recipient','type="search" autocomplete="off"') +
+          '<p id="recipient-count" role="status">No recipients selected</p><div class="staff-message-recipients">' +
+          people.map((person) => '<label class="check"><input type="checkbox" name="recipient" value="' +
+            text(person.id) + '"><span><strong>' + text(person.name) + '</strong> <small>' +
+            text(jobWorkspaces[person.role]?.label || person.role) + '</small></span></label>').join('') +
+          '</div><p id="recipient-empty" hidden>No matching coworkers.</p></fieldset>' +
+          input('Subject','subject','maxlength="120" required') +
+          '<label>Message<textarea name="body" rows="5" maxlength="4000" required></textarea></label>',
+          'Send message') : '<p>There are no other active staff accounts to message.</p>') +
+        '</section></div></div>';
+      const mailbox = select('#staff-message-list');
+      const composer = select('#staff-message');
+      const recipientChoices = [...(composer?.querySelectorAll('[name="recipient"]') ?? [])];
+
+      function renderMessages(batch, append = false) {
+        const visible = batch.slice(0,pageSize);
+        messages = append ? messages.concat(visible) : visible;
+        for (const tab of ['inbox','sent']) {
+          panel.querySelector('[data-action="' + tab + '"]').setAttribute('aria-pressed',String(sent === (tab === 'sent')));
+        }
+        mailbox.innerHTML = messages.length ? messages.map((message) =>
+          '<article class="staff-message-card"><div class="staff-message-meta"><span>' +
+          (sent ? 'To ' + text(message.recipients.join(', ')) : 'From ' + text(message.sender_name)) +
+          '</span><time datetime="' + text(message.sent_at) + '">' + moment.format(new Date(message.sent_at)) +
+          '</time></div><h3>' + text(message.subject) + (message.unread ? ' <small>Unread</small>' : '') +
+          '</h3><p class="staff-message-body">' + text(message.body) + '</p><div class="staff-message-actions">' +
+          (message.unread ? action('read','Mark as read',record(message.id)) : '') +
+          (!sent && peopleById.has(message.sender_id) ? action('reply','Reply to sender',record(message.id)) : '') +
+          '</div></article>').join('') +
+          (batch.length > pageSize ? action('older','Load older messages') : '') :
+          '<p class="staff-message-empty">' + (sent ? 'You haven’t sent any messages yet.' : 'Your inbox is empty.') + '</p>';
+      }
+
+      async function loadMessages(nextSent, older = false) {
+        if (loading) return;
+        loading = true;
+        mailbox.setAttribute('aria-busy','true');
+        try {
+          const batch = await rpc('list_staff_messages',{
+            sent:nextSent, before_id:older ? messages.at(-1).id : null
+          });
+          if (request !== generation || !session) return;
+          sent = nextSent;
+          renderMessages(batch,older);
+        } finally {
+          loading = false;
+          mailbox.removeAttribute('aria-busy');
+        }
+      }
+
+      function filterRecipients() {
+        const query = composer.elements.find_recipient.value;
+        let matches = 0;
+        let selected = 0;
+        for (const choice of recipientChoices) {
+          const label = choice.closest('label');
+          label.hidden = !choice.checked && !matchesSearch(label.textContent,query);
+          if (!label.hidden) matches++;
+          if (choice.checked) selected++;
+        }
+        select('#recipient-count').textContent = selected ? selected + (selected === 1 ? ' recipient selected' : ' recipients selected') : 'No recipients selected';
+        select('#recipient-empty').hidden = matches > 0;
+      }
+
+      if (composer) {
+        composer.elements.find_recipient.addEventListener('input',filterRecipients);
+        composer.addEventListener('change',filterRecipients);
+        submit(composer,status,async ({ subject,body }) => {
+          const recipients = recipientChoices.filter((choice) => choice.checked).map((choice) => choice.value);
+          if (!recipients.length) {
+            composer.elements.find_recipient.focus();
+            throw new Error('Select at least one recipient.');
+          }
+          if (!subject.trim() || !body.trim()) throw new Error('Enter a subject and a message.');
+          await rpc('send_staff_message',{ recipient_ids:recipients, message_subject:subject.trim(), message_body:body.trim() });
+          if (request !== generation || !session) return;
+          composer.reset();
+          filterRecipients();
+          status.textContent = 'Message sent.';
+          try { await loadMessages(true); }
+          catch { status.textContent = 'Message sent. Refresh the mailbox to see it in Sent.'; }
+        });
+      }
+      renderMessages(inbox);
+      onActions(async ({ action: command,id }) => {
+        if (command === 'inbox' || command === 'sent') return loadMessages(command === 'sent');
+        if (command === 'refresh') return loadMessages(sent);
+        if (command === 'compose') return composer?.elements.find_recipient.focus();
+        if (command === 'older') return loadMessages(sent,true);
+        const message = messages.find((entry) => String(entry.id) === id);
+        if (!message) return;
+        if (command === 'read') {
+          await rpc('mark_staff_message_read',{ target:message.id });
+          if (request !== generation || !session) return;
+          const card = mailbox.querySelector('[data-action="read"][data-id="' + id + '"]')?.closest('article');
+          card?.querySelector('h3 small')?.remove();
+          card?.querySelector('[data-action="read"]')?.remove();
+          status.textContent = 'Marked as read.';
+        }
+        if (command === 'reply' && composer) {
+          if ((composer.elements.subject.value || composer.elements.body.value || recipientChoices.some((choice) => choice.checked)) &&
+            !window.confirm('Replace your current draft with a reply to ' + message.sender_name + '?')) return;
+          composer.reset();
+          for (const choice of recipientChoices) choice.checked = choice.value === message.sender_id;
+          const subject = /^re:/i.test(message.subject) ? message.subject : 'Re: ' + message.subject;
+          composer.elements.subject.value = subject.slice(0,120);
+          filterRecipients();
+          composer.elements.body.focus();
+        }
+      });
+    },
     async Menu() {
       const [categories, items] = await Promise.all([rows('menu_categories','order=id'),rows('menu_items','order=name')]);
       const categoryNames = new Map(categories.map(({ id, name }) => [id, name]));
@@ -1856,7 +1988,7 @@ async function staffDashboard() {
     logout.hidden = false;
     dashboard.hidden = false;
     select('#identity').textContent = profile.name + ' · ' + job().label;
-    const daily = ['Overview','Attendance'];
+    const daily = ['Overview','Attendance','Messages'];
     if (handlesSales()) daily.push('Sales','Reservations');
     if (job().entries) daily.push('Work Log');
     const groups = [['Daily work',daily]];
@@ -1871,6 +2003,7 @@ async function staffDashboard() {
     tabs.onclick = (event) => { if (event.target.dataset.view) void navigate(event.target.dataset.view); };
     const tasks = {
       Overview:'dashboard home quick actions', Attendance:'shift clock in clock out check in check out',
+      Messages:'inbox send reply private team communication',
       Sales:'record payment till', Reservations:'booking table guest', 'Work Log':'handover shift notes',
       'Weekly Programme':'events schedule', Gallery:'photos captions', 'Team Activity':'staff handovers',
       'Server Register':'waiter waitress table service', Inventory:'stock goods quantities', Reports:'business revenue',
