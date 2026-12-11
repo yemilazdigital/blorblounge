@@ -1515,13 +1515,23 @@
 .payroll-heading h2 { margin: 0 0 .5rem; }
 .payroll-heading p { margin: 0; }
 .payroll-person { margin-top: 1rem; max-width: 32rem; }
-.payroll-person :is(input,select), .payroll-editors .button { min-height: 44px; }
+.payroll-person :is(input,select), .payroll-filters :is(input,select), .payroll-editors .button { min-height: 44px; }
+.payroll-section {
+  margin-top: .95rem;
+  padding: clamp(.85rem, 3vw, 1.45rem);
+  border: 1px solid var(--brand-line);
+  border-radius: .75rem;
+  background: var(--brand-surface);
+}
+.payroll-section h3 { margin: 0 0 .6rem; }
+.payroll-context { margin: .45rem 0 0; color: var(--brand-muted); font-size: .875rem; }
+.payroll-filters { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: .65rem; }
 .payroll-balances, .payroll-editors {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
   align-items: start;
   gap: .75rem;
-  margin-block: 1rem;
+  margin-top: .85rem;
 }
 .payroll-balances > div, .payroll-editors > details {
   border: 1px solid var(--brand-line);
@@ -1534,7 +1544,7 @@
 .payroll-balances strong { font-size: clamp(1.35rem, 3vw, 2rem); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .payroll-editors > details { background: var(--brand-canvas); }
 .payroll-editors > details[open] { border-color: #6ca9b5; }
-.payroll-editors summary { cursor: pointer; font-weight: 700; padding-block: .25rem; }
+.payroll-editors summary { cursor: pointer; font-weight: 700; min-height: 44px; padding-block: .55rem; }
 .payroll-editors summary::marker { color: #a7e3ed; }
 .payroll-editors form { margin-top: .85rem; margin-bottom: 0 !important; }
 .payroll-editors form p { margin: 0; font-size: .9rem; }
@@ -1553,6 +1563,10 @@
 .payroll-entry-details:not(:empty) { margin-top: .65rem; }
 .payroll-entry-details span { padding: .15rem .5rem; border-radius: .3rem; background: var(--brand-mist); font-size: .875rem; }
 .payroll-history li p { margin: .65rem 0 0; color: var(--brand-muted); }
+@media (max-width: 560px) {
+  .payroll-filters { grid-template-columns: minmax(0, 1fr); }
+  .payroll-editors .button { width: 100%; }
+}
 .display-choices { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .65rem; }
 @media(max-width: 450px) {
   .display-choices { grid-template-columns: minmax(0,1fr); }

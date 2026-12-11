@@ -1878,7 +1878,7 @@ async function staffDashboard() {
       if (request !== generation || !session) return;
       const entryLabels = { salary:'Base pay set', bonus:'Weekly bonus', debt:'Shortfall or missing goods',
         repayment:'Debt repayment', payment:'Pay recorded' };
-      const amount = (label) => input(label,'value','type="number" min="0.01" max="9999999999.99" step="0.01" required');
+      const amount = (label) => input(label,'value','type="number" inputmode="decimal" min="0.01" max="9999999999.99" step="0.01" required');
       const period = input('Payroll month','month','type="month" required');
       const reason = (label) => input(label,'reason','maxlength="500" required');
       const editors = [
@@ -1887,7 +1887,7 @@ async function staffDashboard() {
         ['debt','Record a shortfall or missing goods',amount('Outstanding amount (₦)') + reason('Incident details or reference'),'Record shortfall'],
         ['repayment','Record a debt repayment',amount('Amount repaid (₦)') + reason('Repayment reference or note'),'Record repayment'],
         ['payment','Record a salary payment',period + input('Approved deduction from outstanding balance (₦)','value',
-          'type="number" min="0" max="9999999999.99" step="0.01" value="0" required') +
+          'type="number" inputmode="decimal" min="0" max="9999999999.99" step="0.01" value="0" required') +
           reason('Payment reference') + '<p>Record a completed payment. The net amount uses the current monthly salary plus bonuses assigned to that month, less the deduction entered here.</p>',
         'Mark month paid']
       ];
@@ -1896,13 +1896,22 @@ async function staffDashboard() {
           'Review your base pay, adjustments and recorded payments.') + '</p></div>' +
         (admin() ? '<div class="payroll-person">' + dropdown('Staff member','payroll-staff',people.map(({ id,name,role }) =>
           option(id,name + ' · ' + (jobWorkspaces[role]?.label || role)))) + '</div>' : '') +
+        '<section class="payroll-section" aria-labelledby="payroll-summary-title"><h3 id="payroll-summary-title">Pay summary</h3>' +
+        (admin() ? '<p class="payroll-context">' + text(person.name) + ' · ' +
+          text(jobWorkspaces[person.role]?.label || person.role) + '</p>' : '') +
         '<div class="payroll-balances"><div><span>Monthly base pay</span><strong>' +
         (summary.salary == null ? 'Awaiting setup' : money.format(summary.salary)) +
-        '</strong></div><div><span>Outstanding staff debt</span><strong>' + money.format(summary.balance) + '</strong></div></div>' +
-        (admin() ? '<h3>Manage pay</h3><div class="payroll-editors">' + editors.map(([kind,title,fields,label]) =>
-          '<details><summary>' + title + '</summary>' + form('payroll-' + kind,fields,label) + '</details>').join('') + '</div>' : '') +
-        '<h3>Payroll history</h3>' + (entries.length ? '<ul class="payroll-history">' + entries.map((entry) =>
-          '<li><div class="payroll-entry-heading"><div><strong>' + text(entryLabels[entry.kind]) + '</strong><time datetime="' +
+        '</strong></div><div><span>Outstanding balance</span><strong>' + money.format(summary.balance) + '</strong></div></div></section>' +
+        (admin() ? '<section class="payroll-section" aria-labelledby="payroll-manage-title"><h3 id="payroll-manage-title">Manage pay</h3><div class="payroll-editors">' +
+          editors.map(([kind,title,fields,label]) =>
+          '<details><summary>' + title + '</summary>' + form('payroll-' + kind,fields,label) + '</details>').join('') + '</div></section>' : '') +
+        '<section class="payroll-section" aria-labelledby="payroll-history-title"><h3 id="payroll-history-title">Payroll history</h3>' +
+        (entries.length ? '<div class="payroll-filters">' +
+          input('Search payroll history','payroll_search','type="search" placeholder="Search by month, amount or note" autocomplete="off"') +
+          '<label>Entry type<select id="payroll-kind-filter">' + option('','All entry types') +
+          Object.entries(entryLabels).map(([kind,label]) => option(kind,label)).join('') + '</select></label></div>' +
+          '<p class="payroll-context" id="payroll-results-count" role="status"></p><ul class="payroll-history">' + entries.map((entry) =>
+          '<li data-kind="' + text(entry.kind) + '"><div class="payroll-entry-heading"><div><strong>' + text(entryLabels[entry.kind]) + '</strong><time datetime="' +
           text(entry.created_at) + '">' + text(moment.format(new Date(entry.created_at))) + '</time></div><strong>' +
           text(money.format(entry.amount)) + '</strong></div><div class="payroll-entry-details">' +
           (entry.pay_month ? '<span>Pay month ' + text(entry.pay_month.slice(0,7)) + '</span>' : '') +
@@ -1910,9 +1919,25 @@ async function staffDashboard() {
           (entry.kind === 'payment' ? '<span>Base ' + money.format(entry.base_salary) + '</span><span>Bonus ' +
             money.format(entry.bonus_total) + '</span><span>Deduction ' + money.format(entry.deducted) + '</span>' : '') +
           '</div>' + (entry.note ? '<p>' + text(entry.note) + '</p>' : '') + '</li>').join('') +
-          '</ul>' : '<p class="payroll-empty">No payroll entries yet.</p>') + '</div>';
+          '</ul>' : '<p class="payroll-empty">No payroll entries yet.</p>') + '</section></div>';
       const history = panel.querySelector('.payroll-history');
-      addListSearch(history,history?.children,'Search payroll history');
+      if (history) {
+        const search = panel.querySelector('[name="payroll_search"]');
+        const kind = select('#payroll-kind-filter');
+        const results = select('#payroll-results-count');
+        const cards = Array.from(history.children,(item) => ({ item, searchable:item.innerText }));
+        const updatePage = paginateElements(history,cards.map(({ item }) => item),'Payroll history');
+        function filterHistory() {
+          const matches = cards.filter(({ item,searchable }) =>
+            (!kind.value || item.dataset.kind === kind.value) && matchesSearch(searchable,search.value));
+          updatePage(matches.map(({ item }) => item));
+          results.textContent = matches.length ? matches.length + (matches.length === 1 ? ' recent entry' : ' recent entries') :
+            'No payroll entries match your filters.';
+        }
+        search.addEventListener('input',filterHistory);
+        kind.addEventListener('change',filterHistory);
+        filterHistory();
+      }
       if (!admin()) return;
       const staffPicker = panel.querySelector('[name="payroll-staff"]');
       staffPicker.value = person.id;
