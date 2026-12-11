@@ -137,6 +137,21 @@
   .reservation-filters { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .reservation-filters label:first-child { grid-column: 1 / -1; }
 }
+.staff-message-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .85rem;
+  margin-bottom: 1rem;
+  padding: clamp(1rem, 4vw, 2.2rem);
+  border: 1px solid var(--brand-line);
+  border-radius: .85rem;
+  background: radial-gradient(ellipse at top right, var(--brand-deep), transparent 80%), var(--brand-night);
+}
+.staff-message-heading h2 { margin: 0 0 .4rem; }
+.staff-message-heading p { margin: 0; }
+.staff-message-heading .button { background: var(--brand-canvas); min-height: 44px; }
 .staff-message-layout {
   display: grid;
   grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
@@ -145,13 +160,29 @@
 }
 .staff-message-compose, .staff-message-card, .staff-message-empty {
   padding: clamp(1rem, 2vw, 1.4rem);
-  border: 1px solid #bed3d7;
+  border: 1px solid var(--brand-line);
   border-radius: .85rem;
   background: var(--brand-surface);
 }
 .staff-message-compose h3, .staff-message-card h3 { margin: 0 0 .65rem; }
 .staff-message-compose fieldset { min-inline-size: 0; border: 0; padding: 0; margin: 0; }
-.staff-message-compose legend { font-weight: 700; }
+.staff-message-compose legend { font-weight: 700; color: #a7e3ed; }
+.staff-message-compose #recipient-count { margin: .4rem 0; color: var(--brand-muted); }
+.staff-message-compose input[type="search"] { min-height: 44px; }
+.staff-message-selected { display: flex; flex-wrap: wrap; gap: .35rem; padding: 0; margin: 0 0 .7rem; list-style: none; }
+.staff-message-selected button {
+  min-height: 44px;
+  max-width: 100%;
+  border: 1px solid var(--brand-line);
+  border-radius: .5rem;
+  padding: .25rem .65rem;
+  background: var(--brand-mist);
+  color: var(--brand-cream);
+  overflow-wrap: anywhere;
+}
+.staff-message-selected li { min-width: 0; }
+.staff-message-selected button span { margin-inline-start: .3rem; color: #a7e3ed; }
+.staff-message-selected button:hover { background: var(--brand-night); }
 .staff-message-recipients { max-height: 14rem; overflow-y: auto; }
 .staff-message-recipients label {
   display: flex;
@@ -165,6 +196,8 @@
   overflow-wrap: anywhere;
 }
 .staff-message-recipients label + label { margin-top: .3rem; }
+.staff-message-recipients label:has(:checked) { background: var(--brand-night); }
+.staff-message-recipients input[type="checkbox"] { width: 1.2rem; height: 1.2rem; flex: none; accent-color: #a7e3ed; }
 .staff-message-recipients label[hidden] { display: none; }
 .staff-message-recipients small { display: block; }
 .staff-message-toolbar, .staff-message-actions, .staff-message-meta {
@@ -177,7 +210,8 @@
 .staff-message-toolbar .button, .staff-message-actions .button {
   background: var(--brand-mist);
   color: var(--brand-cream);
-  border: 1px solid #bed3d7;
+  border: 1px solid var(--brand-line);
+  min-height: 44px;
 }
 .staff-message-toolbar .button[aria-pressed="true"] { background: var(--brand-night); color: white; }
 .staff-message-card { margin-bottom: .75rem; overflow-wrap: anywhere; }
@@ -194,6 +228,7 @@
 .staff-message-body { white-space: pre-wrap; }
 @media (max-width: 760px) {
   .staff-message-layout { grid-template-columns: minmax(0, 1fr); }
+  .staff-message-compose form > .button { justify-self: stretch; min-height: 44px; }
 }
 .staff-header, .staff-footer { padding-inline: clamp(1rem, 6vw, 6rem); }
 .staff-banner {

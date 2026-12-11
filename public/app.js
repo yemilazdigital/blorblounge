@@ -2051,17 +2051,20 @@ async function staffDashboard() {
       let messages = [];
       let loading = false;
       const pageSize = 25;
-      panel.innerHTML = '<div class="staff-messages"><h2>Messages</h2><div class="staff-message-layout">' +
+      panel.innerHTML = '<div class="staff-messages"><div class="staff-message-heading"><div><h2>Staff messages</h2>' +
+        '<p>Send updates directly to the coworkers you select.</p></div>' +
+        (people.length ? action('compose','New message') : '') + '</div><div class="staff-message-layout">' +
         '<section class="staff-message-mailbox" aria-label="Mailbox"><div class="staff-message-toolbar">' +
         action('inbox','Inbox','aria-pressed="true"') + action('sent','Sent','aria-pressed="false"') +
-        action('refresh','Refresh') + (people.length ? action('compose','New message') : '') +
+        action('refresh','Refresh') +
         '</div><div id="staff-message-list"></div>' +
         action('older','Load older messages','hidden') + '</section>' +
         '<section class="staff-message-compose" aria-labelledby="message-compose-heading"><h3 id="message-compose-heading">New message</h3>' +
         (people.length ? form('staff-message',
-          '<fieldset><legend>To</legend>' +
-          input('Find coworkers','find_recipient','type="search" autocomplete="off"') +
-          '<p id="recipient-count" role="status">No recipients selected</p><div class="staff-message-recipients">' +
+          '<fieldset><legend>Who can see this message?</legend>' +
+          '<p id="recipient-count" role="status">No recipients selected</p><ul class="staff-message-selected" aria-label="Selected recipients" hidden></ul>' +
+          input('Find coworkers','find_recipient','type="search" placeholder="Search by name or role" autocomplete="off"') +
+          '<div class="staff-message-recipients">' +
           people.map((person) => '<label class="check"><input type="checkbox" name="recipient" value="' +
             text(person.id) + '"><span><strong>' + text(person.name) + '</strong> <small>' +
             text(jobWorkspaces[person.role]?.label || person.role) + '</small></span></label>').join('') +
@@ -2073,6 +2076,7 @@ async function staffDashboard() {
       const mailbox = select('#staff-message-list');
       const composer = select('#staff-message');
       const recipientChoices = [...(composer?.querySelectorAll('[name="recipient"]') ?? [])];
+      const selectedRecipients = composer?.querySelector('.staff-message-selected');
       const olderButton = panel.querySelector('[data-action="older"]');
 
       function renderMessages(batch, append = false) {
@@ -2117,20 +2121,32 @@ async function staffDashboard() {
       function filterRecipients() {
         const query = composer.elements.find_recipient.value;
         let matches = 0;
-        let selected = 0;
+        const selected = [];
         for (const choice of recipientChoices) {
           const label = choice.closest('label');
-          label.hidden = !choice.checked && !matchesSearch(label.textContent,query);
+          label.hidden = !matchesSearch(label.textContent,query);
           if (!label.hidden) matches++;
-          if (choice.checked) selected++;
+          if (choice.checked) selected.push(peopleById.get(choice.value));
         }
-        select('#recipient-count').textContent = selected ? selected + (selected === 1 ? ' recipient selected' : ' recipients selected') : 'No recipients selected';
+        select('#recipient-count').textContent = selected.length ?
+          selected.length + (selected.length === 1 ? ' recipient selected' : ' recipients selected') : 'No recipients selected';
+        selectedRecipients.hidden = !selected.length;
+        selectedRecipients.innerHTML = selected.map(({ id,name }) => '<li><button type="button" data-remove-recipient="' +
+          text(id) + '" aria-label="Remove ' + text(name) + '">' + text(name) + ' <span aria-hidden="true">×</span></button></li>').join('');
         select('#recipient-empty').hidden = matches > 0;
       }
 
       if (composer) {
         composer.elements.find_recipient.addEventListener('input',filterRecipients);
         composer.addEventListener('change',filterRecipients);
+        selectedRecipients.addEventListener('click',(event) => {
+          const button = event.target.closest('[data-remove-recipient]');
+          if (!button) return;
+          const choice = recipientChoices.find(({ value }) => value === button.dataset.removeRecipient);
+          choice.checked = false;
+          filterRecipients();
+          composer.elements.find_recipient.focus();
+        });
         submit(composer,status,async ({ subject,body }) => {
           const recipients = recipientChoices.filter((choice) => choice.checked).map((choice) => choice.value);
           if (!recipients.length) {
