@@ -86,12 +86,13 @@ function paginateElements(container, items, label) {
   return update;
 }
 
-async function api(path, { method = 'GET', body, token, signal } = {}) {
+async function api(path, { method = 'GET', body, token, signal, prefer } = {}) {
   if (!config.url || !config.key) throw new Error(notConfigured);
   if (token === undefined) token = (await getStaffSession())?.access_token;
   const headers = { apikey: config.key };
   if (token) headers.Authorization = 'Bearer ' + token;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (prefer) headers.Prefer = prefer;
   const response = await fetch(config.url + path, { method, headers, body: JSON.stringify(body), signal });
   if (!response.ok) {
     const problem = await response.json().catch(() => ({}));
@@ -843,7 +844,7 @@ async function staffDashboard() {
 
   const recordSearchLabels = {
     'Work Log':'Search your work log', 'Team Activity':'Search team activity',
-    Attendance:'Search recent shifts', Reservations:'Search reservations',
+    Attendance:'Search recent shifts',
     Inventory:'Search stock movements', Salary:'Search payroll history',
     Access:'Search team roster'
   };
@@ -1304,17 +1305,109 @@ async function staffDashboard() {
       onActions(handleShift);
     },
     async Reservations() {
-      const list = await rows('reservations', 'order=visit_date.asc,visit_time.asc&or=(status.eq.pending,visit_date.gte.' + localDay() + ')&limit=100');
-      panel.innerHTML = '<h2>Table reservations</h2>' + table(['Visit','Guest','Phone','Guests','Notes','Status'], list.map((r) => [
-        text(r.visit_date + ' ' + r.visit_time.slice(0,5)), text(r.guest_name),
-        '<a href="tel:' + text(r.phone.replace(/[^+0-9]/g,'')) + '">' + text(r.phone) + '</a>',
-        text(r.party_size), text(r.notes), text(r.status) + ' ' +
-          (r.status === 'pending' ? action('confirmed','Confirm',record(r.id)) + action('declined','Decline',record(r.id)) :
-            r.status === 'confirmed' ? action('cancelled','Cancel booking',record(r.id)) : '')
-      ]));
-      onActions(async ({ action: next, id }) => {
-        await update('reservations', id, { status: next });
-        await show(current, 'Reservation updated. Call the guest with the decision.');
+      const request = generation;
+      const today = localDay();
+      const historyStart = new Date(today + 'T00:00:00Z');
+      historyStart.setUTCDate(historyStart.getUTCDate() - 30);
+      const fields = 'select=id,visit_date,visit_time,guest_name,phone,party_size,notes,status';
+      const fetchReservations = () => rows('reservations',fields + '&or=(status.eq.pending,visit_date.gte.' +
+        historyStart.toISOString().slice(0,10) + ')&order=visit_date.desc,visit_time.asc,id.asc');
+      let list = await fetchReservations();
+      if (request !== generation || !session) return;
+      const names = { pending:'Pending',confirmed:'Confirmed',declined:'Declined',cancelled:'Cancelled' };
+      const dateLabel = new Intl.DateTimeFormat('en-NG',{ dateStyle:'medium',timeZone:'UTC' });
+      const timeLabel = new Intl.DateTimeFormat('en-NG',{ hour:'numeric',minute:'2-digit',timeZone:'UTC' });
+      const dateText = (day) => dateLabel.format(new Date(day + 'T00:00:00Z'));
+      const timeText = (time) => timeLabel.format(new Date('2000-01-01T' + time.slice(0,5) + ':00Z'));
+      panel.innerHTML = '<div class="reservation-heading"><div><h2>Table reservations</h2>' +
+        '<p>Review requests and plan upcoming visits. Times are local to Ibadan.</p></div>' +
+        action('refresh','Refresh bookings') + '</div>' +
+        '<dl class="reservation-metrics" aria-label="Reservation summary"></dl>' +
+        '<div class="reservation-filters">' +
+        input('Search reservations','reservation_search','type="search" placeholder="Name, phone or notes" autocomplete="off"') +
+        '<label>Status<select id="reservation-filter">' + option('','All statuses') +
+        Object.entries(names).map(([key,label]) => option(key,label)).join('') +
+        '</select></label>' + input('Visit date','reservation_date','type="date"') + '</div>' +
+        '<p class="reservation-count" role="status"></p><div class="reservation-results"></div>';
+      const search = panel.querySelector('[name="reservation_search"]');
+      const filter = select('#reservation-filter');
+      const day = panel.querySelector('[name="reservation_date"]');
+      const metrics = panel.querySelector('.reservation-metrics');
+      const count = panel.querySelector('.reservation-count');
+      const results = panel.querySelector('.reservation-results');
+      const saving = new Set();
+      let refreshing = false;
+      const updatePage = paginate(results,'Table reservations',(visible) => {
+        results.innerHTML = visible.length ? '<ul class="reservation-list">' + visible.map((entry) => {
+          const phone = entry.phone.replace(/[^+0-9]/g,'');
+          const partySize = Number(entry.party_size);
+          const controls = entry.status === 'pending' ? action('confirmed','Confirm booking',record(entry.id)) +
+            action('declined','Decline',record(entry.id)) : entry.status === 'confirmed' && entry.visit_date >= today ?
+            action('cancelled','Cancel booking',record(entry.id)) : '';
+          return '<li class="reservation-card" data-reservation-id="' + text(entry.id) + '"><div class="reservation-card-top"><div><h3>' + text(entry.guest_name) +
+            '</h3><p><time datetime="' + text(entry.visit_date + 'T' + entry.visit_time.slice(0,5)) + '">' +
+            text(dateText(entry.visit_date) + ' · ' + timeText(entry.visit_time)) + '</time></p></div>' +
+            '<span class="reservation-state" data-state="' + text(entry.status) + '">' + text(names[entry.status]) + '</span></div>' +
+            '<dl class="reservation-details"><div><dt>Party</dt><dd>' + text(partySize + (partySize === 1 ? ' guest' : ' guests')) +
+            '</dd></div><div><dt>Phone</dt><dd><a href="tel:' + text(phone) + '">' + text(entry.phone) + '</a></dd></div>' +
+            (entry.notes ? '<div><dt>Notes</dt><dd>' + text(entry.notes) + '</dd></div>' : '') +
+            '</dl><div class="reservation-actions"><a class="button reservation-call" href="tel:' + text(phone) +
+            '" aria-label="Call ' + text(entry.guest_name) + '">Call guest</a>' + controls + '</div></li>';
+        }).join('') + '</ul>' : '<p class="reservation-empty">' + (list.length ?
+          'No reservations match these filters.' : 'No reservations or pending requests in this period.') + '</p>';
+      });
+
+      function render(reset = true) {
+        const pending = list.filter((entry) => entry.status === 'pending').length;
+        const todayConfirmed = list.filter((entry) => entry.status === 'confirmed' && entry.visit_date === today).length;
+        const upcoming = list.filter((entry) => entry.status === 'confirmed' && entry.visit_date > today).length;
+        metrics.innerHTML = [['Pending requests',pending],['Confirmed today',todayConfirmed],['Upcoming confirmed',upcoming]]
+          .map(([label,value]) => '<div><dt>' + text(label) + '</dt><dd>' + value + '</dd></div>').join('');
+        const matches = list.filter((entry) => (!filter.value || entry.status === filter.value) &&
+          (!day.value || entry.visit_date === day.value) && matchesSearch([
+            entry.guest_name,entry.phone,entry.phone.replace(/\D/g,''),entry.notes,entry.visit_date,dateText(entry.visit_date)
+          ].join(' '),search.value));
+        matches.sort((a,b) => Number(b.status === 'pending') - Number(a.status === 'pending') ||
+          Number(a.visit_date < today) - Number(b.visit_date < today) ||
+          (a.visit_date < today ? b.visit_date.localeCompare(a.visit_date) : a.visit_date.localeCompare(b.visit_date)) ||
+          a.visit_time.localeCompare(b.visit_time));
+        count.textContent = matches.length + (matches.length === 1 ? ' reservation' : ' reservations') +
+          ' · Last 30 days, upcoming visits and pending requests';
+        updatePage(matches,{ reset });
+      }
+      search.addEventListener('input',() => render());
+      for (const control of [filter,day]) control.addEventListener('change',() => render());
+      render();
+      onActions(async ({ action:next,id }) => {
+        if (next === 'refresh') {
+          if (saving.size) return;
+          refreshing = true;
+          try {
+            const fresh = await fetchReservations();
+            if (request !== generation || !session) return;
+            list = fresh;
+            render(false);
+            status.textContent = 'Reservations refreshed.';
+          } finally { refreshing = false; }
+          return;
+        }
+        const entry = list.find((item) => String(item.id) === id);
+        const allowed = { pending:['confirmed','declined'],confirmed:['cancelled'] };
+        if (!allowed[entry?.status]?.includes(next) || saving.has(id) || refreshing) return;
+        if (next !== 'confirmed' && !window.confirm((next === 'declined' ? 'Decline' : 'Cancel') +
+          ' the booking for ' + entry.guest_name + '?')) return;
+        saving.add(id);
+        try {
+          const updated = await api('/rest/v1/reservations?select=id,status&id=eq.' + encodeURIComponent(id) +
+            '&status=eq.' + entry.status,{ method:'PATCH',body:{ status:next },prefer:'return=representation' });
+          if (request !== generation || !session) return;
+          if (!updated?.length) throw new Error('This reservation has changed. Refresh bookings to see its latest status.');
+          entry.status = updated[0].status;
+          render(false);
+          (results.querySelector('[data-reservation-id="' + CSS.escape(id) + '"] .reservation-call') ?? filter)
+            .focus({ preventScroll:true });
+          status.textContent = 'Reservation ' + next + '. Call the guest to let them know.';
+        } finally { saving.delete(id); }
       });
     },
     async 'Waitstaff Register'() {
