@@ -2087,7 +2087,7 @@ async function staffDashboard() {
         staff_profiles:'Staff accounts', menu_categories:'Menu categories', menu_items:'Menu items',
         reservations:'Reservations', waitresses:'Waitstaff Roster', sales:'Sales', shifts:'Attendance',
         inventory:'Stock Management', stock_movements:'Stock movements', job_logs:'Work logs',
-        homepage_display:'Homepage display', homepage_hero_slides:'Hero photos', weekly_programme:'Weekly programme'
+        homepage_display:'Homepage display', homepage_hero_slides:'Homepage slideshow', weekly_programme:'Weekly programme'
       };
       const actions = { INSERT:'Created', UPDATE:'Updated', DELETE:'Deleted' };
       const humanize = (value) => String(value).replaceAll('_',' ').replace(/^./, (letter) => letter.toUpperCase());
@@ -2501,24 +2501,35 @@ async function staffDashboard() {
         if (session && current === 'Gallery') await show('Gallery',message);
       });
     },
-    async 'Hero photos'() {
+    async 'Homepage Slideshow'() {
+      const request = generation;
       const slides = await rows('homepage_hero_slides','order=sort_order,id');
+      if (request !== generation || !session) return;
       const photoField = (label, required = '') => input(label,'picture',
         'type="file" accept="image/jpeg,image/png,image/webp" ' + required);
       const orderField = (value) => input('Display order','sort_order',
-        'type="number" min="1" max="9999" step="1" required value="' + value + '"');
+        'type="number" inputmode="numeric" min="1" max="9999" step="1" required value="' + text(value) + '"');
       const visibility = (published) => '<label class="check"><input name="published" type="checkbox"' +
         (published ? ' checked' : '') + '> Show on homepage</label>';
       const nextOrder = Math.min(9999, (slides.at(-1)?.sort_order ?? 0) + 10);
-      panel.innerHTML = '<h2>Homepage hero photos</h2><p>Photos rotate in display order, starting with the lowest number. Upload a JPEG, PNG or WebP up to 3 MB.</p>' +
-        '<section class="display-editor"><h3>Add a photo</h3>' +
+      const visibleCount = slides.filter((slide) => slide.published).length;
+      panel.innerHTML = '<div class="homepage-editor-heading"><div><h2>Homepage slideshow</h2>' +
+        '<p>Manage the rotating photos at the top of the public homepage.</p></div>' +
+        '<a class="button" href="/" target="_blank" rel="noopener">View public homepage <span aria-hidden="true">↗</span></a></div>' +
+        '<section class="display-editor slideshow-upload" aria-labelledby="slideshow-upload-title"><h3 id="slideshow-upload-title">Add a photo</h3>' +
+        '<p>Upload a JPEG, PNG or WebP up to 3 MB. Photos with lower display numbers appear first.</p>' +
         form('hero-add', photoField('New photo','required') + orderField(nextOrder) + visibility(true), 'Add photo') +
-        '</section><h3>Slideshow photos</h3><div id="hero-slide-list">' + slides.map((slide, index) =>
-          '<details class="display-editor hero-slide-editor"><summary>Photo ' + (index + 1) +
-          (slide.published ? ' · Visible' : ' · Hidden') + '</summary>' +
-          '<img src="' + text(heroPhotoUrl(slide.image_path)) + '" alt="Current photo" loading="lazy">' +
+        '</section><section aria-labelledby="slideshow-photos-title"><div class="slideshow-library-heading"><h3 id="slideshow-photos-title">Slideshow photos</h3>' +
+        '<p>' + visibleCount + ' visible · ' + (slides.length - visibleCount) + ' hidden</p></div>' +
+        (slides.length ? '<ul id="hero-slide-list" class="slideshow-library">' + slides.map((slide,index) =>
+          '<li class="slideshow-card"><img src="' + text(heroPhotoUrl(slide.image_path)) +
+          '" alt="Slideshow photo ' + (index + 1) + '" loading="lazy" decoding="async">' +
+          '<div class="slideshow-card-body"><div class="slideshow-card-heading"><strong>Display order ' + text(slide.sort_order) +
+          '</strong><span data-visible="' + Boolean(slide.published) + '">' + (slide.published ? 'Visible' : 'Hidden') +
+          '</span></div><details><summary>Edit photo</summary>' +
           form('hero-slide-' + slide.id, photoField('Replace photo (optional)') + orderField(slide.sort_order) +
-            visibility(slide.published), 'Save photo') + '</details>').join('') + '</div>';
+            visibility(slide.published), 'Save photo') + '</details></div></li>').join('') + '</ul>' :
+          '<p>No slideshow photos have been added yet.</p>') + '</section>';
       const slideList = select('#hero-slide-list');
       if (slides.length) paginateElements(slideList,slideList.children,'Slideshow photos');
       const saveSlide = (id) => {
@@ -2792,7 +2803,7 @@ async function staffDashboard() {
     if (job().entries) daily.push('Work Log');
     const groups = [['Daily work',daily]];
     if (manager()) groups.push(['Management',['Weekly Programme','Gallery','Team Updates','Waitstaff Roster','Stock Management','Business Reports','Audit Trail',...(!admin() ? ['Staff Accounts'] : [])]]);
-    if (admin()) groups.push(['Administration',['Menu Management','Homepage Editor','Hero photos','Staff Accounts','Payroll']]);
+    if (admin()) groups.push(['Administration',['Menu Management','Homepage Editor','Homepage Slideshow','Staff Accounts','Payroll']]);
     groups.push(['Account',admin() ? ['Change password'] : ['Payroll','Change password']]);
     tabs.innerHTML = groups.map(([label,views]) => '<div class="team-nav-group"><p>' + label + '</p>' +
       views.map((view) => '<button type="button" data-view="' + view + '">' + view + '</button>').join('') + '</div>').join('');
@@ -2808,7 +2819,7 @@ async function staffDashboard() {
       'Weekly Programme':'events schedule', Gallery:'photos captions', 'Team Updates':'staff handovers activity work logs',
       'Waitstaff Roster':'register server waiter waitress table service', 'Stock Management':'inventory stock goods quantities', 'Business Reports':'revenue staff performance csv',
       'Audit Trail':'changes history audit log', 'Menu Management':'food drinks prices items categories qr', 'Homepage Editor':'public display featured content announcements',
-      'Hero photos':'header slideshow pictures', 'Staff Accounts':'access team roster job roles permissions',
+      'Homepage Slideshow':'hero header slideshow pictures', 'Staff Accounts':'access team roster job roles permissions',
       Payroll:'my pay salary wages bonus debt payment', 'Change password':'account security'
     };
     function filterSections() {

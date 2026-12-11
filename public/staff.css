@@ -506,14 +506,36 @@
 .staff-content #menu-cancel:hover { background: var(--brand-mist); }
 .staff-content .menu-item-actions [data-action="delete"] { color: var(--brand-muted); }
 .staff-content #menu-cancel { margin-top: .5rem; }
-.hero-slide-editor summary { cursor: pointer; font-weight: 700; }
-.hero-slide-editor img {
+.slideshow-upload { margin-block: 1rem; background: var(--brand-canvas); }
+.slideshow-upload h3, .slideshow-upload p, .slideshow-library-heading h3, .slideshow-library-heading p { margin: 0; }
+.slideshow-upload p, .slideshow-library-heading p { color: var(--brand-muted); }
+.slideshow-library-heading, .slideshow-card-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .55rem; }
+.slideshow-library {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  align-items: start;
+  gap: .85rem;
+  list-style: none;
+  padding: 0;
+  margin: .7rem 0 0;
+}
+.slideshow-card { overflow: hidden; border: 1px solid var(--brand-line); border-radius: .75rem; background: var(--brand-canvas); }
+.slideshow-card img {
   display: block;
-  width: min(100%, 16rem);
+  width: 100%;
   aspect-ratio: 16 / 9;
   object-fit: cover;
-  border-radius: .4rem;
-  margin-block: .75rem;
+  background: var(--brand-mist);
+}
+.slideshow-card-body { padding: .85rem; }
+.slideshow-card-heading span { padding: .2rem .55rem; border-radius: .35rem; background: var(--brand-surface); color: var(--brand-muted); font-size: .85rem; }
+.slideshow-card-heading span[data-visible="true"] { background: #17434d; color: #b8f0f7; }
+.slideshow-card details { margin-top: .65rem; border-top: 1px solid var(--brand-line); }
+.slideshow-card summary { min-height: 44px; padding-block: .65rem; cursor: pointer; font-weight: 700; }
+.staff-content #panel :is(.slideshow-upload,.slideshow-card) form { margin-bottom: 0; }
+:is(.slideshow-upload,.slideshow-card) :is(input:not([type="checkbox"]),.button) { min-height: 44px; }
+@media (max-width: 520px) {
+  :is(.slideshow-upload,.slideshow-card) button[type="submit"] { width: 100%; }
 }
 .staff-gallery-heading, .staff-gallery-capacity, .staff-gallery-actions {
   display: flex;
