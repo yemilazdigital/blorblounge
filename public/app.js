@@ -456,7 +456,8 @@ async function loadGuestMenu() {
 const button = (label, extra = '') => '<button class="button" ' + extra + '>' + text(label) + '</button>';
 const input = (label, name, attributes = '') => '<label>' + text(label) + '<input name="' + name + '" ' + attributes + '></label>';
 const option = (value, label) => '<option value="' + text(value) + '">' + text(label) + '</option>';
-const dropdown = (label, name, options) => '<div class="field"><label for="field-' + name + '">' + text(label) + '</label><select id="field-' + name + '" name="' + name + '" required><option value="">Select</option>' + options.join('') + '</select></div>';
+const dropdown = (label, name, options, id = 'field-' + name) => '<div class="field"><label for="' + id + '">' + text(label) +
+  '</label><select id="' + id + '" name="' + name + '" required><option value="">Select</option>' + options.join('') + '</select></div>';
 const table = (columns, entries) => entries.length ? '<div class="table-wrap"><table><thead><tr>' +
   columns.map((name) => '<th scope="col">' + text(name) + '</th>').join('') +
   '</tr></thead><tbody>' + entries.map((entry) => '<tr>' + entry.map((cell) => '<td>' + cell + '</td>').join('') + '</tr>').join('') +
@@ -504,6 +505,8 @@ async function staffDashboard() {
   const panel = select('#panel');
   const tabs = select('#tabs');
   const sectionPicker = select('#team-section');
+  const sectionSearch = select('#team-section-search');
+  const sectionSearchStatus = select('#team-search-status');
   const logout = select('#logout');
   const dashboard = select('#dashboard');
   const storageKey = 'bilorb:staff-session:' + config.url;
@@ -588,6 +591,75 @@ async function staffDashboard() {
     };
   };
   const recent = (order = 'id.desc') => 'order=' + order + '&limit=100';
+  const matchesSearch = (value, query) => {
+    const searchable = value.normalize('NFKC').toLocaleLowerCase();
+    return query.normalize('NFKC').trim().toLocaleLowerCase().split(/\s+/).every((word) => searchable.includes(word));
+  };
+  function addListSearch(container, items, label) {
+    if (!container || !items.length) return;
+    const control = document.createElement('div');
+    control.className = 'staff-list-search';
+    const fieldLabel = document.createElement('label');
+    fieldLabel.textContent = label;
+    const field = document.createElement('input');
+    field.type = 'search';
+    field.autocomplete = 'off';
+    fieldLabel.append(field);
+    const result = document.createElement('p');
+    result.className = 'staff-search-status';
+    result.setAttribute('role','status');
+    control.append(fieldLabel,result);
+    container.before(control);
+    const records = Array.from(items, (item) => {
+      const copy = item.cloneNode(true);
+      copy.querySelectorAll('button, pre').forEach((element) => element.remove());
+      const value = Array.from(copy.children, ({ textContent }) => textContent).join(' ');
+      return { item,value };
+    });
+    field.addEventListener('input', () => {
+      let count = 0;
+      for (const { item,value } of records) {
+        item.hidden = !matchesSearch(value,field.value);
+        if (!item.hidden) count++;
+      }
+      container.hidden = count === 0;
+      result.textContent = field.value.trim() ? (count ? count + (count === 1 ? ' match' : ' matches') : 'No matching records.') : '';
+    });
+  }
+
+  const recordSearchLabels = {
+    'Work Log':'Search your work log', 'Team Activity':'Search team activity', Sales:'Search recent sales',
+    Attendance:'Search recent shifts', Reservations:'Search reservations', Waitresses:'Search waitresses',
+    Inventory:'Search stock movements', Salary:'Search payroll history', Audit:'Search audit records',
+    Access:'Search team roster'
+  };
+  const addTableSearch = (container,label) => addListSearch(container,container?.querySelectorAll('tbody tr'),label);
+  function addPickerSearch(picker,label) {
+    if (!picker || picker.options.length < 3) return;
+    const wrapper = document.createElement('label');
+    wrapper.className = 'staff-picker-search';
+    wrapper.textContent = label;
+    const field = document.createElement('input');
+    field.type = 'search';
+    field.autocomplete = 'off';
+    const result = document.createElement('span');
+    result.className = 'staff-search-status';
+    result.setAttribute('role','status');
+    wrapper.append(field,result);
+    picker.closest('.field').before(wrapper);
+    function filterOptions() {
+      let count = 0;
+      for (const option of picker.options) {
+        if (!option.value) continue;
+        const matches = matchesSearch(option.textContent,field.value);
+        option.hidden = !matches && !option.selected;
+        if (matches) count++;
+      }
+      result.textContent = field.value.trim() ? (count ? count + (count === 1 ? ' match' : ' matches') : 'No matching options.') : '';
+    }
+    field.addEventListener('input',filterOptions);
+    picker.addEventListener('change',filterOptions);
+  }
   const getOpenShift = async () => {
     const [shift] = await rows('shifts', 'staff_id=eq.' + profile.id + '&clock_out=is.null&limit=1');
     return shift;
@@ -852,6 +924,7 @@ async function staffDashboard() {
           '</div><h3>Sales by waitress</h3>' + table(['Waitress','Sales','Revenue'],report.waitresses.map((w) => [
             text(w.name),text(w.sales),money.format(w.revenue)
           ]));
+        addTableSearch(select('#report-results .table-wrap'),'Search sales by waitress');
       };
       submit(select('#report'), status, run);
     },
@@ -1080,22 +1153,30 @@ async function staffDashboard() {
       const people = await rows('staff_profiles', 'order=name');
       const others = people.filter((person) => person.id !== profile.id);
       const roleOptions = Object.entries(jobWorkspaces).map(([key,work]) => option(key,work.label));
-      const staffFields = input('Work email','work_email','type="email" maxlength="254" required') +
+      const staffFields = (roleId) => input('Work email','work_email','type="email" maxlength="254" required') +
           input('Name','display_name','maxlength="100" required') +
-          dropdown('Job role','access_role',roleOptions);
-      panel.innerHTML = '<h2>Staff accounts and roles</h2>' +
-        '<h3>Create a staff account</h3><p>Choose an initial password of at least 6 characters and share it privately with the staff member.</p>' +
-        form('create-staff',staffFields +
+          dropdown('Job role','access_role',roleOptions,roleId);
+      panel.innerHTML = '<div class="staff-access-heading"><h2>Staff accounts and roles</h2>' +
+        '<a class="button" href="#staff-create-heading">Create account <span aria-hidden="true">↓</span></a></div>' +
+        '<section class="staff-access-card staff-roster" aria-labelledby="team-roster-heading"><div class="staff-roster-heading">' +
+        '<h3 id="team-roster-heading">Team roster</h3><span>' + people.length + (people.length === 1 ? ' account' : ' accounts') + '</span></div>' +
+        table(['Staff member','Job role','Actions'],people.map((person) => [
+          '<strong>' + text(person.name) + '</strong>' + (person.id === profile.id ? ' <span class="staff-roster-self">(you)</span>' : ''),
+          '<span class="staff-role-tag">' + text(jobWorkspaces[person.role]?.label || person.role) + '</span>',
+          person.id === profile.id ? '' : action('change-role','Change role',record(person.id))
+        ])) + '</section>' +
+        '<div class="staff-access-tools"><section class="staff-access-card" aria-labelledby="staff-create-heading">' +
+        '<h3 id="staff-create-heading">Create a staff account</h3><p>Set an initial password of at least 6 characters and share it privately with the staff member.</p>' +
+        form('create-staff',staffFields('staff-create-role') +
           input('Initial password','password','type="password" autocomplete="new-password" minlength="6" maxlength="72" required'),
         'Create staff account') +
-        '<details><summary>Link existing account</summary><p>Use this for a confirmed sign-in that already exists in Supabase.</p>' +
-        form('staff-profile',staffFields,'Link staff account') + '</details>' +
-        (others.length ? '<h3>Assign a job role</h3>' + form('assign-job-role',
+        '<details><summary>Link an existing account</summary><p>Use this for a confirmed sign-in that already exists in Supabase.</p>' +
+        form('staff-profile',staffFields('staff-link-role'),'Link staff account') + '</details></section>' +
+        (others.length ? '<section class="staff-access-card" aria-labelledby="staff-role-heading">' +
+          '<h3 id="staff-role-heading">Assign a job role</h3><p>The selected role controls which workspace sections the staff member can use.</p>' +
+          form('assign-job-role',
           dropdown('Staff member','person_id',others.map((person) => option(person.id,person.name))) +
-          dropdown('New job role','new_role',roleOptions),'Save role') : '') +
-        '<h3>Team roster</h3>' + table(['Name','Role'],people.map((person) => [
-          text(person.name) + (person.id === profile.id ? ' (you)' : ''),text(jobWorkspaces[person.role]?.label || person.role)
-        ]));
+          dropdown('New job role','new_role',roleOptions),'Save role') + '</section>' : '') + '</div>';
       register('create-staff', async (data) => {
         const auth = await getStaffSession();
         const response = await fetch('/api/staff-accounts', {
@@ -1111,8 +1192,15 @@ async function staffDashboard() {
       register('staff-profile', (data) => rpc('register_staff',data), 'Staff account linked.');
       if (others.length) {
         const assignment = select('#assign-job-role');
-        assignment.elements.person_id.addEventListener('change', () => {
-          assignment.elements.new_role.value = others.find((person) => person.id === assignment.elements.person_id.value)?.role || '';
+        const staffPicker = assignment.elements.person_id;
+        const rolePicker = assignment.elements.new_role;
+        staffPicker.addEventListener('change', () => {
+          rolePicker.value = others.find((person) => person.id === staffPicker.value)?.role || '';
+        });
+        onActions(({ id }) => {
+          staffPicker.value = id;
+          staffPicker.dispatchEvent(new Event('change'));
+          rolePicker.focus();
         });
         register('assign-job-role', ({person_id,new_role}) => update('staff_profiles',person_id,{role:new_role}), 'Role updated.');
       }
@@ -1141,7 +1229,24 @@ async function staffDashboard() {
     panel.onclick = null;
     status.textContent = message;
     panel.textContent = 'Loading...';
-    try { await views[view](); }
+    try {
+      await views[view]();
+      if (request === generation && session) {
+        if (recordSearchLabels[view]) {
+          addTableSearch(panel.querySelector(':scope > .table-wrap, .payroll > .table-wrap, .staff-roster > .table-wrap'),recordSearchLabels[view]);
+        }
+        const pickerSearch = {
+          Sales:['#sale select[name="waitress_id"]','Find a waitress'],
+          Salary:['select[name="payroll-staff"]','Find a staff member'],
+          Access:['#assign-job-role select[name="person_id"]','Find a staff member']
+        }[view];
+        if (pickerSearch) addPickerSearch(panel.querySelector(pickerSearch[0]),pickerSearch[1]);
+        if (view === 'Menu' || view === 'Gallery') {
+          const list = panel.querySelector('.menu-management-list, .gallery-admin-grid');
+          addListSearch(list,list?.children,view === 'Menu' ? 'Search menu items' : 'Search photo captions');
+        }
+      }
+    }
     catch (error) { panel.textContent = ''; status.textContent = error.message; }
     finally {
       if (request === generation) {
@@ -1177,6 +1282,40 @@ async function staffDashboard() {
       sections.map((view) => option(view,view)).join('') + '</optgroup>').join('');
     sectionPicker.onchange = () => void navigate(sectionPicker.value);
     tabs.onclick = (event) => { if (event.target.dataset.view) void navigate(event.target.dataset.view); };
+    const tasks = {
+      Overview:'dashboard home quick actions', Attendance:'shift clock in clock out check in check out',
+      Sales:'record payment till', Reservations:'booking table guest', 'Work Log':'handover shift notes',
+      'Weekly Programme':'events schedule', Gallery:'photos captions', 'Team Activity':'staff handovers',
+      Waitresses:'servers register', Inventory:'stock goods quantities', Reports:'business revenue',
+      Audit:'changes history', Menu:'food drinks prices', Homepage:'public display announcements',
+      'Hero photos':'header slideshow pictures', Access:'staff accounts job roles permissions',
+      Salary:'payroll wages bonus debt', 'Change password':'account security'
+    };
+    function filterSections() {
+      const query = sectionSearch.value.trim();
+      let count = 0;
+      for (const group of tabs.querySelectorAll('.team-nav-group')) {
+        let groupCount = 0;
+        for (const tab of group.querySelectorAll('[data-view]')) {
+          const view = tab.dataset.view;
+          tab.hidden = !matchesSearch(view + ' ' + tasks[view],query);
+          if (!tab.hidden) groupCount++;
+        }
+        group.hidden = groupCount === 0;
+        count += groupCount;
+      }
+      tabs.classList.toggle('is-filtered',Boolean(query));
+      sectionSearchStatus.textContent = query ? (count ? count + (count === 1 ? ' section found' : ' sections found') : 'No matching sections.') : '';
+    }
+    sectionSearch.value = '';
+    sectionSearch.oninput = filterSections;
+    sectionSearch.onkeydown = (event) => {
+      if (event.key !== 'Enter' || tabs.inert || !sectionSearch.value.trim()) return;
+      const matches = tabs.querySelectorAll('button:not([hidden])');
+      if (matches.length === 1) void navigate(matches[0].dataset.view);
+      else matches[0]?.focus();
+    };
+    filterSections();
     await show('Overview');
   }
 

@@ -7,8 +7,8 @@
   <title>BilorB Team Portal</title>
   <link rel="icon" type="image/svg+xml" href="/bilorb-mark.svg">
   <link rel="stylesheet" href="/style.css?v=20261210-brand">
-  <link rel="stylesheet" href="/staff.css?v=20261211-header">
-  <script type="module" src="/app.js?v=20261211-staff-session"></script>
+  <link rel="stylesheet" href="/staff.css?v=20261211-access">
+  <script type="module" src="/app.js?v=20261211-staff-access"></script>
 </head>
 <body data-page="staff">
   <a class="staff-skip" href="#main">Skip to content</a>
@@ -41,10 +41,16 @@
         <button class="button" type="submit">Sign in</button>
       </form>
       <div id="dashboard" class="team-workspace" hidden>
-        <nav id="tabs" aria-label="Dashboard sections"></nav>
-        <label class="team-section-picker" for="team-section">Workspace section
-          <select id="team-section"></select>
-        </label>
+        <div class="team-navigation">
+          <label class="team-section-picker" for="team-section">Workspace section
+            <select id="team-section"></select>
+          </label>
+          <label class="team-section-search" for="team-section-search">Search workspace sections
+            <input id="team-section-search" type="search" placeholder="Search by section or task" autocomplete="off" aria-controls="tabs">
+          </label>
+          <nav id="tabs" aria-label="Dashboard sections"></nav>
+          <p id="team-search-status" class="staff-search-status" role="status"></p>
+        </div>
         <section id="panel" aria-label="Selected workspace section" tabindex="-1"></section>
       </div>
     </div>
