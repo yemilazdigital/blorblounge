@@ -750,12 +750,18 @@ async function staffDashboard() {
         rows('waitresses', 'active=eq.true&order=name'),
         rows('sales', 'select=*,waitresses(name)&' + recent('created_at.desc'))
       ]);
+      const nameCounts = new Map();
+      for (const { name } of waitresses) {
+        const key = name.trim().toLocaleLowerCase();
+        nameCounts.set(key,(nameCounts.get(key) || 0) + 1);
+      }
       panel.innerHTML = '<h2>Record a sale</h2>' + (waitresses.length ? form('sale',
-        dropdown('Waitress', 'waitress_id', waitresses.map((w) => option(w.id, w.name))) +
+        dropdown('Waitress', 'waitress_id', waitresses.map(({ id,name }) =>
+          option(id,nameCounts.get(name.trim().toLocaleLowerCase()) > 1 ? name + ' (#' + id + ')' : name))) +
         '<div class="form-row">' + input('Amount (NGN)', 'amount', 'type="number" inputmode="decimal" min="0.01" max="9999999999.99" step="0.01" required') +
         dropdown('Payment method', 'payment', ['Cash','Transfer','POS','Other'].map((p) => option(p,p))) +
         dateField('Sale date', 'sale_date') + '</div>' + notesField(), 'Save sale') :
-        '<p>A manager or admin must register a waitress before staff can save sales.</p>') +
+        '<p>An admin can assign the Waitress role in Staff Accounts and Roles to add someone to Sales.</p>') +
         '<h3>Recent sales</h3>' + table(['Date','Waitress','Amount','Payment','Status'], sales.map((s) => [
           text(s.sale_date), text(s.waitresses?.name), money.format(s.amount), text(s.payment),
           s.voided ? 'Voided' : manager() ? action('void', 'Void sale', record(s.id)) : 'Recorded'
@@ -808,15 +814,19 @@ async function staffDashboard() {
     },
     async Waitresses() {
       const list = await rows('waitresses', 'order=name');
-      panel.innerHTML = '<h2>Waitress register</h2>' + form('waitress', nameField(), 'Register waitress') +
-        table(['Name','Status','Actions'], list.map((w) => [
-          text(w.name), w.active ? 'Active' : 'Inactive', action('rename','Rename',record(w.id)) + ' ' +
+      panel.innerHTML = '<h2>Waitress register</h2><p>Staff with the Waitress role appear here and in the sales dropdown automatically.</p>' +
+        table(['Name','Status','Account','Actions'], list.map((w) => [
+          text(w.name), w.active ? 'Active' : 'Inactive', w.staff_id ? 'Linked staff account' : 'Manual entry',
+          w.staff_id ? (admin() ? action('staff-access','Manage staff roles') : '') :
+            action('rename','Rename',record(w.id)) + ' ' +
             action(w.active ? 'deactivate' : 'activate', w.active ? 'Deactivate' : 'Activate', record(w.id))
         ]));
-      register('waitress', ({ name }) => insert('waitresses', { name: name.trim() }), 'Waitress registered.');
       onActions(async ({ action: change, id }) => {
+        if (change === 'staff-access' && admin()) return navigate('Access');
+        const entry = list.find((w) => String(w.id) === id);
+        if (!entry || entry.staff_id) return;
         if (change === 'rename') {
-          const name = window.prompt('Waitress name', list.find((w) => String(w.id) === id)?.name);
+          const name = window.prompt('Waitress name', entry.name);
           if (!name?.trim()) return;
           await update('waitresses', id, { name: name.trim() });
         } else await update('waitresses', id, { active: change === 'activate' });
