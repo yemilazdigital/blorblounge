@@ -890,7 +890,7 @@ async function staffDashboard() {
       const management = manager() ? [
         ['Stock Management','Manage stock','Check quantities and record stock movements.'],
         ['Team Updates','Review team updates','See reports and handovers submitted by the team.'],
-        ['Reports','Business reports','Review sales and attendance totals.'],
+        ['Business Reports','Business reports','Review sales and attendance totals.'],
         ['Staff Accounts','Staff accounts','Edit staff details and manage account access.']
       ] : [];
       if (admin()) management.push(['Payroll','Staff payroll','Set base pay, record bonuses and review staff balances.']);
@@ -1928,7 +1928,7 @@ async function staffDashboard() {
         }), 'Payroll entry saved.');
       }
     },
-    async Reports() {
+    async 'Business Reports'() {
       const request = generation;
       const people = await rows('staff_profiles','select=id,name,role,status&order=name,id');
       if (request !== generation || !session) return;
@@ -1948,7 +1948,10 @@ async function staffDashboard() {
         index === 1 || index === 3 ? money.format(value) : index === 6 ? hours.format(value) : number.format(value));
       const staffLabel = ({ name,role,status }) => name + ' · ' + (jobWorkspaces[role]?.label || role) +
         (status && status !== 'active' ? ' · ' + status : '');
-      panel.innerHTML = '<div class="report-heading"><h2>Business reports</h2><p>Review business totals or choose a staff member for their sales and attendance. Dates use Ibadan time.</p></div>' +
+      panel.innerHTML = '<div class="report-heading"><div><h2>Business reports</h2><p>Review sales and attendance for the business or an individual staff member.</p></div>' +
+        (handlesSales() ? action('reports-sales','Open Sales') : '') + '</div>' +
+        '<section class="report-setup" aria-labelledby="report-setup-title"><h3 id="report-setup-title">Build a report</h3>' +
+        '<p>Choose who to report on and a date range. Dates use Ibadan time.</p>' +
         form('report', '<div class="field"><label for="report-staff">Report for</label><select id="report-staff" name="staff_id">' +
           option('','Whole business') + people.map((person) => option(person.id,staffLabel(person))).join('') +
           '</select></div><div class="report-presets" aria-label="Date shortcuts">' +
@@ -1957,7 +1960,10 @@ async function staffDashboard() {
           '<button class="button" type="button" data-period="month">This month</button></div><div class="report-dates">' +
           input('From','start_day','type="date" value="' + today.slice(0,8) + '01" required') +
           input('To','end_day','type="date" value="' + today + '" required') +
-          '</div>','Run report') + '<div id="report-results"></div>';
+          '</div>','Run report') + '</section><div id="report-results"></div>';
+      onActions(({ action:operation }) => {
+        if (operation === 'reports-sales' && handlesSales()) return navigate('Sales');
+      });
       const editor = select('#report');
       const results = select('#report-results');
       addPickerSearch(editor.elements.staff_id,'Find a staff member');
@@ -1994,7 +2000,16 @@ async function staffDashboard() {
         ],'bilorb-business-report-' + start + '-to-' + end + '.csv');
       }
       const breakdown = (heading,columns,entries) => '<section class="report-breakdown"><h3>' + text(heading) + '</h3>' +
-        table(columns,entries) + '</section>';
+        (entries.length ? '<ul class="report-records">' + entries.map(([title,...values]) =>
+          '<li><strong>' + text(title) + '</strong><dl>' + values.map((value,index) => '<div><dt>' +
+            text(columns[index + 1]) + '</dt><dd>' + text(value) + '</dd></div>').join('') + '</dl></li>').join('') +
+          '</ul>' : '<p class="report-note">No records in this date range.</p>') + '</section>';
+      function searchBreakdowns(labels) {
+        results.querySelectorAll('.report-breakdown').forEach((section,index) => {
+          const list = section.querySelector('.report-records');
+          addListSearch(list,list?.children,labels[index]);
+        });
+      }
       const metrics = (columns,values) => '<dl class="report-metrics">' + columns.map((label,index) =>
         '<div><dt>' + text(label) + '</dt><dd>' + text(values[index]) + '</dd></div>').join('') + '</dl>';
       const reportHeading = (title,period) => '<div class="report-results-heading"><div><h3>' + text(title) + '</h3>' +
@@ -2011,14 +2026,12 @@ async function staffDashboard() {
           '<p class="report-note">Served and recorded sales describe different roles and can include the same transaction. ' +
           'Sales totals exclude voids. Hours count completed shifts within the selected dates.</p>' +
           (report.daily.length ? breakdown('Daily staff activity',['Date',...staffColumns],report.daily.map((entry) =>
-            [dateText(entry.day),...staffValues(entry)].map(text))) : '<p>No daily staff activity was recorded in this date range.</p>') +
+            [dateText(entry.day),...staffValues(entry)])) : '<p>No daily staff activity was recorded in this date range.</p>') +
           '<div class="report-shifts">' + breakdown('Shift details',shiftColumns,report.shift_details.map((shift) => {
             const [clockIn,clockOut,worked] = shiftValues(shift);
-            return [text(clockIn),text(clockOut),worked == null ? '—' : hours.format(worked)];
+            return ['Check-in · ' + clockIn,clockOut,worked == null ? '—' : hours.format(worked)];
           })) + '</div>';
-        const dailyTable = results.querySelector(':scope > .report-breakdown .table-wrap');
-        addTableSearch(dailyTable,'Search daily staff activity');
-        addTableSearch(results.querySelector('.report-shifts .table-wrap'),'Search shifts');
+        searchBreakdowns(report.daily.length ? ['Search daily staff activity','Search shifts'] : ['Search shifts']);
         results.querySelector('#report-download').onclick = () => download([
           ['BiLORB individual staff report'],['Staff member',person.name,'Job role',jobWorkspaces[person.role]?.label || person.role],
           ['From',start,'To',end,'Time zone','Africa/Lagos'],[],
@@ -2045,24 +2058,22 @@ async function staffDashboard() {
         const period = start_day === end_day ? dateText(start_day) : dateText(start_day) + ' – ' + dateText(end_day);
         if (person) return renderStaffReport(report,person,start_day,end_day,period);
         const values = [money.format(report.revenue),...counts(report).map((value) => number.format(value))];
-        results.innerHTML = reportHeading(period) + metrics(metricColumns,values) +
+        results.innerHTML = reportHeading('Business summary',period) + metrics(metricColumns,values) +
           (report.daily.length ? '<p class="report-note">Net sales exclude voided transactions.</p>' +
             breakdown('Daily activity',['Date',...metricColumns],report.daily.map((r) => [
-              text(dateText(r.day)),money.format(r.revenue),...counts(r).map((value) => number.format(value))
+              dateText(r.day),money.format(r.revenue),...counts(r).map((value) => number.format(value))
             ])) + '<div class="report-breakdowns">' +
             breakdown('Sales by waitstaff',['Waitstaff','Sales','Net sales'],report.waitresses.map((r) => [
-              text(r.name),number.format(r.sales),money.format(r.revenue)
+              r.name,number.format(r.sales),money.format(r.revenue)
             ])) +
             breakdown('Payment methods',['Method','Sales','Net sales'],report.payments.map((r) => [
-              text(r.payment),number.format(r.sales),money.format(r.revenue)
+              r.payment,number.format(r.sales),money.format(r.revenue)
             ])) + '</div>' : '<p class="report-note">No business activity was recorded in this date range.</p>');
-        const tables = results.querySelectorAll('.report-breakdown');
-        const labels = ['Search daily activity','Search sales by waitstaff','Search payment methods'];
-        tables.forEach((section,index) => addTableSearch(section.querySelector('.table-wrap'),labels[index]));
+        searchBreakdowns(['Search daily activity','Search sales by waitstaff','Search payment methods']);
         results.querySelector('#report-download').onclick = () => businessExport(report,start_day,end_day);
       });
     },
-    async Audit() {
+    async 'Audit Trail'() {
       const pageSize = 50;
       const request = generation;
       const fields = 'select=id,actor,action,entity,record_id,before_record,after_record,created_at';
@@ -2082,6 +2093,7 @@ async function staffDashboard() {
       const humanize = (value) => String(value).replaceAll('_',' ').replace(/^./, (letter) => letter.toUpperCase());
       const fieldNames = { staff_id:'Staff account ID', recorded_by:'Recorded by', clock_in:'Checked in', clock_out:'Checked out' };
       const dateFields = new Set(['clock_in','clock_out','created_at','updated_at']);
+      const auditDay = new Intl.DateTimeFormat('en-CA',{ timeZone:'Africa/Lagos' });
       function displayValue(key,value) {
         if (value == null || value === '') return '—';
         if (typeof value === 'boolean') return value ? 'Yes' : 'No';
@@ -2092,18 +2104,22 @@ async function staffDashboard() {
 
       let entries = initial;
       let hasMore = initial.length === pageSize;
-      panel.innerHTML = '<div class="audit-heading"><h2>Audit trail</h2><p>Review recorded changes across BiLORB operations. Times are shown in Ibadan.</p></div>' +
+      panel.innerHTML = '<div class="audit-heading"><h2>Audit trail</h2><p>See who made a change, when it happened, and what was updated. Times are local to Ibadan.</p></div>' +
+        '<section class="audit-filter-panel" aria-labelledby="audit-filter-title"><div class="audit-filter-heading">' +
+        '<h3 id="audit-filter-title">Filter activity</h3><button type="button" id="audit-clear" class="button">Clear filters</button></div>' +
         '<div class="audit-filters">' +
         '<label>Search activity<input id="audit-search" type="search" placeholder="Staff, record or action" autocomplete="off"></label>' +
         '<label>Record type<select id="audit-entity"></select></label>' +
         '<label>Action<select id="audit-action">' + option('','All actions') +
           Object.entries(actions).map(([value,label]) => option(value,label)).join('') + '</select></label>' +
-        '</div><p id="audit-count" class="staff-search-status" role="status"></p>' +
+        '<label>Activity date<input id="audit-date" type="date"></label></div></section>' +
+        '<p id="audit-count" class="staff-search-status" role="status"></p>' +
         '<ol id="audit-events" class="audit-events"></ol>' +
         '<button id="audit-more" type="button" class="button">Load older activity</button>';
       const search = select('#audit-search');
       const entityFilter = select('#audit-entity');
       const actionFilter = select('#audit-action');
+      const dateFilter = select('#audit-date');
       const count = select('#audit-count');
       const events = select('#audit-events');
       const more = select('#audit-more');
@@ -2114,11 +2130,13 @@ async function staffDashboard() {
         entityFilter.innerHTML = option('','All record types') + types.map((type) => option(type,type)).join('');
         entityFilter.value = selectedEntity;
         const matches = entries.filter((entry) => {
+          const timestamp = new Date(entry.created_at);
           const actor = names.get(entry.actor) || (entry.actor ? 'Staff account' : 'System or public activity');
           const label = actions[entry.action] || humanize(entry.action);
           const name = entry.after_record?.name ?? entry.before_record?.name ?? '';
           return (!selectedEntity || category(entry) === selectedEntity) && (!actionFilter.value || entry.action === actionFilter.value) &&
-            matchesSearch([actor,label,category(entry),entry.record_id,name,moment.format(new Date(entry.created_at))].join(' '),search.value);
+            (!dateFilter.value || dateFilter.value === auditDay.format(timestamp)) &&
+            matchesSearch([actor,label,category(entry),entry.record_id,name,moment.format(timestamp)].join(' '),search.value);
         });
         count.textContent = !entries.length ? 'No audit activity recorded yet.' : !matches.length ?
           'No matches in the loaded activity.' : matches.length + ' of ' + entries.length + ' loaded events';
@@ -2139,7 +2157,8 @@ async function staffDashboard() {
             text(moment.format(new Date(entry.created_at))) + '</time></div><h3>' + text(category(entry)) +
             (recordName ? ' · ' + text(recordName) : '') + '</h3><p>' + text(actor) +
             ' <span class="audit-record-id">· Record ' + text(entry.record_id) + '</span></p>' +
-            '<details><summary>View changes</summary>' + (keys.length ?
+            '<details><summary>View changes' + (keys.length ? ' <span>' + keys.length +
+              (keys.length === 1 ? ' field' : ' fields') + '</span>' : '') + '</summary>' + (keys.length ?
               '<dl class="audit-changes">' + keys.map((key) => '<div><dt>' + text(fieldNames[key] || humanize(key)) +
                 '</dt><dd>' + (key in before ? '<span><small>Before</small>' + text(displayValue(key,before[key])) + '</span>' : '') +
                 (key in after ? '<span><small>After</small>' + text(displayValue(key,after[key])) + '</span>' : '') +
@@ -2149,6 +2168,12 @@ async function staffDashboard() {
       search.addEventListener('input',() => render());
       entityFilter.addEventListener('change',() => render());
       actionFilter.addEventListener('change',() => render());
+      dateFilter.addEventListener('change',() => render());
+      select('#audit-clear').addEventListener('click',() => {
+        for (const field of [search,entityFilter,actionFilter,dateFilter]) field.value = '';
+        render();
+        search.focus();
+      });
       more.addEventListener('click',async () => {
         more.disabled = true;
         try {
@@ -2729,7 +2754,7 @@ async function staffDashboard() {
     if (handlesSales()) daily.push('Sales','Reservations');
     if (job().entries) daily.push('Work Log');
     const groups = [['Daily work',daily]];
-    if (manager()) groups.push(['Management',['Weekly Programme','Gallery','Team Updates','Waitstaff Roster','Stock Management','Reports','Audit',...(!admin() ? ['Staff Accounts'] : [])]]);
+    if (manager()) groups.push(['Management',['Weekly Programme','Gallery','Team Updates','Waitstaff Roster','Stock Management','Business Reports','Audit Trail',...(!admin() ? ['Staff Accounts'] : [])]]);
     if (admin()) groups.push(['Administration',['Menu','Homepage','Hero photos','Staff Accounts','Payroll']]);
     groups.push(['Account',admin() ? ['Change password'] : ['Payroll','Change password']]);
     tabs.innerHTML = groups.map(([label,views]) => '<div class="team-nav-group"><p>' + label + '</p>' +
@@ -2744,8 +2769,8 @@ async function staffDashboard() {
       Sales:'record payment till', Reservations:'booking table guest', 'Work Log':'handover shift notes',
       'Table Orders':'guest orders table QR code scan',
       'Weekly Programme':'events schedule', Gallery:'photos captions', 'Team Updates':'staff handovers activity work logs',
-      'Waitstaff Roster':'register server waiter waitress table service', 'Stock Management':'inventory stock goods quantities', Reports:'business revenue',
-      Audit:'changes history', Menu:'food drinks prices', Homepage:'public display announcements',
+      'Waitstaff Roster':'register server waiter waitress table service', 'Stock Management':'inventory stock goods quantities', 'Business Reports':'revenue staff performance csv',
+      'Audit Trail':'changes history audit log', Menu:'food drinks prices', Homepage:'public display announcements',
       'Hero photos':'header slideshow pictures', 'Staff Accounts':'access team roster job roles permissions',
       Payroll:'my pay salary wages bonus debt payment', 'Change password':'account security'
     };
