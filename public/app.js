@@ -12,6 +12,80 @@ const notConfigured = 'Online services are being set up.';
 let session = null;
 let getStaffSession = async () => session;
 
+const recordsPerPage = 5;
+function paginate(container, label, renderPage) {
+  let pageNumber = 1;
+  let records = [];
+  const nav = document.createElement('nav');
+  nav.className = 'record-pagination';
+  nav.setAttribute('aria-label',label + ' pagination');
+  nav.innerHTML = '<p role="status"></p><div class="record-pagination-buttons">' +
+    '<button type="button" data-page-step="-1">Previous</button><span class="record-page-numbers"></span>' +
+    '<button type="button" data-page-step="1">Next</button></div>' +
+    '<form><label>Jump to page <input type="number" inputmode="numeric" min="1" step="1" required></label>' +
+    '<button type="submit">Go</button></form>';
+  container.after(nav);
+  const numbers = nav.querySelector('.record-page-numbers');
+  const previous = nav.querySelector('[data-page-step="-1"]');
+  const next = nav.querySelector('[data-page-step="1"]');
+  const jump = nav.querySelector('input');
+  const pageCount = () => Math.max(1,Math.ceil(records.length / recordsPerPage));
+  function render() {
+    const lastPage = pageCount();
+    pageNumber = Math.min(pageNumber,lastPage);
+    const start = (pageNumber - 1) * recordsPerPage;
+    renderPage(records.slice(start,start + recordsPerPage));
+    nav.hidden = lastPage < 2;
+    nav.querySelector('[role="status"]').textContent = records.length ?
+      'Showing ' + (start + 1) + '–' + Math.min(start + recordsPerPage,records.length) + ' of ' + records.length +
+      ' · Page ' + pageNumber + ' of ' + lastPage : '';
+    previous.disabled = pageNumber === 1;
+    next.disabled = pageNumber === lastPage;
+    jump.max = lastPage;
+    jump.value = '';
+    const first = Math.max(1,Math.min(pageNumber - 2,lastPage - 4));
+    numbers.innerHTML = Array.from({ length:Math.min(5,lastPage) },(_,index) => {
+      const number = first + index;
+      return '<button type="button" data-page-number="' + number + '" aria-label="Page ' + number + '"' +
+        (number === pageNumber ? ' aria-current="page"' : '') + '>' + number + '</button>';
+    }).join('');
+  }
+  function go(number, moveFocus) {
+    if (!Number.isInteger(number) || number < 1 || number > pageCount()) return;
+    pageNumber = number;
+    render();
+    if (moveFocus) numbers.querySelector('[aria-current="page"]').focus({ preventScroll:true });
+    if (container.getBoundingClientRect().top < 0) container.scrollIntoView({ block:'start' });
+  }
+  nav.addEventListener('click',(event) => {
+    const control = event.target.closest('button');
+    if (control?.dataset.pageNumber) go(Number(control.dataset.pageNumber),true);
+    if (control?.dataset.pageStep) {
+      const number = pageNumber + Number(control.dataset.pageStep);
+      go(number,number === 1 || number === pageCount());
+    }
+  });
+  nav.querySelector('form').addEventListener('submit',(event) => {
+    event.preventDefault();
+    go(jump.valueAsNumber,true);
+  });
+  return (list,{ reset = true } = {}) => {
+    records = list;
+    if (reset) pageNumber = 1;
+    render();
+  };
+}
+
+function paginateElements(container, items, label) {
+  const elements = Array.from(items);
+  const update = paginate(container,label,(visible) => {
+    const shown = new Set(visible);
+    for (const item of elements) item.hidden = !shown.has(item);
+  });
+  update(elements);
+  return update;
+}
+
 async function api(path, { method = 'GET', body, token, signal } = {}) {
   if (!config.url || !config.key) throw new Error(notConfigured);
   if (token === undefined) token = (await getStaffSession())?.access_token;
@@ -168,6 +242,8 @@ async function loadGuestGallery() {
       '<li><figure><img src="' + text(publishedImage(galleryBucket,photo.image_path)) +
       '" alt="" loading="lazy" decoding="async"><figcaption>' + text(photo.description) +
       '</figcaption></figure></li>').join('') + '</ul>' : '<p>The gallery will appear here once we add photos.</p>';
+    const grid = gallery.querySelector('.gallery-grid');
+    if (grid) paginateElements(grid,grid.children,'Gallery photos');
   } catch {
     gallery.textContent = 'The gallery is temporarily unavailable.';
   } finally {
@@ -385,20 +461,21 @@ async function loadGuestMenu() {
     const filters = select('.menu-links');
     let active = 'all';
 
-    function renderMenu() {
+    function filterMenu() {
       const query = search.value.trim().toLocaleLowerCase();
-      const groups = listedCategories
+      const matches = listedCategories
         .filter((category) => active === 'all' || String(category.id) === active)
-        .map((category) => ({
-          name: category.name,
-          items: itemsByCategory.get(category.id).filter((item) =>
-            [item.name, item.description, category.name].join(' ').toLocaleLowerCase().includes(query))
-        }))
-        .filter((group) => group.items.length);
-
-      const count = groups.reduce((total, group) => total + group.items.length, 0);
+        .flatMap(({ id,name }) => itemsByCategory.get(id)
+          .filter((item) => [item.name,item.description,name].join(' ').toLocaleLowerCase().includes(query))
+          .map((item) => ({ category:name,item })));
+      const count = matches.length;
       summary.textContent = query ? count + (count === 1 ? ' item found' : ' items found') : '';
-      if (!count) {
+      updateMenuPage(matches);
+    }
+
+    const updateMenuPage = paginate(results,'Menu items',(records) => {
+      if (!records.length) {
+        const query = search.value.trim();
         const title = query ? 'No items match your search.' : 'Menu items coming soon.';
         const details = query ? 'Try a different search or select another category.' :
           'Please ask a member of staff for the available items and prices.';
@@ -406,9 +483,14 @@ async function loadGuestMenu() {
           '</h2><p>' + details + '</p><button class="button bright" type="button" data-clear-menu>Clear filters</button></div>';
         return;
       }
-      results.innerHTML = groups.map((group) =>
-        '<section class="menu-category"><h2>' + text(group.name) + '</h2><ul class="menu-items">' +
-        group.items.map((item) => {
+      const groups = new Map();
+      for (const { category,item } of records) {
+        if (!groups.has(category)) groups.set(category,[]);
+        groups.get(category).push(item);
+      }
+      results.innerHTML = Array.from(groups,([category,entries]) =>
+        '<section class="menu-category"><h2>' + text(category) + '</h2><ul class="menu-items">' +
+        entries.map((item) => {
           const photo = publishedImage('menu-media', item.photo_path);
           return '<li class="menu-item">' +
             (photo ? '<img class="menu-item-photo" src="' + text(photo) + '" width="72" height="72" loading="lazy" decoding="async" alt="">' : '') +
@@ -418,10 +500,10 @@ async function loadGuestMenu() {
         }).join('') +
         '</ul></section>'
       ).join('');
-    }
+    });
 
     function refreshResults() {
-      renderMenu();
+      filterMenu();
       const controls = filters.parentElement;
       const top = summary.textContent ? summary : results;
       const offset = top.getBoundingClientRect().top - controls.getBoundingClientRect().bottom;
@@ -444,7 +526,7 @@ async function loadGuestMenu() {
       search.focus();
     });
     search.addEventListener('input', refreshResults);
-    renderMenu();
+    filterMenu();
   } catch (error) {
     console.error(error);
     menu.innerHTML = '<div class="menu-empty" role="status"><h2>The online menu is temporarily unavailable.</h2>' +
@@ -617,12 +699,11 @@ async function staffDashboard() {
       const value = item.dataset.searchText ?? Array.from(copy.children, ({ textContent }) => textContent).join(' ');
       return { item,value };
     });
+    const updatePage = paginateElements(container,records.map(({ item }) => item),label.replace(/^Search /,''));
     field.addEventListener('input', () => {
-      let count = 0;
-      for (const { item,value } of records) {
-        item.hidden = !matchesSearch(value,field.value);
-        if (!item.hidden) count++;
-      }
+      const matches = records.filter(({ value }) => matchesSearch(value,field.value));
+      updatePage(matches.map(({ item }) => item));
+      const count = matches.length;
       container.hidden = count === 0;
       result.textContent = field.value.trim() ? (count ? count + (count === 1 ? ' match' : ' matches') : 'No matching records.') : '';
     });
@@ -1118,7 +1199,10 @@ async function staffDashboard() {
         });
         select('#inventory-filter-status').textContent = stock.length && (search.value.trim() || filter.value !== 'all') ?
           matches.length + (matches.length === 1 ? ' matching item' : ' matching items') : '';
-        results.innerHTML = matches.length ? '<ul class="inventory-list">' + matches.map((item) => {
+        updateStockPage(matches);
+      }
+      const updateStockPage = paginate(results,'Stock on hand',(visible) => {
+        results.innerHTML = visible.length ? '<ul class="inventory-list">' + visible.map((item) => {
           const state = item.archived_at ? 'archived' : Number(item.quantity) === 0 ? 'out' : item.needs_restock ? 'low' : 'available';
           const photo = photos.get(item.photo_path);
           return '<li class="inventory-item" data-state="' + state + '"><div class="inventory-item-heading"><h4>' + text(item.name) + '</h4><span class="inventory-state" data-state="' +
@@ -1131,7 +1215,7 @@ async function staffDashboard() {
             action('edit-item','Edit',record(item.id)) + action('adjust','Adjust',record(item.id)) +
             action('threshold','Set alert',record(item.id)) + action('delete-item','Delete',record(item.id))) + '</div></li>';
         }).join('') + '</ul>' : '<p>' + (items.length ? 'No stock items match these filters.' : 'No stock items yet.') + '</p>';
-      }
+      });
       search.addEventListener('input', renderStock);
       filter.addEventListener('change', () => {
         inventoryFilter = filter.value;
@@ -1425,7 +1509,7 @@ async function staffDashboard() {
       const events = select('#audit-events');
       const more = select('#audit-more');
       const category = (entry) => entities[entry.entity] || humanize(entry.entity);
-      function render() {
+      function render(reset = true) {
         const selectedEntity = entityFilter.value;
         const types = [...new Set(entries.map(category))].sort((a,b) => a.localeCompare(b));
         entityFilter.innerHTML = option('','All record types') + types.map((type) => option(type,type)).join('');
@@ -1440,7 +1524,10 @@ async function staffDashboard() {
         count.textContent = !entries.length ? 'No audit activity recorded yet.' : !matches.length ?
           'No matches in the loaded activity.' : matches.length + ' of ' + entries.length + ' loaded events';
         more.hidden = !hasMore;
-        events.innerHTML = matches.map((entry) => {
+        updateAuditPage(matches,{ reset });
+      }
+      const updateAuditPage = paginate(events,'Audit activity',(visible) => {
+        events.innerHTML = visible.map((entry) => {
           const before = entry.before_record || {};
           const after = entry.after_record || {};
           const keys = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((key) =>
@@ -1459,10 +1546,10 @@ async function staffDashboard() {
                 (key in after ? '<span><small>After</small>' + text(displayValue(key,after[key])) + '</span>' : '') +
                 '</dd></div>').join('') + '</dl>' : '<p>No field differences recorded.</p>') + '</details></li>';
         }).join('');
-      }
-      search.addEventListener('input',render);
-      entityFilter.addEventListener('change',render);
-      actionFilter.addEventListener('change',render);
+      });
+      search.addEventListener('input',() => render());
+      entityFilter.addEventListener('change',() => render());
+      actionFilter.addEventListener('change',() => render());
       more.addEventListener('click',async () => {
         more.disabled = true;
         try {
@@ -1471,7 +1558,7 @@ async function staffDashboard() {
           if (request !== generation || !session) return;
           entries = entries.concat(batch);
           hasMore = batch.length === pageSize;
-          render();
+          render(false);
         } catch (error) {
           if (request === generation && session) status.textContent = error.message;
         } finally { more.disabled = false; }
@@ -1494,7 +1581,8 @@ async function staffDashboard() {
         '<section class="staff-message-mailbox" aria-label="Mailbox"><div class="staff-message-toolbar">' +
         action('inbox','Inbox','aria-pressed="true"') + action('sent','Sent','aria-pressed="false"') +
         action('refresh','Refresh') + (people.length ? action('compose','New message') : '') +
-        '</div><div id="staff-message-list"></div></section>' +
+        '</div><div id="staff-message-list"></div>' +
+        action('older','Load older messages','hidden') + '</section>' +
         '<section class="staff-message-compose" aria-labelledby="message-compose-heading"><h3 id="message-compose-heading">New message</h3>' +
         (people.length ? form('staff-message',
           '<fieldset><legend>To</legend>' +
@@ -1511,6 +1599,7 @@ async function staffDashboard() {
       const mailbox = select('#staff-message-list');
       const composer = select('#staff-message');
       const recipientChoices = [...(composer?.querySelectorAll('[name="recipient"]') ?? [])];
+      const olderButton = panel.querySelector('[data-action="older"]');
 
       function renderMessages(batch, append = false) {
         const visible = batch.slice(0,pageSize);
@@ -1518,7 +1607,11 @@ async function staffDashboard() {
         for (const tab of ['inbox','sent']) {
           panel.querySelector('[data-action="' + tab + '"]').setAttribute('aria-pressed',String(sent === (tab === 'sent')));
         }
-        mailbox.innerHTML = messages.length ? messages.map((message) =>
+        olderButton.hidden = batch.length <= pageSize;
+        updateMailbox(messages,{ reset:!append });
+      }
+      const updateMailbox = paginate(mailbox,'Messages',(visible) => {
+        mailbox.innerHTML = visible.length ? visible.map((message) =>
           '<article class="staff-message-card"><div class="staff-message-meta"><span>' +
           (sent ? 'To ' + text(message.recipients.join(', ')) : 'From ' + text(message.sender_name)) +
           '</span><time datetime="' + text(message.sent_at) + '">' + moment.format(new Date(message.sent_at)) +
@@ -1526,10 +1619,9 @@ async function staffDashboard() {
           '</h3><p class="staff-message-body">' + text(message.body) + '</p><div class="staff-message-actions">' +
           (message.unread ? action('read','Mark as read',record(message.id)) : '') +
           (!sent && peopleById.has(message.sender_id) ? action('reply','Reply to sender',record(message.id)) : '') +
-          '</div></article>').join('') +
-          (batch.length > pageSize ? action('older','Load older messages') : '') :
+          '</div></article>').join('') :
           '<p class="staff-message-empty">' + (sent ? 'You haven’t sent any messages yet.' : 'Your inbox is empty.') + '</p>';
-      }
+      });
 
       async function loadMessages(nextSent, older = false) {
         if (loading) return;
@@ -1592,6 +1684,7 @@ async function staffDashboard() {
         if (command === 'read') {
           await rpc('mark_staff_message_read',{ target:message.id });
           if (request !== generation || !session) return;
+          message.unread = false;
           const card = mailbox.querySelector('[data-action="read"][data-id="' + id + '"]')?.closest('article');
           card?.querySelector('h3 small')?.remove();
           card?.querySelector('[data-action="read"]')?.remove();
@@ -1752,12 +1845,14 @@ async function staffDashboard() {
       panel.innerHTML = '<h2>Homepage hero photos</h2><p>Photos rotate in display order, starting with the lowest number. Upload a JPEG, PNG or WebP up to 3 MB.</p>' +
         '<section class="display-editor"><h3>Add a photo</h3>' +
         form('hero-add', photoField('New photo','required') + orderField(nextOrder) + visibility(true), 'Add photo') +
-        '</section><h3>Slideshow photos</h3>' + slides.map((slide, index) =>
+        '</section><h3>Slideshow photos</h3><div id="hero-slide-list">' + slides.map((slide, index) =>
           '<details class="display-editor hero-slide-editor"><summary>Photo ' + (index + 1) +
           (slide.published ? ' · Visible' : ' · Hidden') + '</summary>' +
           '<img src="' + text(heroPhotoUrl(slide.image_path)) + '" alt="Current photo" loading="lazy">' +
           form('hero-slide-' + slide.id, photoField('Replace photo (optional)') + orderField(slide.sort_order) +
-            visibility(slide.published), 'Save photo') + '</details>').join('');
+            visibility(slide.published), 'Save photo') + '</details>').join('') + '</div>';
+      const slideList = select('#hero-slide-list');
+      if (slides.length) paginateElements(slideList,slideList.children,'Slideshow photos');
       const saveSlide = (id) => {
         let upload;
         return async ({ picture,sort_order,published }) => {
