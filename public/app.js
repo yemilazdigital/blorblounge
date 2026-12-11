@@ -566,7 +566,7 @@ async function staffDashboard() {
     if ((event.key === storageKey || event.key === null) && session &&
         readSession()?.user?.id !== session.user.id) showSignIn('Signed out on this device.');
   });
-  let profile, current, generation = 0, programmeDay, payrollStaff, inventoryFilter = 'all';
+  let profile, current, generation = 0, programmeDay, payrollStaff, lastSaleId, recipeMenuId, inventoryFilter = 'all';
   const manager = () => profile.role === 'manager' || profile.role === 'admin';
   const admin = () => profile.role === 'admin';
   const job = () => jobWorkspaces[profile.role] || jobWorkspaces.staff;
@@ -761,12 +761,21 @@ async function staffDashboard() {
     },
     async Sales() {
       const request = generation;
-      const [servers, menu, sales] = await Promise.all([
+      const saleFields = 'select=*,waitresses(name),sale_items(item_name,quantity,unit_price)';
+      const [servers, menu, sales, ready] = await Promise.all([
         rows('waitresses', 'active=eq.true&order=name'),
         rows('menu_items', 'select=id,name,price&available=eq.true&order=name,id'),
-        rows('sales', 'select=*,waitresses(name),sale_items(item_name,quantity,unit_price)&' + recent('created_at.desc'))
+        rows('sales', saleFields + '&' + recent('created_at.desc')),
+        rpc('sale_ready_menu_items',{})
       ]);
+      if (lastSaleId && !sales.some(({ id }) => id === lastSaleId)) {
+        sales.unshift(...await rows('sales',saleFields + '&id=eq.' + encodeURIComponent(lastSaleId)));
+      }
       if (request !== generation || !session) return;
+      const readyIds = new Set(ready.map(({ menu_item_id }) => String(menu_item_id)));
+      const sellable = menu.filter(({ id }) => readyIds.has(String(id)));
+      const unlinked = menu.length - sellable.length;
+      const latestSale = sales.find(({ id }) => id === lastSaleId);
       const nameCounts = new Map();
       for (const { name } of servers) {
         const key = name.trim().toLocaleLowerCase();
@@ -775,7 +784,12 @@ async function staffDashboard() {
       const today = localDay();
       const formatDay = new Intl.DateTimeFormat('en-NG',{dateStyle:'medium',timeZone:'UTC'});
       panel.innerHTML = '<div class="sale-heading"><h2>Record a sale</h2><p>Enter a completed payment and select the server who handled the sale.</p></div>' +
-        (servers.length && menu.length ? '<div class="sale-entry">' + form('sale',
+        (latestSale && !latestSale.voided ? '<aside class="sale-receipt-ready"><div><strong>Sale saved</strong><p>' + text(money.format(latestSale.amount)) +
+          ' · ' + text(latestSale.payment) + '</p></div>' + action('print-sale','Print receipt',record(latestSale.id)) + '</aside>' : '') +
+        (unlinked ? '<aside class="inventory-alert"><div><strong>' + unlinked + (unlinked === 1 ?
+          ' menu item needs' : ' menu items need') + ' a stock recipe</strong><p>Only items linked to stock can be sold.</p></div>' +
+          (manager() ? action('open-recipes','Set up recipes') : '') + '</aside>' : '') +
+        (servers.length && sellable.length ? '<div class="sale-entry">' + form('sale',
         '<div class="sale-fields">' + dropdown('Server', 'waitress_id', servers.map(({ id,name }) =>
           option(id,nameCounts.get(name.trim().toLocaleLowerCase()) > 1 ? name + ' (#' + id + ')' : name))) +
         dropdown('Payment method', 'payment', ['Cash','Transfer','POS','Other'].map((p) => option(p,p))) +
@@ -787,7 +801,7 @@ async function staffDashboard() {
         'Save sale') + '</div>' :
         '<p class="sale-entry">' + (!servers.length ?
           'No active servers are available. Assign the Server role in Staff Accounts and Roles to add someone to Sales.' :
-          'No menu items are available. Ask an admin to add or show items in Menu.') + '</p>') +
+          'No menu items are ready for sale. Ask a manager to set up stock recipes in Inventory.') + '</p>') +
         '<section class="sales-history" aria-labelledby="sales-history-heading"><h3 id="sales-history-heading">Recent sales</h3>' +
         (sales.length ? '<ul class="sales-list">' + sales.map((sale) => {
           const date = formatDay.format(new Date(sale.sale_date + 'T00:00:00Z'));
@@ -800,6 +814,7 @@ async function staffDashboard() {
             '<div class="sales-record-top"><div><strong>' + text(server) + '</strong><p><time datetime="' +
             text(sale.sale_date) + '">' + text(date) + '</time> · ' + text(sale.payment) + '</p></div><strong>' + text(amount) + '</strong></div>' +
             '<div class="sales-record-bottom"><span class="sales-state" data-voided="' + Boolean(sale.voided) + '">' + state + '</span>' +
+            action('print-sale','Print receipt',record(sale.id)) +
             (manager() && !sale.voided ? action('void','Void sale',record(sale.id)) : '') + '</div>' +
             (items.length ? '<details><summary>Items sold</summary><ul>' + items.map((item) =>
               '<li>' + text(item.quantity) + ' × ' + text(item.item_name) + ' · ' + text(money.format(item.unit_price)) +
@@ -808,11 +823,11 @@ async function staffDashboard() {
         }).join('') + '</ul>' : '<p>No sales have been recorded yet.</p>') + '</section>';
       const list = panel.querySelector('.sales-list');
       addListSearch(list,list?.children,'Search recent sales');
-      if (servers.length && menu.length) {
+      if (servers.length && sellable.length) {
         const lines = select('#sale-lines');
         const preview = select('#sale-preview');
-        const itemsById = new Map(menu.map((item) => [String(item.id),item]));
-        const itemOptions = menu.map(({ id,name,price }) => option(id,name + ' · ' + money.format(price))).join('');
+        const itemsById = new Map(sellable.map((item) => [String(item.id),item]));
+        const itemOptions = sellable.map(({ id,name,price }) => option(id,name + ' · ' + money.format(price))).join('');
         const addLine = () => {
           lines.insertAdjacentHTML('beforeend','<div class="sale-line"><label>Menu item<select required>' +
             option('','Choose an item') + itemOptions + '</select></label>' +
@@ -868,9 +883,35 @@ async function staffDashboard() {
           });
           await rpc('record_itemised_sale',{ sale_key:saleId, server_id:waitress_id,
             payment_method:payment, business_date:sale_date, sale_notes:notes, items });
+          if (request === generation && session) lastSaleId = saleId;
         }, 'Sale saved.');
       }
-      onActions(async ({ id }) => {
+      function printReceipt(sale) {
+        select('.print-receipt')?.remove();
+        const receipt = document.createElement('section');
+        receipt.className = 'print-receipt';
+        receipt.innerHTML = '<header><h1>BilorB Lounge &amp; Restaurant</h1><p>Okeomi Junction, Olodo, Ibadan · 0702 547 9682</p></header>' +
+          '<h2>' + (sale.voided ? 'Voided receipt' : 'Sales receipt') + '</h2><p>Receipt ' + text(sale.id) +
+          '</p><p>Business date ' + text(formatDay.format(new Date(sale.sale_date + 'T00:00:00Z'))) +
+          ' · ' + text(sale.payment) + '</p><p>Server ' + text(sale.waitresses?.name || '—') + '</p>' +
+          (sale.sale_items?.length ? table(['Item','Qty','Unit price','Subtotal'],sale.sale_items.map((item) => [
+            text(item.item_name),text(item.quantity),money.format(item.unit_price),money.format(item.unit_price * item.quantity)
+          ])) : '') +
+          '<p class="receipt-total"><strong>' + (sale.voided ? 'Voided total' : 'Total paid') + '</strong><strong>' + money.format(sale.amount) + '</strong></p>';
+        document.body.append(receipt);
+        window.addEventListener('afterprint',() => receipt.remove(),{ once:true });
+        window.print();
+      }
+      onActions(async ({ action:operation,id }) => {
+        if (operation === 'open-recipes' && manager()) {
+          await navigate('Inventory');
+          select('#menu-stock-link')?.scrollIntoView({ block:'start' });
+          return;
+        }
+        const sale = sales.find((entry) => String(entry.id) === id);
+        if (!sale) return;
+        if (operation === 'print-sale') return printReceipt(sale);
+        if (operation !== 'void' || !manager()) return;
         if (!window.confirm('Void this sale? It will be excluded from revenue and any stock deducted for it will be returned.')) return;
         await update('sales', id, { voided: true });
         if (session && current === 'Sales') await show('Sales', 'Sale voided. Any deducted stock was returned.');
@@ -960,9 +1001,9 @@ async function staffDashboard() {
       const lowCount = stock.filter((item) => Number(item.quantity) > 0 && item.needs_restock).length;
       const stockOptions = stock.map(({ id,name,unit }) => option(id,name + ' (' + unit + ')'));
       const quantityFormat = new Intl.NumberFormat('en-NG',{maximumFractionDigits:3});
-      const stockLinks = new Map(links.map((link) => [String(link.menu_item_id),link]));
+      const linkedMenuIds = new Set(links.map((link) => String(link.menu_item_id)));
       const menuEntries = menu.map(({ id,name,available }) =>
-        option(id,name + (available ? '' : ' (hidden)') + (stockLinks.has(String(id)) ? ' · Linked' : '')));
+        option(id,name + (available ? '' : ' (hidden)') + (linkedMenuIds.has(String(id)) ? ' · Ready' : ' · Needs recipe')));
       panel.innerHTML = '<div class="inventory-heading inventory-heading-actions"><div><h2>Inventory</h2>' +
         '<p>Check stock remaining, record adjustments, and set low-stock alerts.</p></div>' +
         action('new-item','Add stock item') + '</div>' +
@@ -993,13 +1034,13 @@ async function staffDashboard() {
           form('stock-threshold',dropdown('Stock item','threshold_item',stockOptions) +
             input('Alert at or below','level','type="number" inputmode="decimal" min="0.001" max="999999999.999" step="0.001"'),'Save threshold') +
           '</section>' : '') +
-        '<section class="stock-link-card"><h3>Menu stock links</h3>' +
-        '<p>Link a menu item to stock and set how much one serving or unit uses. For example, a bottled drink uses 1 bottle.</p>' +
+        '<section class="stock-link-card"><h3>Menu stock recipes</h3>' +
+        '<p>Set what one serving uses. A bottled drink can use 1 bottle. A plate of peppered meat can use 1 prepared portion, or separate measured ingredients from the kitchen.</p>' +
         (stock.length && menu.length ? form('menu-stock-link',
           dropdown('Menu item','menu_id',menuEntries) +
-          dropdown('Stock item','stock_id',[option('untracked','No stock deduction'),...stock.map(({ id,name,unit }) => option(id,name + ' (' + unit + ')'))]) +
-          input('Stock units per item sold','units','type="number" inputmode="decimal" min="0.001" max="999999999.999" step="0.001" value="1" required') +
-          '<p id="stock-link-status" class="staff-search-status" role="status"></p>','Save stock link') :
+          dropdown('Stock item','stock_id',stockOptions) +
+          input('Stock units used per serving','units','type="number" inputmode="decimal" min="0.001" max="999999999.999" step="0.001" value="1" required'),
+          'Save ingredient') + '<div id="stock-recipe-results" aria-live="polite"></div>' :
           '<p>Add a stock item and a menu item to create your first link.</p>') + '</section>' +
         '<h3>Recent stock movements</h3>' + table(['Time','Item','Change','Balance','Reason'], movements.map((m) => [
           moment.format(new Date(m.created_at)),text(m.inventory?.name),text(m.delta),text(m.balance),text(m.reason)
@@ -1057,6 +1098,13 @@ async function staffDashboard() {
       });
       renderStock();
       onActions(async ({ action:operation,id }) => {
+        if (operation === 'remove-ingredient') {
+          const menuId = select('#menu-stock-link')?.elements.menu_id.value;
+          if (!menuId) return;
+          await rpc('set_menu_stock_link',{ menu_id:menuId, stock_id:id, units:null });
+          if (session && current === 'Inventory') await show('Inventory','Ingredient removed.');
+          return;
+        }
         if (operation === 'new-item' || operation === 'edit-item') {
           openItem(byId.get(id));
           return;
@@ -1130,22 +1178,34 @@ async function staffDashboard() {
       const linkForm = select('#menu-stock-link');
       if (linkForm) {
         const { menu_id,stock_id,units } = linkForm.elements;
-        const feedback = select('#stock-link-status');
-        function showMapping() {
-          const link = stockLinks.get(menu_id.value);
-          stock_id.value = link ? String(link.inventory_id) : menu_id.value ? 'untracked' : '';
-          units.value = link?.units_per_sale ?? 1;
-          units.disabled = stock_id.value === 'untracked';
-          feedback.textContent = menu_id.value ? (link ? 'Stock deduction is configured for this item.' :
-            'This item has no stock deduction.') : '';
+        const recipe = select('#stock-recipe-results');
+        const components = () => links.filter((link) => String(link.menu_item_id) === menu_id.value);
+        function showRecipe() {
+          const ingredients = components();
+          recipe.innerHTML = !menu_id.value ? '' : !ingredients.length ?
+            '<p>This menu item needs at least one ingredient or prepared portion before it can be sold.</p>' :
+            '<h4>Deducted per serving</h4><ul class="stock-recipe-list">' + ingredients.map((ingredient) => {
+              const item = byId.get(String(ingredient.inventory_id));
+              return '<li><span><strong>' + text(item?.name) + '</strong> · ' +
+                text(quantityFormat.format(ingredient.units_per_sale)) + ' ' + text(item?.unit) + '</span>' +
+                action('remove-ingredient','Remove',record(ingredient.inventory_id)) + '</li>';
+            }).join('') + '</ul>';
         }
-        menu_id.addEventListener('change',showMapping);
-        stock_id.addEventListener('change', () => { units.disabled = stock_id.value === 'untracked'; });
+        menu_id.value = recipeMenuId ?? '';
+        showRecipe();
+        menu_id.addEventListener('change', () => {
+          recipeMenuId = menu_id.value;
+          stock_id.value = '';
+          stock_id.dispatchEvent(new Event('change'));
+          showRecipe();
+        });
+        stock_id.addEventListener('change', () => {
+          units.value = components().find(({ inventory_id }) => String(inventory_id) === stock_id.value)?.units_per_sale ?? 1;
+        });
         addPickerSearch(menu_id,'Find a menu item');
         addPickerSearch(stock_id,'Find a stock item');
-        register('menu-stock-link', ({ menu_id,stock_id,units }) => rpc('set_menu_stock_link',{
-          menu_id,stock_id:stock_id === 'untracked' ? null : stock_id, units:units ?? null
-        }), 'Menu stock link saved.');
+        register('menu-stock-link', ({ menu_id,stock_id,units }) => rpc('set_menu_stock_link',{ menu_id,stock_id,units }),
+          'Stock ingredient saved.');
       }
     },
     async Salary() {
@@ -1722,6 +1782,8 @@ async function staffDashboard() {
   async function openDashboard(account) {
     profile = account;
     payrollStaff = undefined;
+    lastSaleId = undefined;
+    recipeMenuId = undefined;
     inventoryFilter = 'all';
     login.reset();
     login.hidden = true;

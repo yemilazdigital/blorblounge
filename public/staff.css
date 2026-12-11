@@ -262,6 +262,31 @@
 }
 .sale-heading h2 { margin: 0 0 .35rem; font-size: clamp(1.85rem, 4vw, 3rem); }
 .sale-heading p { margin: 0; color: #d6eaeb; }
+.sale-receipt-ready {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: .6rem 1rem;
+  margin-top: .85rem;
+  padding: .85rem 1rem;
+  border: 1px solid var(--brand-line);
+  border-radius: .65rem;
+  background: var(--brand-mist);
+}
+.sale-receipt-ready p { margin: .2rem 0 0; color: #365c65; }
+.print-receipt { display: none; }
+@media print {
+  body:has(> .print-receipt) > :not(.print-receipt) { display: none !important; }
+  body:has(> .print-receipt) { display: block; background: #fff; color: #000; }
+  .print-receipt { display: block; padding: .25in; max-width: 34rem; margin: 0 auto; font: 11pt/1.4 system-ui, sans-serif; overflow-wrap: anywhere; }
+  .print-receipt header { display: block; padding: 0 0 .45rem; border-bottom: 1px solid #000; background: #fff; color: #000; }
+  .print-receipt h1 { margin: 0; font-size: 16pt; }
+  .print-receipt h2 { margin: .6rem 0 .25rem; font-size: 13pt; }
+  .print-receipt p { margin: .2rem 0; }
+  .print-receipt :is(th,td) { padding: .3rem .2rem; }
+  .print-receipt .receipt-total { display: flex; justify-content: space-between; gap: .45rem; margin-top: .5rem; padding-top: .35rem; border-top: 1px solid #000; }
+}
 .sale-entry {
   margin-top: .85rem;
   padding: clamp(.85rem, 3vw, 1.25rem);
@@ -528,6 +553,9 @@
 .stock-link-card h3 { margin: 0; }
 .stock-link-card p { color: #365c65; }
 .staff-content #panel .stock-link-card form { margin-bottom: 0; }
+.stock-recipe-list { display: grid; gap: .4rem; margin: .45rem 0 0; padding: 0; list-style: none; }
+.stock-recipe-list li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .45rem; padding: .4rem .55rem; border: 1px solid var(--brand-line); border-radius: .45rem; background: #fffdf6; }
+.stock-recipe-list .button { background: transparent; border: 1px solid var(--brand-line); color: #812b26; padding: .35rem .6rem; }
 .staff-content .table-wrap { max-width: 100%; }
 .staff-content :is(th, td) { overflow-wrap: anywhere; }
 [data-page="staff"] main:has(#dashboard:not([hidden])) .staff-banner { padding-block: 1.1rem; }
