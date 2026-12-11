@@ -423,12 +423,15 @@ if (page === 'home') {
 
 async function loadGuestMenu() {
   const menu = select('#menu');
+  const tableToken = new URLSearchParams(location.hash.slice(1)).get('table');
   const guestPrice = new Intl.NumberFormat('en-NG', {
     style: 'currency', currency: 'NGN', trailingZeroDisplay: 'stripIfInteger'
   });
   try {
-    const [categories, items] = await Promise.all([
-      rows('menu_categories', 'order=id'), rows('menu_items', 'available=eq.true&order=name')
+    const [categories, items, tableLabel] = await Promise.all([
+      rows('menu_categories', 'order=id'), rows('menu_items', 'available=eq.true&order=name'),
+      receiptTokenPattern.test(tableToken ?? '') ?
+        rpc('read_order_table',{ table_token:tableToken },{ token:null }).catch(() => null) : null
     ]);
     const itemsByCategory = new Map();
     for (const item of items) {
@@ -444,7 +447,10 @@ async function loadGuestMenu() {
         '<img src="/menu-empty.jpg" alt="" width="1440" height="810" loading="lazy"></section>';
       return;
     }
-    menu.innerHTML = '<div class="menu-controls">' +
+    menu.innerHTML = (tableLabel ? '<div class="table-order-banner"><strong>' + text(tableLabel) +
+      '</strong><button type="button" class="button" id="view-table-order">View order</button></div>' :
+      tableToken ? '<p role="status">This table code is unavailable. Ask a staff member for help ordering.</p>' : '') +
+      '<div class="menu-controls">' +
       '<div class="menu-search-field"><label for="menu-search">Search food and drinks</label>' +
       '<input id="menu-search" type="search" placeholder="Search food and drinks" autocomplete="off"></div>' +
       '<nav class="menu-links" aria-label="Filter by category">' +
@@ -454,13 +460,18 @@ async function loadGuestMenu() {
           (category.id === 'all') + '" aria-controls="menu-results">' + text(category.name) +
           '<span class="menu-category-count" aria-label="' + count +
           (count === 1 ? ' item' : ' items') + '">' + count + '</span></button>';
-      }).join('') + '</nav></div><p class="menu-summary" role="status"></p><div class="menu-results" id="menu-results"></div>';
+      }).join('') + '</nav></div><p class="menu-summary" role="status"></p><div class="menu-results" id="menu-results"></div>' +
+      (tableLabel ? '<section class="guest-order" aria-labelledby="guest-order-title"><h2 id="guest-order-title" tabindex="-1">Your order</h2>' +
+        '<form id="guest-order-form"><ul class="guest-order-items"></ul><p class="guest-order-total"></p>' +
+        '<button class="button bright" type="submit" disabled>Send order to staff</button></form></section>' : '') +
+      (tableLabel ? '<p class="guest-order-status" role="status"></p>' : '');
 
     const search = select('#menu-search');
     const results = select('.menu-results');
     const summary = select('.menu-summary');
     const filters = select('.menu-links');
     let active = 'all';
+    if (tableLabel) setupGuestOrder(menu,items,tableToken);
 
     function filterMenu() {
       const query = search.value.trim().toLocaleLowerCase();
@@ -497,7 +508,10 @@ async function loadGuestMenu() {
             (photo ? '<img class="menu-item-photo" src="' + text(photo) + '" width="72" height="72" loading="lazy" decoding="async" alt="">' : '') +
             '<div><h3>' + text(item.name) + '</h3>' +
             (item.description ? '<p>' + text(item.description) + '</p>' : '') +
-            '</div><strong class="menu-price">' + guestPrice.format(item.price) + '</strong></li>';
+            '</div>' + (tableLabel ? '<div class="menu-item-order">' : '') +
+            '<strong class="menu-price">' + guestPrice.format(item.price) + '</strong>' +
+            (tableLabel ? '<button class="button" type="button" data-order-add="' + text(item.id) +
+              '" aria-label="Add ' + text(item.name) + ' to order">Add</button></div>' : '') + '</li>';
         }).join('') +
         '</ul></section>'
       ).join('');
@@ -563,6 +577,97 @@ async function loadCustomerReceipt() {
   } finally {
     view.setAttribute('aria-busy','false');
   }
+}
+
+function setupGuestOrder(menu,items,tableToken) {
+  const form = menu.querySelector('#guest-order-form');
+  const list = form.querySelector('.guest-order-items');
+  const total = form.querySelector('.guest-order-total');
+  const send = form.querySelector('[type="submit"]');
+  const status = menu.querySelector('.guest-order-status');
+  const viewOrder = menu.querySelector('#view-table-order');
+  const byId = new Map(items.map((item) => [String(item.id),item]));
+  const cart = new Map();
+  let orderKey;
+  let sending = false;
+
+  function updateTotal() {
+    let units = 0;
+    let sum = 0;
+    for (const [id,quantity] of cart) {
+      units += quantity;
+      sum += Math.round(Number(byId.get(id).price) * 100) * quantity;
+    }
+    total.textContent = units ? 'Order total ' + money.format(sum / 100) : 'Add items from the menu to get started.';
+    viewOrder.textContent = units ? 'View order (' + units + ')' : 'View order';
+    send.disabled = !cart.size;
+  }
+
+  function render() {
+    list.innerHTML = Array.from(cart,([id,quantity]) => {
+      const item = byId.get(id);
+      return '<li><strong>' + text(item.name) + '</strong><span>' + text(money.format(item.price)) +
+        ' each</span><label>Quantity <input type="number" min="1" max="20" step="1" inputmode="numeric" required value="' +
+        quantity + '" data-order-quantity="' + id + '"></label><button type="button" class="button" data-order-remove="' +
+        id + '" aria-label="Remove ' + text(item.name) + '">Remove</button></li>';
+    }).join('');
+    updateTotal();
+  }
+
+  viewOrder.addEventListener('click',() => menu.querySelector('#guest-order-title').focus());
+  menu.addEventListener('click',(event) => {
+    const add = event.target.closest('[data-order-add]');
+    const remove = event.target.closest('[data-order-remove]');
+    if (sending || (!add && !remove)) return;
+    const id = add?.dataset.orderAdd ?? remove.dataset.orderRemove;
+    if (!byId.has(id)) return;
+    if (add) {
+      if ((cart.get(id) ?? 0) >= 20 || (!cart.has(id) && cart.size >= 25)) {
+        status.textContent = 'An order can include up to 25 different items and 20 of each.';
+        return;
+      }
+      cart.set(id,(cart.get(id) ?? 0) + 1);
+    } else cart.delete(id);
+    orderKey = undefined;
+    render();
+    status.textContent = add ? byId.get(id).name + ' added to your order.' : byId.get(id).name + ' removed.';
+    if (remove) menu.querySelector('#guest-order-title').focus({ preventScroll:true });
+  });
+  form.addEventListener('change',(event) => {
+    const id = event.target.dataset.orderQuantity;
+    if (sending || !cart.has(id) || !event.target.validity.valid) return;
+    if (cart.get(id) === event.target.valueAsNumber) return;
+    cart.set(id,event.target.valueAsNumber);
+    orderKey = undefined;
+    updateTotal();
+  });
+  form.addEventListener('submit',async (event) => {
+    event.preventDefault();
+    if (!cart.size || sending) return;
+    sending = true;
+    const controls = Array.from(form.elements);
+    controls.forEach((control) => control.disabled = true);
+    status.textContent = 'Sending your order…';
+    try {
+      orderKey ??= crypto.randomUUID();
+      const id = await rpc('submit_table_order',{
+        table_token:tableToken, order_key:orderKey,
+        order_items:Array.from(cart,([id,quantity]) => ({ id:Number(id),quantity,price:Number(byId.get(id).price) }))
+      },{ token:null });
+      if (!id) throw new Error('The order could not be confirmed. Try sending again.');
+      cart.clear();
+      orderKey = undefined;
+      render();
+      status.textContent = 'Order #' + id + ' sent. A staff member will confirm availability and payment at your table.';
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      sending = false;
+      controls.forEach((control) => control.disabled = false);
+      send.disabled = !cart.size;
+    }
+  });
+  render();
 }
 
 const button = (label, extra = '') => '<button class="button" ' + extra + '>' + text(label) + '</button>';
@@ -684,6 +789,7 @@ async function staffDashboard() {
   const admin = () => profile.role === 'admin';
   const job = () => jobWorkspaces[profile.role] || jobWorkspaces.staff;
   const handlesSales = () => manager() || ['cashier','staff'].includes(profile.role);
+  const handlesOrders = () => handlesSales() || profile.role === 'server';
   const form = (id, fields, label) => '<form id="' + id + '">' + fields + button(label, 'type="submit"') + '</form>';
   const action = (id, label, data = '') => button(label, 'type="button" data-action="' + id + '" ' + data);
   const record = (id) => 'data-id="' + text(id) + '"';
@@ -794,6 +900,7 @@ async function staffDashboard() {
       ]);
       if (request !== generation || !session) return;
       const shortcuts = [['Attendance','View shifts','Review check-in and check-out history.']];
+      if (handlesOrders()) shortcuts.push(['Table Orders','Table orders','Review orders sent from table QR codes.']);
       shortcuts.push(['Messages','Staff messages','Send private updates to selected coworkers.']);
       if (handlesSales()) shortcuts.unshift(['Sales','Record a sale','Enter a payment under the registered server.']);
       if (job().entries) shortcuts.unshift(['Work Log','Open work log',job().guidance || 'Record a shift update, issue, or handover.']);
@@ -871,6 +978,83 @@ async function staffDashboard() {
         text(moment.format(new Date(entry.created_at))),text(entry.staff_profiles?.name),text(jobWorkspaces[entry.job_role === 'waitress' ? 'server' : entry.job_role]?.label),
         text(entry.entry_type),text(entry.notes)
       ]));
+    },
+    async 'Table Orders'() {
+      const request = generation;
+      const fields = 'select=id,table_id,items,total,status,created_at&order=id.desc';
+      const [open,closed,labels,tables] = await Promise.all([
+        rows('table_orders',fields + '&status=in.(pending,accepted)'),
+        rows('table_orders',fields + '&status=in.(served,cancelled)&limit=50'),
+        rpc('order_table_labels',{}),
+        manager() ? rows('dining_tables','select=id,label,scan_token,active&order=label,id') : []
+      ]);
+      if (request !== generation || !session) return;
+      const names = new Map(labels.map(({ id,label }) => [String(id),label]));
+      const tablesById = new Map(tables.map((entry) => [String(entry.id),entry]));
+      const orderCount = open.filter((order) => order.status === 'pending').length;
+      panel.innerHTML = '<div class="report-heading"><h2>Table orders</h2><p>' + orderCount +
+        (orderCount === 1 ? ' order awaiting confirmation' : ' orders awaiting confirmation') + '</p></div>' +
+        action('order-refresh','Refresh orders') + '<p>Confirm guest orders here. Record completed payments in Sales.</p>' +
+        '<h3>Open orders</h3>' + orderList(open,'No open table orders.') +
+        '<h3>Recent closed orders</h3>' + orderList(closed,'No served or cancelled orders.') +
+        (manager() ? '<section class="display-editor"><h3>Table QR codes</h3>' +
+          '<p>Add each table using the name or number guests see. Download and print its QR code for that table.</p>' +
+          form('dining-table',input('Table name or number','label','maxlength="40" placeholder="e.g. Table 1" required'),'Add table') +
+          (tables.length ? '<ul class="menu-management-list">' + tables.map((entry) =>
+            '<li><div><strong>' + text(entry.label) + '</strong><p>' +
+            (entry.active ? 'Ordering enabled' : 'Ordering paused') + '</p></div><div class="menu-item-actions">' +
+            action('download-table-qr','Download QR',record(entry.id)) +
+            action('toggle-table',entry.active ? 'Pause orders' : 'Enable orders',record(entry.id)) +
+            '</div></li>').join('') + '</ul>' : '') + '</section>' : '');
+
+      function orderList(orders,empty) {
+        if (!orders.length) return '<p>' + empty + '</p>';
+        return '<ul class="sales-list table-orders-list">' + orders.map((order) =>
+          '<li class="sales-record"><div class="sales-record-top"><div><strong>' +
+          text(names.get(String(order.table_id)) ?? 'Table') + ' · Order #' + text(order.id) +
+          '</strong><p>' + text(moment.format(new Date(order.created_at))) +
+          '</p></div><strong>' + text(money.format(order.total)) + '</strong></div>' +
+          '<ul>' + order.items.map((item) => '<li>' + text(item.quantity) + ' × ' + text(item.name) + '</li>').join('') +
+          '</ul><div class="sales-record-bottom"><span class="sales-state">' +
+          text({ pending:'Awaiting confirmation',accepted:'Accepted',served:'Served',cancelled:'Cancelled' }[order.status]) +
+          '</span>' + (order.status === 'pending' ? action('accept-order','Accept order',record(order.id)) :
+            order.status === 'accepted' ? action('serve-order','Mark served',record(order.id)) : '') +
+          (['pending','accepted'].includes(order.status) ? action('cancel-order','Cancel order',record(order.id)) : '') +
+          '</div></li>').join('') + '</ul>';
+      }
+      panel.querySelectorAll('.table-orders-list').forEach((list) =>
+        addListSearch(list,list.children,'Search table orders'));
+      const tableList = panel.querySelector('.menu-management-list');
+      if (tableList) addListSearch(tableList,tableList.children,'Search tables');
+      if (manager()) register('dining-table',({ label }) => insert('dining_tables',{ label:label.trim() }),'Table added.');
+
+      onActions(async ({ action:operation,id }) => {
+        if (operation === 'order-refresh') return show('Table Orders');
+        if (operation === 'download-table-qr' || operation === 'toggle-table') {
+          const entry = tablesById.get(id);
+          if (!entry) return;
+          if (operation === 'toggle-table') {
+            await update('dining_tables',id,{ active:!entry.active });
+            if (request === generation && session) await show('Table Orders',entry.active ? 'Ordering paused.' : 'Ordering enabled.');
+          } else {
+            const { default:createQr } = await import('/receipt-qr.js');
+            const qr = createQr(0,'M');
+            qr.addData('https://bilorblounge.com/menu/#table=' + entry.scan_token);
+            qr.make();
+            const url = URL.createObjectURL(new Blob([qr.createSvgTag(8,32)],{ type:'image/svg+xml' }));
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = 'bilorb-' + entry.label.toLowerCase().replace(/[^a-z0-9]+/g,'-') + '-qr.svg';
+            link.click();
+            setTimeout(() => URL.revokeObjectURL(url),1000);
+          }
+          return;
+        }
+        const next = { 'accept-order':'accepted','serve-order':'served','cancel-order':'cancelled' }[operation];
+        if (!next || (next === 'cancelled' && !window.confirm('Cancel this table order?'))) return;
+        await rpc('set_table_order_status',{ order_id:Number(id),next_status:next });
+        if (request === generation && session) await show('Table Orders','Order ' + next + '.');
+      });
     },
     async Sales() {
       const request = generation;
@@ -2238,6 +2422,7 @@ async function staffDashboard() {
     dashboard.hidden = false;
     select('#identity').textContent = profile.name + ' · ' + job().label;
     const daily = ['Overview','Attendance','Messages'];
+    if (handlesOrders()) daily.push('Table Orders');
     if (handlesSales()) daily.push('Sales','Reservations');
     if (job().entries) daily.push('Work Log');
     const groups = [['Daily work',daily]];
@@ -2254,6 +2439,7 @@ async function staffDashboard() {
       Overview:'dashboard home quick actions', Attendance:'shift clock in clock out check in check out',
       Messages:'inbox send reply private team communication',
       Sales:'record payment till', Reservations:'booking table guest', 'Work Log':'handover shift notes',
+      'Table Orders':'guest orders table QR code scan',
       'Weekly Programme':'events schedule', Gallery:'photos captions', 'Team Activity':'staff handovers',
       'Server Register':'waiter waitress table service', Inventory:'stock goods quantities', Reports:'business revenue',
       Audit:'changes history', Menu:'food drinks prices', Homepage:'public display announcements',
