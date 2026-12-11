@@ -630,7 +630,7 @@ async function staffDashboard() {
   const recordSearchLabels = {
     'Work Log':'Search your work log', 'Team Activity':'Search team activity', Sales:'Search recent sales',
     Attendance:'Search recent shifts', Reservations:'Search reservations', Waitresses:'Search waitresses',
-    Inventory:'Search stock movements', Salary:'Search payroll history', Audit:'Search audit records',
+    Inventory:'Search stock movements', Salary:'Search payroll history',
     Access:'Search team roster'
   };
   const addTableSearch = (container,label) => addListSearch(container,container?.querySelectorAll('tbody tr'),label);
@@ -939,13 +939,103 @@ async function staffDashboard() {
       submit(select('#report'), status, run);
     },
     async Audit() {
-      const [entries, people] = await Promise.all([rows('audit_log',recent()), rows('staff_profiles','select=id,name')]);
+      const pageSize = 50;
+      const request = generation;
+      const fields = 'select=id,actor,action,entity,record_id,before_record,after_record,created_at';
+      const [initial, people] = await Promise.all([
+        rows('audit_log',fields + '&order=id.desc&limit=' + pageSize),
+        rows('staff_profiles','select=id,name')
+      ]);
+      if (request !== generation || !session) return;
       const names = new Map(people.map((person) => [person.id,person.name]));
-      panel.innerHTML = '<h2>Audit trail</h2>' + table(['Time','Changed by','Record','Action','Details'], entries.map((entry) => [
-        moment.format(new Date(entry.created_at)), text(names.get(entry.actor) || (entry.actor ? 'Account' : 'Public or setup')),
-        text(entry.entity.replaceAll('_',' ') + ' #' + entry.record_id), text(entry.action),
-        '<details><summary>View changes</summary><pre>' + text(JSON.stringify({ before:entry.before_record, after:entry.after_record },null,2)) + '</pre></details>'
-      ]));
+      const entities = {
+        staff_profiles:'Staff accounts', menu_categories:'Menu categories', menu_items:'Menu items',
+        reservations:'Reservations', waitresses:'Waitress register', sales:'Sales', shifts:'Attendance',
+        inventory:'Inventory', stock_movements:'Stock movements', job_logs:'Work logs',
+        homepage_display:'Homepage display', homepage_hero_slides:'Hero photos', weekly_programme:'Weekly programme'
+      };
+      const actions = { INSERT:'Created', UPDATE:'Updated', DELETE:'Deleted' };
+      const humanize = (value) => String(value).replaceAll('_',' ').replace(/^./, (letter) => letter.toUpperCase());
+      const fieldNames = { staff_id:'Staff account ID', recorded_by:'Recorded by', clock_in:'Checked in', clock_out:'Checked out' };
+      const dateFields = new Set(['clock_in','clock_out','created_at','updated_at']);
+      function displayValue(key,value) {
+        if (value == null || value === '') return '—';
+        if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+        if (dateFields.has(key) && Number.isFinite(Date.parse(value))) return moment.format(new Date(value));
+        if (typeof value === 'object') return Array.isArray(value) ? value.join(', ') : JSON.stringify(value);
+        return String(value);
+      }
+
+      let entries = initial;
+      let hasMore = initial.length === pageSize;
+      panel.innerHTML = '<div class="audit-heading"><h2>Audit trail</h2><p>Review recorded changes across BilorB operations. Times are shown in Ibadan.</p></div>' +
+        '<div class="audit-filters">' +
+        '<label>Search activity<input id="audit-search" type="search" placeholder="Staff, record or action" autocomplete="off"></label>' +
+        '<label>Record type<select id="audit-entity"></select></label>' +
+        '<label>Action<select id="audit-action">' + option('','All actions') +
+          Object.entries(actions).map(([value,label]) => option(value,label)).join('') + '</select></label>' +
+        '</div><p id="audit-count" class="staff-search-status" role="status"></p>' +
+        '<ol id="audit-events" class="audit-events"></ol>' +
+        '<button id="audit-more" type="button" class="button">Load older activity</button>';
+      const search = select('#audit-search');
+      const entityFilter = select('#audit-entity');
+      const actionFilter = select('#audit-action');
+      const count = select('#audit-count');
+      const events = select('#audit-events');
+      const more = select('#audit-more');
+      const category = (entry) => entities[entry.entity] || humanize(entry.entity);
+      function render() {
+        const selectedEntity = entityFilter.value;
+        const types = [...new Set(entries.map(category))].sort((a,b) => a.localeCompare(b));
+        entityFilter.innerHTML = option('','All record types') + types.map((type) => option(type,type)).join('');
+        entityFilter.value = selectedEntity;
+        const matches = entries.filter((entry) => {
+          const actor = names.get(entry.actor) || (entry.actor ? 'Staff account' : 'System or public activity');
+          const label = actions[entry.action] || humanize(entry.action);
+          const name = entry.after_record?.name ?? entry.before_record?.name ?? '';
+          return (!selectedEntity || category(entry) === selectedEntity) && (!actionFilter.value || entry.action === actionFilter.value) &&
+            matchesSearch([actor,label,category(entry),entry.record_id,name,moment.format(new Date(entry.created_at))].join(' '),search.value);
+        });
+        count.textContent = !entries.length ? 'No audit activity recorded yet.' : !matches.length ?
+          'No matches in the loaded activity.' : matches.length + ' of ' + entries.length + ' loaded events';
+        more.hidden = !hasMore;
+        events.innerHTML = matches.map((entry) => {
+          const before = entry.before_record || {};
+          const after = entry.after_record || {};
+          const keys = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((key) =>
+            key !== 'id' && JSON.stringify(before[key]) !== JSON.stringify(after[key]));
+          const actor = names.get(entry.actor) || (entry.actor ? 'Staff account' : 'System or public activity');
+          const label = actions[entry.action] || humanize(entry.action);
+          const recordName = after.name ?? before.name;
+          return '<li class="audit-event"><div class="audit-event-top"><span class="audit-action" data-kind="' +
+            text(entry.action) + '">' + text(label) + '</span><time datetime="' + text(entry.created_at) + '">' +
+            text(moment.format(new Date(entry.created_at))) + '</time></div><h3>' + text(category(entry)) +
+            (recordName ? ' · ' + text(recordName) : '') + '</h3><p>' + text(actor) +
+            ' <span class="audit-record-id">· Record ' + text(entry.record_id) + '</span></p>' +
+            '<details><summary>View changes</summary>' + (keys.length ?
+              '<dl class="audit-changes">' + keys.map((key) => '<div><dt>' + text(fieldNames[key] || humanize(key)) +
+                '</dt><dd>' + (key in before ? '<span><small>Before</small>' + text(displayValue(key,before[key])) + '</span>' : '') +
+                (key in after ? '<span><small>After</small>' + text(displayValue(key,after[key])) + '</span>' : '') +
+                '</dd></div>').join('') + '</dl>' : '<p>No field differences recorded.</p>') + '</details></li>';
+        }).join('');
+      }
+      search.addEventListener('input',render);
+      entityFilter.addEventListener('change',render);
+      actionFilter.addEventListener('change',render);
+      more.addEventListener('click',async () => {
+        more.disabled = true;
+        try {
+          const batch = await rows('audit_log',fields + '&order=id.desc&limit=' + pageSize +
+            '&id=lt.' + encodeURIComponent(entries.at(-1).id));
+          if (request !== generation || !session) return;
+          entries = entries.concat(batch);
+          hasMore = batch.length === pageSize;
+          render();
+        } catch (error) {
+          if (request === generation && session) status.textContent = error.message;
+        } finally { more.disabled = false; }
+      });
+      render();
     },
     async Menu() {
       const [categories, items] = await Promise.all([rows('menu_categories','order=id'),rows('menu_items','order=name')]);

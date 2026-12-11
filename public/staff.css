@@ -216,6 +216,41 @@
 }
 .staff-roster .staff-account-actions .button:hover { background: var(--brand-mist); }
 .staff-roster .staff-account-actions [data-action="archive"] { color: #8b2924; }
+.audit-heading {
+  padding: clamp(1rem, 3vw, 1.55rem);
+  border-radius: .8rem;
+  background: linear-gradient(120deg, var(--brand-night), #0b5d6a);
+  color: var(--brand-cream);
+}
+.audit-heading h2 { margin: 0 0 .35rem; }
+.audit-heading p { margin: 0; color: #d6eaeb; }
+.audit-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr));
+  gap: .65rem;
+  margin-block: 1rem .6rem;
+}
+.audit-filters :is(input, select) { min-height: 44px; }
+.audit-events { list-style: none; display: grid; gap: .65rem; margin: .65rem 0 1rem; padding: 0; }
+.audit-event { padding: .8rem 1rem; border: 1px solid var(--brand-line); border-radius: .65rem; overflow-wrap: anywhere; }
+.audit-event-top { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .45rem; }
+.audit-event-top time, .audit-event > p, .audit-changes small { color: #365c65; font-size: .85rem; }
+.audit-action { padding: .18rem .55rem; border-radius: 1rem; background: var(--brand-mist); font-size: .8rem; font-weight: 750; }
+.audit-action[data-kind="UPDATE"] { background: #ffefbc; color: #5c460c; }
+.audit-action[data-kind="DELETE"] { background: #fae5df; color: #7b2926; }
+.audit-event h3 { margin: .55rem 0 .14rem; font-size: 1.2rem; }
+.audit-event p { margin: 0; }
+.audit-event details { margin-top: .45rem; border-top: 1px solid var(--brand-line); }
+.audit-event summary { padding-block: .5rem; cursor: pointer; font-weight: 700; }
+.audit-changes { display: grid; gap: .45rem; margin: 0; }
+.audit-changes > div { padding: .55rem .65rem; border-radius: .35rem; background: var(--brand-mist); }
+.audit-changes dt { font-weight: 700; }
+.audit-changes dd { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: .4rem .75rem; margin: .15rem 0 0; }
+.audit-changes small { display: block; }
+@media (max-width: 570px) {
+  .audit-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .audit-filters label:first-child { grid-column: 1 / -1; }
+}
 .team-workspace:has(.team-overview) #panel {
   padding: 0;
   border: 0;
