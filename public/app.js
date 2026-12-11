@@ -1081,24 +1081,29 @@ async function staffDashboard() {
       const formatDay = new Intl.DateTimeFormat('en-NG',{dateStyle:'medium',timeZone:'UTC'});
       const receiptNumber = (id) => String(id).replaceAll('-','').slice(0,12).toUpperCase();
       const recordedBy = (sale) => sale.cashier?.name || (sale.recorded_by === profile.id ? profile.name : '—');
-      panel.innerHTML = '<div class="sale-heading"><h2>Record a sale</h2><p>Enter a completed payment and select the team member who served the table.</p></div>' +
-        (latestSale && !latestSale.voided ? '<aside class="sale-receipt-ready"><div><strong>Sale saved</strong><p>' + text(money.format(latestSale.amount)) +
-          ' · ' + text(latestSale.payment) + '</p></div>' + action('print-sale','Print receipt',record(latestSale.id)) + '</aside>' : '') +
+      panel.innerHTML = '<div class="sale-heading"><div><h2>Record a sale</h2><p>Add the items sold, review the total, and save the payment.</p></div>' +
+        '<a class="button" href="#sales-history-heading">Recent sales</a></div>' +
+        (latestSale && !latestSale.voided ? '<aside class="sale-receipt-ready" aria-label="Most recent saved sale"><div><strong>Receipt ready</strong><p>' + text(money.format(latestSale.amount)) +
+          ' · ' + text(latestSale.payment) + ' · #' + text(receiptNumber(latestSale.id)) + '</p></div>' +
+          action('print-sale','Print receipt',record(latestSale.id)) + '</aside>' : '') +
         (unlinked ? '<aside class="inventory-alert"><div><strong>' + unlinked + (unlinked === 1 ?
           ' menu item needs' : ' menu items need') + ' a stock recipe</strong><p>Only items linked to stock can be sold.</p></div>' +
           (manager() ? action('open-recipes','Set up recipes') : '') + '</aside>' : '') +
         (servers.length && sellable.length ? '<div class="sale-entry">' + form('sale',
-        '<div class="sale-fields">' + dropdown('Waitstaff', 'waitress_id', servers.map(({ id,name }) =>
+        '<fieldset class="sale-items sale-payment"><legend>Payment details</legend><div class="sale-fields">' +
+        dropdown('Served by', 'waitress_id', servers.map(({ id,name }) =>
           option(id,nameCounts.get(name.trim().toLocaleLowerCase()) > 1 ? name + ' (#' + id + ')' : name))) +
         dropdown('Payment method', 'payment', ['Cash','Transfer','POS','Other'].map((p) => option(p,p))) +
-        input('Business date (Ibadan)','sale_date','type="date" value="' + today + '" max="' + today + '" required') + '</div>' +
+        input('Business date (Ibadan)','sale_date','type="date" value="' + today + '" max="' + today + '" required') + '</div></fieldset>' +
         '<fieldset class="sale-items"><legend>Items sold</legend><div id="sale-lines"></div>' +
         '<button type="button" id="add-sale-line" class="button">Add another item</button></fieldset>' +
-        '<label>Receipt reference or notes (optional)<textarea name="notes" maxlength="500" rows="2" placeholder="e.g. Receipt 1042 or Table 6"></textarea></label>' +
-        '<div class="sale-preview"><span>Sale total</span><output id="sale-preview" aria-live="polite">—</output></div>',
+        '<details class="sale-notes"><summary>Add a reference or note</summary><label>Receipt reference or notes (optional)' +
+        '<textarea name="notes" maxlength="500" rows="2" placeholder="e.g. Receipt 1042 or Table 6"></textarea></label></details>' +
+        '<div class="sale-preview"><div><span>Sale total</span><p id="sale-unit-count">No items selected</p></div>' +
+        '<output id="sale-preview" aria-live="polite">—</output></div>',
         'Save sale') + '</div>' :
         '<p class="sale-entry">' + (!servers.length ?
-          'No active waitstaff are available. Assign the Waitstaff role in Staff Accounts and Roles to add someone to Sales.' :
+          'No active waitstaff are available. Assign the Waitstaff role in Staff Accounts to add someone to Sales.' :
           'No menu items are ready for sale. Ask a manager to set up stock recipes in Inventory.') + '</p>') +
         '<section class="sales-history" aria-labelledby="sales-history-heading"><h3 id="sales-history-heading">Recent sales</h3>' +
         (sales.length ? '<ul class="sales-list">' + sales.map((sale) => {
@@ -1111,7 +1116,8 @@ async function staffDashboard() {
             text([date,sale.sale_date,server,recordedBy(sale),amount,sale.payment,state,sale.notes,receiptNumber(sale.id),
               ...items.map((item) => item.item_name)].join(' ')) + '">' +
             '<div class="sales-record-top"><div><strong>' + text(server) + '</strong><p><time datetime="' +
-            text(sale.sale_date) + '">' + text(date) + '</time> · ' + text(sale.payment) + '</p></div><strong>' + text(amount) + '</strong></div>' +
+            text(sale.sale_date) + '">' + text(date) + '</time> · ' + text(sale.payment) + ' · #' + text(receiptNumber(sale.id)) +
+            '</p></div><strong>' + text(amount) + '</strong></div>' +
             '<div class="sales-record-bottom"><span class="sales-state" data-voided="' + Boolean(sale.voided) + '">' + state + '</span>' +
             action('print-sale','Print receipt',record(sale.id)) +
             (manager() && !sale.voided ? action('void','Void sale',record(sale.id)) : '') + '</div>' +
@@ -1128,6 +1134,7 @@ async function staffDashboard() {
       if (servers.length && sellable.length) {
         const lines = select('#sale-lines');
         const preview = select('#sale-preview');
+        const unitCount = select('#sale-unit-count');
         const itemsById = new Map(sellable.map((item) => [String(item.id),item]));
         const itemOptions = sellable.map(({ id,name,price }) => option(id,name + ' · ' + money.format(price))).join('');
         const addLine = () => {
@@ -1141,6 +1148,7 @@ async function staffDashboard() {
         };
         function updateTotal() {
           let total = 0;
+          let units = 0;
           let complete = true;
           const selected = new Set();
           for (const line of lines.children) {
@@ -1158,11 +1166,15 @@ async function staffDashboard() {
             item.setCustomValidity(selected.has(item.value) ? 'Change the quantity on the existing line for this item.' : '');
             if (item.value) selected.add(item.value);
             if (subtotal == null || !item.validity.valid) complete = false;
-            if (subtotal != null) total += subtotal;
+            if (subtotal != null) {
+              total += subtotal;
+              units += quantity.valueAsNumber;
+            }
             line.querySelector('strong').textContent = subtotal == null ? '—' : money.format(subtotal / 100);
             line.querySelector('.sale-line-remove').hidden = lines.children.length === 1;
           }
           preview.textContent = complete ? money.format(total / 100) : '—';
+          unitCount.textContent = units ? units + (units === 1 ? ' unit selected' : ' units selected') : 'No items selected';
           return total;
         }
         addLine();
@@ -2560,6 +2572,7 @@ async function staffDashboard() {
           'Staff Accounts':['#assign-job-role select[name="person_id"]','Find a staff member']
         }[view];
         if (pickerSearch) addPickerSearch(panel.querySelector(pickerSearch[0]),pickerSearch[1]);
+        if (view === 'Sales' && message === 'Sale saved.') panel.querySelector('.sale-receipt-ready button')?.focus();
         if (view === 'Menu' || view === 'Gallery') {
           const list = panel.querySelector('.menu-management-list, .gallery-admin-grid');
           addListSearch(list,list?.children,view === 'Menu' ? 'Search menu items' : 'Search photo captions');
