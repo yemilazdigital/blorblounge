@@ -11,3 +11,11 @@
 /staff/
   ! Content-Security-Policy
   Content-Security-Policy: default-src 'self'; connect-src 'self' https://*.supabase.co; img-src 'self' data: https://aehxihreoyvvyktiohex.supabase.co; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'
+
+/receipt/
+  ! Referrer-Policy
+  Referrer-Policy: no-referrer
+  X-Robots-Tag: noindex, nofollow
+  Cache-Control: no-store
+  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'self'; connect-src 'self' https://*.supabase.co; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'

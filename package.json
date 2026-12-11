@@ -2,6 +2,14 @@
   "name": "bilorb-lounge",
   "private": true,
   "type": "module",
-  "scripts": { "build": "node build.mjs", "start": "node serve.mjs" },
-  "engines": { "node": ">=22" }
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "node serve.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "qrcode-generator": "2.0.4"
+  }
 }

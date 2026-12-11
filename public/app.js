@@ -134,6 +134,7 @@ const featureLinks = { '':'No button', '/#book':'Book a table', '/menu':'View me
 const featureMedia = '/storage/v1/object';
 const imageTypes = { 'image/jpeg':'jpg', 'image/png':'png', 'image/webp':'webp' };
 const validImageName = /^[0-9a-f-]{36}\.(jpg|png|webp)$/;
+const receiptTokenPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const publishedImage = (bucket,name) => validImageName.test(name ?? '') ?
   config.url + featureMedia + '/public/' + bucket + '/' + name : '';
 const builtInHeroPhotos = [
@@ -535,6 +536,35 @@ async function loadGuestMenu() {
     menu.setAttribute('aria-busy', 'false');
   }
 }
+async function loadCustomerReceipt() {
+  const view = select('#customer-receipt');
+  const token = location.hash.slice(1);
+  try {
+    const receipt = receiptTokenPattern.test(token) ?
+      await rpc('read_customer_receipt',{ receipt_token:token },{ token:null }) : null;
+    if (!receipt) {
+      view.innerHTML = '<h1>Receipt unavailable</h1><p>Scan the QR code on your receipt or ask BilorB for help.</p>';
+      return;
+    }
+    const date = new Intl.DateTimeFormat('en-NG',{ dateStyle:'long',timeZone:'UTC' })
+      .format(new Date(receipt.business_date + 'T00:00:00Z'));
+    view.innerHTML = '<h1>' + (receipt.voided ? 'Voided receipt' : 'Sales receipt') + '</h1>' +
+      '<dl class="customer-receipt-meta"><div><dt>Receipt</dt><dd>' + text(receipt.reference) +
+      '</dd></div><div><dt>Business date</dt><dd>' + text(date) + '</dd></div>' +
+      '<div><dt>Payment</dt><dd>' + text(receipt.payment) + '</dd></div></dl>' +
+      (receipt.items.length ? '<ul class="customer-receipt-items">' + receipt.items.map((item) =>
+        '<li><div><strong>' + text(item.name) + '</strong><small>' + text(item.quantity) +
+        ' × ' + text(money.format(item.price)) + '</small></div><strong>' +
+        text(money.format(item.quantity * item.price)) + '</strong></li>').join('') + '</ul>' : '') +
+      '<p class="customer-receipt-total"><strong>' + (receipt.voided ? 'Voided total' : 'Total paid') +
+      '</strong><strong>' + text(money.format(receipt.total)) + '</strong></p>';
+  } catch {
+    view.innerHTML = '<h1>Receipt temporarily unavailable</h1><p>Try refreshing the page in a moment.</p>';
+  } finally {
+    view.setAttribute('aria-busy','false');
+  }
+}
+
 const button = (label, extra = '') => '<button class="button" ' + extra + '>' + text(label) + '</button>';
 const input = (label, name, attributes = '') => '<label>' + text(label) + '<input name="' + name + '" ' + attributes + '></label>';
 const option = (value, label) => '<option value="' + text(value) + '">' + text(label) + '</option>';
@@ -983,6 +1013,7 @@ async function staffDashboard() {
           if (request === generation && session) lastSaleId = saleId;
         }, 'Sale saved.');
       }
+      let printingReceipt = false;
       async function printReceipt(sale) {
         select('.print-receipt')?.remove();
         const receipt = document.createElement('section');
@@ -1001,6 +1032,7 @@ async function staffDashboard() {
         receipt.innerHTML = '<header class="receipt-brand"><img src="/bilorb-wordmark.svg" width="132" height="53" alt="BilorB">' +
           '<h1>Lounge &amp; Restaurant</h1><p>Okeomi Junction, Olodo, Iwo Road</p><p>Ibadan, Oyo State · 0702 547 9682</p></header>' +
           '<h2>' + (sale.voided ? 'Voided receipt' : 'Sales receipt') + '</h2>' +
+          '<p class="receipt-print-status"></p>' +
           '<dl class="receipt-meta">' + details.map(([label,value]) =>
             '<div><dt>' + text(label) + '</dt><dd>' + text(value) + '</dd></div>').join('') + '</dl>' +
           (items.length ? '<table class="receipt-items"><thead><tr><th scope="col">Item</th><th scope="col">Amount</th></tr></thead><tbody>' +
@@ -1011,10 +1043,24 @@ async function staffDashboard() {
           '<p class="receipt-total"><strong>' + (sale.voided ? 'Voided total' : 'Total paid') + '</strong><strong>' +
           text(money.format(sale.amount)) + '</strong></p></div>' +
           '<footer class="receipt-footer"><p>' + (sale.voided ? 'This sale was voided.' : 'Thank you for visiting BilorB.') +
-          '</p><p>bilorblounge.com</p></footer>';
+          '</p><div class="receipt-transaction-qr"><img width="96" height="96" alt="QR code for this transaction">' +
+          '<p><strong>Scan to view this receipt</strong></p><p>bilorblounge.com</p></div></footer>';
+        const { default:createQr } = await import('/receipt-qr.js');
+        if (request !== generation || !session) return;
+        const issue = await rpc('issue_sale_receipt',{ target_sale:sale.id });
+        if (request !== generation || !session) return;
+        if (typeof issue?.original !== 'boolean' || !receiptTokenPattern.test(issue.token)) {
+          throw new Error('The receipt could not be issued. Try printing again.');
+        }
+        const qr = createQr(0,'M');
+        qr.addData('https://bilorblounge.com/receipt/#' + issue.token);
+        qr.make();
+        const qrImage = receipt.querySelector('.receipt-transaction-qr img');
+        qrImage.src = qr.createDataURL(4,16);
+        receipt.querySelector('.receipt-print-status').textContent = issue.original ? 'Original' : 'Copy';
+        await Promise.all([qrImage.decode(),receipt.querySelector('.receipt-brand img').decode().catch(() => {})]);
+        if (request !== generation || !session) return;
         document.body.append(receipt);
-        await receipt.querySelector('img').decode().catch(() => {});
-        if (!receipt.isConnected || !session) return;
         window.addEventListener('afterprint',() => receipt.remove(),{ once:true });
         window.print();
       }
@@ -1030,7 +1076,13 @@ async function staffDashboard() {
         }
         const sale = sales.find((entry) => String(entry.id) === id);
         if (!sale) return;
-        if (operation === 'print-sale') return printReceipt(sale);
+        if (operation === 'print-sale') {
+          if (printingReceipt) return;
+          printingReceipt = true;
+          try { await printReceipt(sale); }
+          finally { printingReceipt = false; }
+          return;
+        }
         if (operation !== 'void' || !manager()) return;
         if (!window.confirm('Void this sale? It will be excluded from revenue and any stock deducted for it will be returned.')) return;
         await update('sales', id, { voided: true });
@@ -2284,4 +2336,5 @@ async function staffDashboard() {
 
 if (page === 'menu') void loadGuestMenu();
 if (page === 'gallery') void loadGuestGallery();
+if (page === 'receipt') void loadCustomerReceipt();
 if (page === 'staff') void staffDashboard();

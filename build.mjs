@@ -10,4 +10,5 @@ if (key && !key.startsWith('sb_publishable_')) {
   throw new Error('Use a Supabase publishable key.');
 }
 await cp('public', 'dist', { recursive: true });
+await cp('node_modules/qrcode-generator/dist/qrcode.mjs', 'dist/receipt-qr.js');
 await writeFile('dist/config.js', `export default ${JSON.stringify({ url: url.replace(/\/$/, ''), key })};\n`);
