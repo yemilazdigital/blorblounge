@@ -628,7 +628,7 @@ async function staffDashboard() {
   }
 
   const recordSearchLabels = {
-    'Work Log':'Search your work log', 'Team Activity':'Search team activity', Sales:'Search recent sales',
+    'Work Log':'Search your work log', 'Team Activity':'Search team activity',
     Attendance:'Search recent shifts', Reservations:'Search reservations',
     Inventory:'Search stock movements', Salary:'Search payroll history',
     Access:'Search team roster'
@@ -746,44 +746,120 @@ async function staffDashboard() {
       ]));
     },
     async Sales() {
-      const [waitresses, sales] = await Promise.all([
+      const request = generation;
+      const [servers, menu, sales] = await Promise.all([
         rows('waitresses', 'active=eq.true&order=name'),
-        rows('sales', 'select=*,waitresses(name)&' + recent('created_at.desc'))
+        rows('menu_items', 'select=id,name,price&available=eq.true&order=name,id'),
+        rows('sales', 'select=*,waitresses(name),sale_items(item_name,quantity,unit_price)&' + recent('created_at.desc'))
       ]);
+      if (request !== generation || !session) return;
       const nameCounts = new Map();
-      for (const { name } of waitresses) {
+      for (const { name } of servers) {
         const key = name.trim().toLocaleLowerCase();
         nameCounts.set(key,(nameCounts.get(key) || 0) + 1);
       }
-      panel.innerHTML = '<h2>Record a sale</h2>' + (waitresses.length ? form('sale',
-        dropdown('Server', 'waitress_id', waitresses.map(({ id,name }) =>
+      const today = localDay();
+      const formatDay = new Intl.DateTimeFormat('en-NG',{dateStyle:'medium',timeZone:'UTC'});
+      panel.innerHTML = '<div class="sale-heading"><h2>Record a sale</h2><p>Enter a completed payment and select the server who handled the sale.</p></div>' +
+        (servers.length && menu.length ? '<div class="sale-entry">' + form('sale',
+        '<div class="sale-fields">' + dropdown('Server', 'waitress_id', servers.map(({ id,name }) =>
           option(id,nameCounts.get(name.trim().toLocaleLowerCase()) > 1 ? name + ' (#' + id + ')' : name))) +
-        '<div class="form-row">' + input('Amount (NGN)', 'amount', 'type="number" inputmode="decimal" min="0.01" max="9999999999.99" step="0.01" required') +
         dropdown('Payment method', 'payment', ['Cash','Transfer','POS','Other'].map((p) => option(p,p))) +
-        dateField('Sale date', 'sale_date') + '</div>' + notesField(), 'Save sale') :
-        '<p>An admin can assign the Server role in Staff Accounts and Roles to add someone to Sales.</p>') +
-        '<h3>Recent sales</h3>' + table(['Date','Server','Amount','Payment','Status'], sales.map((s) => [
-          text(s.sale_date), text(s.waitresses?.name), money.format(s.amount), text(s.payment),
-          s.voided ? 'Voided' : manager() ? action('void', 'Void sale', record(s.id)) : 'Recorded'
-        ]));
-      if (waitresses.length) {
-        const saleId = crypto.randomUUID();
-        register('sale', async (data) => {
-          try { await insert('sales', { ...data, id: saleId }); }
-          catch (error) {
-            const [saved] = await rows('sales', 'select=waitress_id,amount,payment,sale_date,notes&id=eq.' + saleId);
-            if (!saved) throw error;
-            if (String(saved.waitress_id) !== data.waitress_id || Number(saved.amount) !== Number(data.amount) ||
-                saved.payment !== data.payment || saved.sale_date !== data.sale_date || saved.notes !== data.notes) {
-              return 'The original sale was already saved. Check recent sales before recording another.';
-            }
+        input('Business date (Ibadan)','sale_date','type="date" value="' + today + '" max="' + today + '" required') + '</div>' +
+        '<fieldset class="sale-items"><legend>Items sold</legend><div id="sale-lines"></div>' +
+        '<button type="button" id="add-sale-line" class="button">Add another item</button></fieldset>' +
+        '<label>Receipt reference or notes (optional)<textarea name="notes" maxlength="500" rows="2" placeholder="e.g. Receipt 1042 or Table 6"></textarea></label>' +
+        '<div class="sale-preview"><span>Sale total</span><output id="sale-preview" aria-live="polite">—</output></div>',
+        'Save sale') + '</div>' :
+        '<p class="sale-entry">' + (!servers.length ?
+          'No active servers are available. Assign the Server role in Staff Accounts and Roles to add someone to Sales.' :
+          'No menu items are available. Ask an admin to add or show items in Menu.') + '</p>') +
+        '<section class="sales-history" aria-labelledby="sales-history-heading"><h3 id="sales-history-heading">Recent sales</h3>' +
+        (sales.length ? '<ul class="sales-list">' + sales.map((sale) => {
+          const date = formatDay.format(new Date(sale.sale_date + 'T00:00:00Z'));
+          const server = sale.waitresses?.name || 'Server';
+          const amount = money.format(sale.amount);
+          const state = sale.voided ? 'Voided' : 'Recorded';
+          const items = sale.sale_items || [];
+          return '<li class="sales-record" data-search-text="' +
+            text([date,sale.sale_date,server,amount,sale.payment,state,sale.notes,...items.map((item) => item.item_name)].join(' ')) + '">' +
+            '<div class="sales-record-top"><div><strong>' + text(server) + '</strong><p><time datetime="' +
+            text(sale.sale_date) + '">' + text(date) + '</time> · ' + text(sale.payment) + '</p></div><strong>' + text(amount) + '</strong></div>' +
+            '<div class="sales-record-bottom"><span class="sales-state" data-voided="' + Boolean(sale.voided) + '">' + state + '</span>' +
+            (manager() && !sale.voided ? action('void','Void sale',record(sale.id)) : '') + '</div>' +
+            (items.length ? '<details><summary>Items sold</summary><ul>' + items.map((item) =>
+              '<li>' + text(item.quantity) + ' × ' + text(item.item_name) + ' · ' + text(money.format(item.unit_price)) +
+              ' each</li>').join('') + '</ul></details>' : '') +
+            (sale.notes ? '<details><summary>Receipt or notes</summary><p>' + text(sale.notes) + '</p></details>' : '') + '</li>';
+        }).join('') + '</ul>' : '<p>No sales have been recorded yet.</p>') + '</section>';
+      const list = panel.querySelector('.sales-list');
+      addListSearch(list,list?.children,'Search recent sales');
+      if (servers.length && menu.length) {
+        const lines = select('#sale-lines');
+        const preview = select('#sale-preview');
+        const itemsById = new Map(menu.map((item) => [String(item.id),item]));
+        const itemOptions = menu.map(({ id,name,price }) => option(id,name + ' · ' + money.format(price))).join('');
+        const addLine = () => {
+          lines.insertAdjacentHTML('beforeend','<div class="sale-line"><label>Menu item<select required>' +
+            option('','Choose an item') + itemOptions + '</select></label>' +
+            '<label>Quantity<input type="number" inputmode="numeric" min="1" max="2147483647" step="1" value="1" required></label>' +
+            '<span class="sale-line-total"><span>Subtotal</span><strong>—</strong></span>' +
+            '<button type="button" class="button sale-line-remove">Remove</button></div>');
+          return lines.lastElementChild.querySelector('select');
+        };
+        function updateTotal() {
+          let total = 0;
+          let complete = true;
+          const selected = new Set();
+          for (const line of lines.children) {
+            const item = line.querySelector('select');
+            const quantity = line.querySelector('input');
+            const product = itemsById.get(item.value);
+            const subtotal = product && quantity.validity.valid ?
+              Math.round(Number(product.price) * 100) * quantity.valueAsNumber : null;
+            item.setCustomValidity(selected.has(item.value) ? 'Change the quantity on the existing line for this item.' : '');
+            if (item.value) selected.add(item.value);
+            if (subtotal == null || !item.validity.valid) complete = false;
+            if (subtotal != null) total += subtotal;
+            line.querySelector('strong').textContent = subtotal == null ? '—' : money.format(subtotal / 100);
+            line.querySelector('.sale-line-remove').hidden = lines.children.length === 1;
           }
+          preview.textContent = complete ? money.format(total / 100) : '—';
+          return total;
+        }
+        addLine();
+        updateTotal();
+        lines.addEventListener('input',updateTotal);
+        lines.addEventListener('change',updateTotal);
+        select('#add-sale-line').addEventListener('click', () => {
+          addLine().focus();
+          updateTotal();
+        });
+        lines.addEventListener('click', (event) => {
+          const control = event.target.closest('.sale-line-remove');
+          if (control && lines.children.length > 1) {
+            control.closest('.sale-line').remove();
+            updateTotal();
+            select('#add-sale-line').focus();
+          }
+        });
+        const saleId = crypto.randomUUID();
+        register('sale', async ({ waitress_id,payment,sale_date,notes }) => {
+          const total = updateTotal();
+          if (!select('#sale').reportValidity()) throw new Error('Check the items and quantities before saving.');
+          if (total <= 0 || total > 999999999999) throw new Error('Enter items with a valid positive sale total.');
+          const items = Array.from(lines.children,(line) => {
+            const item = itemsById.get(line.querySelector('select').value);
+            return { id:item.id, quantity:line.querySelector('input').valueAsNumber, unit_price:item.price };
+          });
+          await rpc('record_itemised_sale',{ sale_key:saleId, server_id:waitress_id,
+            payment_method:payment, business_date:sale_date, sale_notes:notes, items });
         }, 'Sale saved.');
       }
       onActions(async ({ id }) => {
-        if (!window.confirm('Void this sale? It will be excluded from revenue.')) return;
+        if (!window.confirm('Void this sale? It will be excluded from revenue and any stock deducted for it will be returned.')) return;
         await update('sales', id, { voided: true });
-        await show(current, 'Sale voided.');
+        if (session && current === 'Sales') await show('Sales', 'Sale voided. Any deducted stock was returned.');
       });
     },
     async Attendance() {
@@ -858,9 +934,13 @@ async function staffDashboard() {
       });
     },
     async Inventory() {
-      const [stock, movements] = await Promise.all([
-        rows('inventory', 'order=name'), rows('stock_movements', 'select=*,inventory(name)&' + recent())
+      const [stock, movements, menu, links] = await Promise.all([
+        rows('inventory', 'order=name'), rows('stock_movements', 'select=*,inventory(name)&' + recent()),
+        rows('menu_items','select=id,name,available&order=name,id'), rows('menu_stock_links')
       ]);
+      const stockLinks = new Map(links.map((link) => [String(link.menu_item_id),link]));
+      const menuEntries = menu.map(({ id,name,available }) =>
+        option(id,name + (available ? '' : ' (hidden)') + (stockLinks.has(String(id)) ? ' · Linked' : '')));
       panel.innerHTML = '<h2>Inventory</h2><div class="stock-summary">' +
         '<h3>Stock on hand</h3><label for="stock-search">Find a stock item</label>' +
         '<input id="stock-search" type="search" placeholder="Search by item or unit" autocomplete="off">' +
@@ -872,6 +952,14 @@ async function staffDashboard() {
           input('Reason','note','maxlength="200" required'), 'Save adjustment') + '</section>' : '') +
         '<section><h3>Add a stock item</h3>' + form('add-stock', nameField() +
           input('Unit', 'unit', 'placeholder="bottles, kg, packs" maxlength="30" required'), 'Add stock item') + '</section></div>' +
+        '<section class="stock-link-card"><h3>Menu stock links</h3>' +
+        '<p>Link a menu item to stock and set how much one serving or unit uses. For example, a bottled drink uses 1 bottle.</p>' +
+        (stock.length && menu.length ? form('menu-stock-link',
+          dropdown('Menu item','menu_id',menuEntries) +
+          dropdown('Stock item','stock_id',[option('untracked','No stock deduction'),...stock.map(({ id,name,unit }) => option(id,name + ' (' + unit + ')'))]) +
+          input('Stock units per item sold','units','type="number" inputmode="decimal" min="0.001" max="999999999.999" step="0.001" value="1" required') +
+          '<p id="stock-link-status" class="staff-search-status" role="status"></p>','Save stock link') :
+          '<p>Add a stock item and a menu item to create your first link.</p>') + '</section>' +
         '<h3>Recent stock movements</h3>' + table(['Time','Item','Change','Balance','Reason'], movements.map((m) => [
           moment.format(new Date(m.created_at)),text(m.inventory?.name),text(m.delta),text(m.balance),text(m.reason)
         ]));
@@ -894,6 +982,26 @@ async function staffDashboard() {
       register('add-stock', ({ name,unit }) => insert('inventory',{ name:name.trim(),unit:unit.trim() }), 'Stock item created.');
       if (stock.length) register('adjust-stock', ({ item,change,direction,note }) =>
         rpc('adjust_stock',{ item:Number(item),change:Number(change) * (direction === 'out' ? -1 : 1),note }), 'Stock adjusted.');
+      const linkForm = select('#menu-stock-link');
+      if (linkForm) {
+        const { menu_id,stock_id,units } = linkForm.elements;
+        const feedback = select('#stock-link-status');
+        function showMapping() {
+          const link = stockLinks.get(menu_id.value);
+          stock_id.value = link ? String(link.inventory_id) : menu_id.value ? 'untracked' : '';
+          units.value = link?.units_per_sale ?? 1;
+          units.disabled = stock_id.value === 'untracked';
+          feedback.textContent = menu_id.value ? (link ? 'Stock deduction is configured for this item.' :
+            'This item has no stock deduction.') : '';
+        }
+        menu_id.addEventListener('change',showMapping);
+        stock_id.addEventListener('change', () => { units.disabled = stock_id.value === 'untracked'; });
+        addPickerSearch(menu_id,'Find a menu item');
+        addPickerSearch(stock_id,'Find a stock item');
+        register('menu-stock-link', ({ menu_id,stock_id,units }) => rpc('set_menu_stock_link',{
+          menu_id,stock_id:stock_id === 'untracked' ? null : stock_id, units:units ?? null
+        }), 'Menu stock link saved.');
+      }
     },
     async Salary() {
       const people = admin() ? await rows('staff_profiles','select=id,name,role&order=name,id') : [profile];

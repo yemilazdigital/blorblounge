@@ -254,6 +254,76 @@
 .server-actions .button:hover, .server-editor > .button:hover { background: var(--brand-mist); }
 .server-editor { margin-top: .65rem; padding-top: .65rem; border-top: 1px solid var(--brand-line); }
 .staff-content #panel .server-editor form { margin-bottom: .4rem; }
+.sale-heading {
+  padding: clamp(1rem, 3vw, 1.55rem);
+  border-radius: .8rem;
+  background: linear-gradient(120deg, var(--brand-night), #0b5d6a);
+  color: var(--brand-cream);
+}
+.sale-heading h2 { margin: 0 0 .35rem; font-size: clamp(1.85rem, 4vw, 3rem); }
+.sale-heading p { margin: 0; color: #d6eaeb; }
+.sale-entry {
+  margin-top: .85rem;
+  padding: clamp(.85rem, 3vw, 1.25rem);
+  border: 1px solid var(--brand-line);
+  border-radius: .7rem;
+}
+.staff-content #panel .sale-entry form { max-width: none; margin: 0; gap: .85rem; }
+.sale-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: .75rem;
+}
+.sale-fields :is(input,select) { min-height: 44px; }
+.sale-items { min-width: 0; margin: 0; padding: .75rem; border: 1px solid var(--brand-line); border-radius: .6rem; }
+.sale-items legend { padding-inline: .35rem; font-weight: 750; }
+#sale-lines { display: grid; gap: .65rem; }
+.sale-line {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(5rem, .7fr) minmax(0, 1fr) auto;
+  align-items: end;
+  gap: .55rem;
+  padding: .55rem;
+  border: 1px solid var(--brand-line);
+  border-radius: .5rem;
+}
+.sale-line :is(select,input) { min-height: 44px; }
+.sale-line-total { display: grid; align-content: center; min-height: 44px; font-size: .85rem; overflow-wrap: anywhere; }
+.sale-line .sale-line-remove { background: transparent; border: 1px solid var(--brand-line); color: #812b26; padding: .4rem .65rem; }
+#add-sale-line { margin-top: .65rem; }
+@media (max-width: 1050px) {
+  .sale-line { grid-template-columns: minmax(0, 1fr) minmax(5rem, .55fr); }
+  .sale-line label:first-child { grid-column: 1 / -1; }
+  .sale-line-remove { justify-self: start; }
+}
+.sale-preview {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .35rem 1rem;
+  padding: .65rem .8rem;
+  border-radius: .55rem;
+  background: var(--brand-mist);
+}
+.sale-preview output { font-weight: 750; font-variant-numeric: tabular-nums; }
+.sales-history { margin-top: 1.3rem; }
+.sales-history h3 { margin: 0; }
+.sales-list { display: grid; gap: .6rem; margin: .65rem 0 0; padding: 0; list-style: none; }
+.sales-record { padding: .8rem; border: 1px solid var(--brand-line); border-radius: .65rem; overflow-wrap: anywhere; }
+.sales-record-top, .sales-record-bottom { display: flex; align-items: start; justify-content: space-between; flex-wrap: wrap; gap: .45rem .85rem; }
+.sales-record-top > strong { color: var(--brand-deep); font-variant-numeric: tabular-nums; }
+.sales-record-top p, .sales-record details p { margin: .15rem 0 0; color: #365c65; font-size: .9rem; }
+.sales-record-bottom { align-items: center; margin-top: .5rem; }
+.sales-state { border-radius: 2rem; padding: .18rem .5rem; background: var(--brand-mist); color: #165949; font-weight: 700; font-size: .8rem; }
+.sales-state[data-voided="true"] { background: #f5e5df; color: #812b26; }
+.sales-record [data-action="void"] { border: 1px solid var(--brand-line); background: transparent; color: #812b26; padding: .35rem .6rem; font-size: .85rem; }
+.sales-record [data-action="void"]:hover { background: #f5e5df; }
+.sales-record details { margin-top: .55rem; }
+.sales-record summary { cursor: pointer; font-size: .875rem; font-weight: 700; }
+@media (max-width: 480px) {
+  .sale-entry button[type="submit"] { width: 100%; }
+}
 .audit-heading {
   padding: clamp(1rem, 3vw, 1.55rem);
   border-radius: .8rem;
@@ -398,6 +468,16 @@
 .stock-summary { margin-bottom: 1.25rem; }
 .stock-summary input { max-width: 25rem; margin-top: .35rem; }
 .stock-tools section form { margin-bottom: 0 !important; }
+.stock-link-card {
+  margin-top: 1rem;
+  padding: clamp(.85rem, 3vw, 1.25rem);
+  border: 1px solid var(--brand-line);
+  border-radius: .65rem;
+  background: var(--brand-mist);
+}
+.stock-link-card h3 { margin: 0; }
+.stock-link-card p { color: #365c65; }
+.staff-content #panel .stock-link-card form { margin-bottom: 0; }
 .staff-content .table-wrap { max-width: 100%; }
 .staff-content :is(th, td) { overflow-wrap: anywhere; }
 [data-page="staff"] main:has(#dashboard:not([hidden])) .staff-banner { padding-block: 1.1rem; }
