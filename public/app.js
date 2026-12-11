@@ -262,7 +262,12 @@ async function loadWeeklyProgramme() {
 
 function setupGuestNavigation() {
   const header = select('.guest-header');
-  if (!header || typeof globalThis.HTMLDialogElement?.prototype.showModal !== 'function') return;
+  if (!header) return;
+  const syncHeaderHeight = () => document.body.style.setProperty('--guest-header-height',
+    header.getBoundingClientRect().height + 'px');
+  syncHeaderHeight();
+  new ResizeObserver(syncHeaderHeight).observe(header);
+  if (typeof globalThis.HTMLDialogElement?.prototype.showModal !== 'function') return;
   const links = [
     ['Home','/','home'], ['Our story','/#the-lounge'], ['What’s on','/#whats-on'],
     ['Food & drinks','/menu/','menu'], ['Game House','/games/','games'],
