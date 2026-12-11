@@ -1085,3 +1085,71 @@
   .menu-content .menu-item:has(.menu-item-photo) .menu-item-order { grid-column: 2; justify-self: start; }
   .menu-content .menu-item:has(.menu-item-photo) { column-gap: .75rem; row-gap: .4rem; }
 }
+
+/* Let the venue photo carry the hero while keeping copy on solid cyan. */
+.guest[data-page="home"] .guest-brand-tile { background: var(--brand-cream); }
+.guest[data-page="home"] .guest-hero {
+  grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr);
+  background: linear-gradient(145deg, var(--brand-night), var(--brand-deep));
+  min-height: clamp(31rem, 45vw, 44rem);
+  padding-top: var(--guest-header-height, 5rem);
+}
+.guest[data-page="home"] .guest-hero::after { content: none; }
+.guest[data-page="home"] .hero-copy {
+  align-self: center;
+  padding: clamp(1.6rem, 4vw, 4rem) clamp(1.2rem, 4vw, 4rem) clamp(1.6rem, 4vw, 4rem) var(--gutter);
+}
+.guest[data-page="home"] .hero-copy h1 { font-size: clamp(2.85rem, 5.6vw, 6.3rem); }
+.guest[data-page="home"] .hero-visual {
+  position: relative;
+  inset: auto;
+  z-index: 0;
+  min-height: 0;
+  background: var(--brand-night);
+}
+.guest[data-page="home"] .hero-photo { object-position: center; }
+.guest[data-page="home"] .hero-photo[src$="story-bilorb-exterior.jpg"] { object-position: center 16%; }
+.guest[data-page="home"] .hero-actions .bright { background: var(--brand-cream); color: var(--brand-ink); }
+.guest[data-page="home"] .hero-actions .bright:hover { background: white; }
+
+.guest[data-page="home"] :is(.home-food,.weekly-programme,.programme-fallback,.guest-booking,.story-games,.story-lounge) {
+  color: var(--brand-ink);
+  border-color: #bdd2d5;
+}
+.guest[data-page="home"] :is(.home-food,.programme-fallback,.guest-booking,.story-lounge) { background: var(--brand-cream); }
+.guest[data-page="home"] :is(.weekly-programme,.story-games) { background: #dceff1; }
+.guest[data-page="home"] :is(.home-food,.guest-booking,.story-games,.story-lounge) .label,
+.guest[data-page="home"] :is(.programme-intro,.lounge-story-heading,.booking-copy) h2 em,
+.guest[data-page="home"] .booking-copy .text-link { color: var(--brand-deep); }
+.guest[data-page="home"] .story-lounge {
+  grid-template-areas: "heading copy";
+  grid-template-rows: auto;
+}
+.guest[data-page="home"] :is(.lounge-story-copy,.booking-copy) p:not(.label) { color: var(--brand-ink); }
+.guest[data-page="home"] .story-lounge .label::before { background: var(--brand-teal); }
+.guest[data-page="home"] .programme-event {
+  background: var(--brand-cream);
+  border-color: #aacbd1;
+  box-shadow: 0 .45rem 1.2rem #07566613;
+}
+.guest[data-page="home"] .programme-event.is-today { border-color: var(--brand-deep); }
+.guest[data-page="home"] :is(.programme-day,.programme-time,.programme-description,.programme-type) { color: var(--brand-ink); }
+.guest[data-page="home"] .booking-form {
+  background: #e4f0f0;
+  border-color: #aacbd1;
+  border-top-color: var(--brand-teal);
+  color: var(--brand-ink);
+  color-scheme: light;
+}
+.guest[data-page="home"] .booking-form :is(input,textarea,select,.status) {
+  background: var(--brand-cream);
+  color: var(--brand-ink);
+}
+@media (max-width: 740px) {
+  .guest[data-page="home"] .guest-hero { grid-template-columns: minmax(0, 1fr); min-height: 0; }
+  .guest[data-page="home"] .hero-visual { grid-row: 1; height: clamp(12rem, 55vw, 20rem); }
+  .guest[data-page="home"] .hero-photo[src$="story-bilorb-exterior.jpg"] { object-position: center 9%; }
+  .guest[data-page="home"] .hero-copy { padding: 1.4rem var(--gutter) 1.65rem; }
+  .guest[data-page="home"] .hero-copy h1 { font-size: clamp(2.65rem, 9.6vw, 4.35rem); }
+  .guest[data-page="home"] .story-lounge { grid-template-areas: "heading" "copy"; }
+}

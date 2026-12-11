@@ -138,7 +138,7 @@ const receiptTokenPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const publishedImage = (bucket,name) => validImageName.test(name ?? '') ?
   config.url + featureMedia + '/public/' + bucket + '/' + name : '';
 const builtInHeroPhotos = [
-  'cocktail.webp','table-spread.webp','lounge-evening.webp','snooker-room.webp',
+  'story-bilorb-exterior.jpg','cocktail.webp','table-spread.webp','lounge-evening.webp','snooker-room.webp',
   'hero-suya.jpg','hero-mocktail.jpg'
 ];
 const heroPhotoUrl = (name) => builtInHeroPhotos.includes(name) ? '/' + name : publishedImage('homepage-media',name);
@@ -150,15 +150,11 @@ async function setupHeroSlideshow() {
   let photos = builtInHeroPhotos.map(heroPhotoUrl);
   try {
     const slides = await rows('homepage_hero_slides','published=eq.true&order=sort_order,id',{ token:null });
-    photos = slides.map(({ image_path }) => heroPhotoUrl(image_path)).filter(Boolean);
+    const published = slides.map(({ image_path }) => heroPhotoUrl(image_path)).filter(Boolean);
+    photos = Array.from(new Set([photos[0],...published]));
   } catch (error) {
     console.warn('Using built-in homepage photos.', error.message);
   }
-  if (!photos.length) {
-    visual.hidden = true;
-    return;
-  }
-
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   let index = 0;
   let version = 0;
