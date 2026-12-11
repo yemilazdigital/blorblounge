@@ -1389,6 +1389,31 @@
   font-weight: 750;
 }
 .password-input button:hover { background: var(--brand-deep); }
+.password-settings-heading {
+  padding: clamp(1rem, 4vw, 2.2rem);
+  border: 1px solid var(--brand-line);
+  border-radius: .85rem;
+  background: radial-gradient(ellipse at top right, var(--brand-deep), transparent 80%), var(--brand-night);
+}
+.password-settings-heading h2 { margin: 0 0 .4rem; }
+.password-settings-heading p { margin: 0; }
+.password-settings-card {
+  max-width: 36rem;
+  margin-top: .95rem;
+  padding: clamp(.95rem, 4vw, 1.65rem);
+  border: 1px solid var(--brand-line);
+  border-radius: .75rem;
+  background: var(--brand-canvas);
+}
+.password-settings-card h3 { margin: 0 0 .85rem; }
+.staff-content #panel .password-settings-card form { margin: 0; gap: .9rem; }
+.password-settings-card .password-input { border-color: #74939b; }
+.password-settings-card .password-input button { min-width: 4.5rem; border-color: var(--brand-line); }
+.password-settings-card :is(input,button) { min-height: 44px; }
+.password-settings-card .password-settings-hint { margin: -.55rem 0 0; color: var(--brand-muted); font-size: .875rem; }
+@media (max-width: 520px) {
+  .password-settings-card button[type="submit"] { width: 100%; }
+}
 .staff-footer {
   display: block;
   color: var(--brand-cream);

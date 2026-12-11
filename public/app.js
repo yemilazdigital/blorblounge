@@ -2771,12 +2771,29 @@ async function staffDashboard() {
       });
     },
     async 'Change password'() {
-      panel.innerHTML = '<h2>Change your password</h2><p>Choose a new password of at least 6 characters.</p>' +
+      const passwordField = (label,name,attributes) => '<div class="password-field"><label for="change-' + name + '">' +
+        label + '</label><div class="password-input"><input id="change-' + name + '" name="' + name +
+        '" type="password" required ' + attributes + '><button type="button" aria-controls="change-' + name +
+        '" aria-label="Show ' + label.toLowerCase() + '" data-password-label="' + label.toLowerCase() + '">Show</button></div></div>';
+      panel.innerHTML = '<div class="password-settings-heading"><h2>Change password</h2>' +
+        '<p>Update the password you use to sign in to the Team Portal.</p></div>' +
+        '<section class="password-settings-card" aria-labelledby="password-settings-title"><h3 id="password-settings-title">Update your password</h3>' +
         form('change-password',
-          input('Current password','current_password','type="password" autocomplete="current-password" required') +
-          input('New password','password','type="password" autocomplete="new-password" minlength="6" maxlength="72" required') +
-          input('Confirm new password','confirm_password','type="password" autocomplete="new-password" minlength="6" maxlength="72" required'),
-        'Update password');
+          passwordField('Current password','current_password','autocomplete="current-password"') +
+          passwordField('New password','password','autocomplete="new-password" minlength="6" maxlength="72" aria-describedby="new-password-hint"') +
+          '<p class="password-settings-hint" id="new-password-hint">Use at least 6 characters.</p>' +
+          passwordField('Confirm new password','confirm_password','autocomplete="new-password" minlength="6" maxlength="72"'),
+        'Update password') + '</section>';
+      const editor = select('#change-password');
+      for (const toggle of editor.querySelectorAll('[data-password-label]')) {
+        const field = editor.querySelector('#' + toggle.getAttribute('aria-controls'));
+        toggle.addEventListener('click',() => {
+          const show = field.type === 'password';
+          field.type = show ? 'text' : 'password';
+          toggle.textContent = show ? 'Hide' : 'Show';
+          toggle.setAttribute('aria-label',(show ? 'Hide ' : 'Show ') + toggle.dataset.passwordLabel);
+        });
+      }
       register('change-password', async ({ current_password,password,confirm_password }) => {
         if (password !== confirm_password) throw new Error('The new passwords do not match.');
         if (new TextEncoder().encode(password).length > 72) throw new Error('Use a password of at most 72 bytes.');
