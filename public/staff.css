@@ -203,14 +203,19 @@
   font-size: .85rem;
   font-weight: 700;
 }
-.staff-roster [data-action="change-role"] {
+.staff-account-actions { display: flex; flex-wrap: wrap; gap: .35rem; }
+.staff-account-status { font-size: .85rem; font-weight: 700; }
+.staff-account-status[data-status="active"] { color: #165949; }
+.staff-account-status[data-status="suspended"] { color: #82451d; }
+.staff-roster .staff-account-actions .button {
   background: transparent;
   color: var(--brand-deep);
   border: 1px solid var(--brand-line);
   padding: .35rem .55rem;
   font-size: .85rem;
 }
-.staff-roster [data-action="change-role"]:hover { background: var(--brand-mist); }
+.staff-roster .staff-account-actions .button:hover { background: var(--brand-mist); }
+.staff-roster .staff-account-actions [data-action="archive"] { color: #8b2924; }
 .team-workspace:has(.team-overview) #panel {
   padding: 0;
   border: 0;

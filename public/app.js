@@ -682,7 +682,7 @@ async function staffDashboard() {
       if (manager()) shortcuts.push(['Inventory','Manage stock','Check quantities and record stock movements.']);
       if (manager()) shortcuts.push(['Team Activity','Review team activity','See reports and handovers submitted by the team.']);
       if (manager()) shortcuts.push(['Reports','Business reports','Review sales and attendance totals.']);
-      if (admin()) shortcuts.push(['Access','Staff accounts','Register staff accounts or assign a job role.']);
+      if (manager()) shortcuts.push(['Access','Staff accounts','Edit staff details and manage account access.']);
       shortcuts.push(['Salary',admin() ? 'Staff payroll' : 'My salary',
         admin() ? 'Set salaries, record bonuses and review staff balances.' : 'View your salary, adjustments and payments.']);
       panel.innerHTML = '<div class="team-overview"><h2>' + text(job().title) + '</h2>' + dutyCard(shift) +
@@ -817,12 +817,12 @@ async function staffDashboard() {
       panel.innerHTML = '<h2>Waitress register</h2><p>Staff with the Waitress role appear here and in the sales dropdown automatically.</p>' +
         table(['Name','Status','Account','Actions'], list.map((w) => [
           text(w.name), w.active ? 'Active' : 'Inactive', w.staff_id ? 'Linked staff account' : 'Manual entry',
-          w.staff_id ? (admin() ? action('staff-access','Manage staff roles') : '') :
+          w.staff_id ? (manager() ? action('staff-access','Manage staff roles') : '') :
             action('rename','Rename',record(w.id)) + ' ' +
             action(w.active ? 'deactivate' : 'activate', w.active ? 'Deactivate' : 'Activate', record(w.id))
         ]));
       onActions(async ({ action: change, id }) => {
-        if (change === 'staff-access' && admin()) return navigate('Access');
+        if (change === 'staff-access' && manager()) return navigate('Access');
         const entry = list.find((w) => String(w.id) === id);
         if (!entry || entry.staff_id) return;
         if (change === 'rename') {
@@ -1161,33 +1161,43 @@ async function staffDashboard() {
     },
     async Access() {
       const people = await rows('staff_profiles', 'order=name');
-      const others = people.filter((person) => person.id !== profile.id);
-      const roleOptions = Object.entries(jobWorkspaces).map(([key,work]) => option(key,work.label));
+      const supervisoryRoles = ['admin','manager'];
+      const canManage = (person) => person.id !== profile.id && (admin() || !supervisoryRoles.includes(person.role));
+      const others = people.filter((person) => canManage(person) && person.status !== 'archived');
+      const roleOptions = Object.entries(jobWorkspaces).filter(([key]) => admin() || !supervisoryRoles.includes(key))
+        .map(([key,work]) => option(key,work.label));
+      const statusLabels = { active:'Active', suspended:'Suspended', archived:'Archived' };
+      const statusActions = { suspend:'Suspend', archive:'Archive', reinstate:'Reinstate' };
       const staffFields = (roleId) => input('Work email','work_email','type="email" maxlength="254" required') +
           input('Name','display_name','maxlength="100" required') +
           dropdown('Job role','access_role',roleOptions,roleId);
       panel.innerHTML = '<div class="staff-access-heading"><h2>Staff accounts and roles</h2>' +
-        '<a class="button" href="#staff-create-heading">Create account <span aria-hidden="true">↓</span></a></div>' +
+        (admin() ? '<a class="button" href="#staff-create-heading">Create account <span aria-hidden="true">↓</span></a>' : '') + '</div>' +
         '<section class="staff-access-card staff-roster" aria-labelledby="team-roster-heading"><div class="staff-roster-heading">' +
         '<h3 id="team-roster-heading">Team roster</h3><span>' + people.length + (people.length === 1 ? ' account' : ' accounts') + '</span></div>' +
-        table(['Staff member','Job role','Actions'],people.map((person) => [
+        table(['Staff member','Job role','Status','Actions'],people.map((person) => [
           '<strong>' + text(person.name) + '</strong>' + (person.id === profile.id ? ' <span class="staff-roster-self">(you)</span>' : ''),
           '<span class="staff-role-tag">' + text(jobWorkspaces[person.role]?.label || person.role) + '</span>',
-          person.id === profile.id ? '' : action('change-role','Change role',record(person.id))
+          '<span class="staff-account-status" data-status="' + text(person.status) + '">' + text(statusLabels[person.status]) + '</span>',
+          canManage(person) ? '<div class="staff-account-actions">' +
+            (person.status === 'archived' ? '' : action('edit-staff','Edit',record(person.id))) +
+            (person.status === 'active' ? action('suspend','Suspend',record(person.id)) : action('reinstate','Reinstate',record(person.id))) +
+            (person.status === 'archived' ? '' : action('archive','Archive',record(person.id))) + '</div>' : ''
         ])) + '</section>' +
-        '<div class="staff-access-tools"><section class="staff-access-card" aria-labelledby="staff-create-heading">' +
+        '<div class="staff-access-tools">' + (admin() ? '<section class="staff-access-card" aria-labelledby="staff-create-heading">' +
         '<h3 id="staff-create-heading">Create a staff account</h3><p>Set an initial password of at least 6 characters and share it privately with the staff member.</p>' +
         form('create-staff',staffFields('staff-create-role') +
           input('Initial password','password','type="password" autocomplete="new-password" minlength="6" maxlength="72" required'),
         'Create staff account') +
         '<details><summary>Link an existing account</summary><p>Use this for a confirmed sign-in that already exists in Supabase.</p>' +
-        form('staff-profile',staffFields('staff-link-role'),'Link staff account') + '</details></section>' +
+        form('staff-profile',staffFields('staff-link-role'),'Link staff account') + '</details></section>' : '') +
         (others.length ? '<section class="staff-access-card" aria-labelledby="staff-role-heading">' +
-          '<h3 id="staff-role-heading">Assign a job role</h3><p>The selected role controls which workspace sections the staff member can use.</p>' +
+          '<h3 id="staff-role-heading">Edit staff details</h3><p>Update a staff member’s display name or job role.</p>' +
           form('assign-job-role',
           dropdown('Staff member','person_id',others.map((person) => option(person.id,person.name))) +
-          dropdown('New job role','new_role',roleOptions),'Save role') + '</section>' : '') + '</div>';
-      register('create-staff', async (data) => {
+          input('Display name','display_name','maxlength="100" required') +
+          dropdown('Job role','new_role',roleOptions),'Save changes') + '</section>' : '') + '</div>';
+      if (admin()) register('create-staff', async (data) => {
         const auth = await getStaffSession();
         const response = await fetch('/api/staff-accounts', {
           method:'POST',
@@ -1199,21 +1209,36 @@ async function staffDashboard() {
           throw new Error(result.message || 'Staff account creation is unavailable on this deployment.');
         }
       }, 'Staff account created. They can sign in with their work email and initial password.');
-      register('staff-profile', (data) => rpc('register_staff',data), 'Staff account linked.');
+      if (admin()) register('staff-profile', (data) => rpc('register_staff',data), 'Staff account linked.');
+      const assignment = select('#assign-job-role');
       if (others.length) {
-        const assignment = select('#assign-job-role');
         const staffPicker = assignment.elements.person_id;
-        const rolePicker = assignment.elements.new_role;
         staffPicker.addEventListener('change', () => {
-          rolePicker.value = others.find((person) => person.id === staffPicker.value)?.role || '';
+          const person = others.find(({ id }) => id === staffPicker.value);
+          assignment.elements.display_name.value = person?.name || '';
+          assignment.elements.new_role.value = person?.role || '';
         });
-        onActions(({ id }) => {
-          staffPicker.value = id;
-          staffPicker.dispatchEvent(new Event('change'));
-          rolePicker.focus();
-        });
-        register('assign-job-role', ({person_id,new_role}) => update('staff_profiles',person_id,{role:new_role}), 'Role updated.');
+        register('assign-job-role', ({ person_id,display_name,new_role }) => rpc('manage_staff_account',{
+          target:person_id, operation:'edit', display_name, job_role:new_role
+        }), 'Staff details updated.');
       }
+      onActions(async ({ action: operation,id }) => {
+        const person = people.find((entry) => entry.id === id);
+        if (!person || !canManage(person)) return;
+        if (operation === 'edit-staff' && assignment) {
+          assignment.elements.person_id.value = id;
+          assignment.elements.person_id.dispatchEvent(new Event('change'));
+          assignment.elements.display_name.focus();
+          return;
+        }
+        const label = statusActions[operation];
+        if (!label) return;
+        const message = operation === 'reinstate' ? 'They will regain access to the Team Portal.' :
+          'They will lose access to the Team Portal and any open shift will close. Their records will be kept.';
+        if (!window.confirm(label + ' ' + person.name + '? ' + message)) return;
+        await rpc('manage_staff_account',{ target:id,operation });
+        if (session && current === 'Access') await show('Access','Account ' + { suspend:'suspended', archive:'archived', reinstate:'reinstated' }[operation] + '.');
+      });
     },
     async 'Change password'() {
       panel.innerHTML = '<h2>Change your password</h2><p>Choose a new password of at least 6 characters.</p>' +
@@ -1283,7 +1308,7 @@ async function staffDashboard() {
     if (handlesSales()) daily.push('Sales','Reservations');
     if (job().entries) daily.push('Work Log');
     const groups = [['Daily work',daily]];
-    if (manager()) groups.push(['Management',['Weekly Programme','Gallery','Team Activity','Waitresses','Inventory','Reports','Audit']]);
+    if (manager()) groups.push(['Management',['Weekly Programme','Gallery','Team Activity','Waitresses','Inventory','Reports','Audit',...(!admin() ? ['Access'] : [])]]);
     if (admin()) groups.push(['Administration',['Menu','Homepage','Hero photos','Access']]);
     groups.push(['Account',['Salary','Change password']]);
     tabs.innerHTML = groups.map(([label,views]) => '<div class="team-nav-group"><p>' + label + '</p>' +
@@ -1332,6 +1357,11 @@ async function staffDashboard() {
   async function getAccount(auth) {
     const [account] = await rows('staff_profiles','id=eq.' + encodeURIComponent(auth.user.id),{ token:auth.access_token });
     if (!account) throw new Error('This account needs a staff profile. Contact your administrator.');
+    if (account.status === 'suspended' || account.status === 'archived') {
+      const error = new Error('Your staff access is inactive. Contact your administrator or manager.');
+      error.inactiveStaff = true;
+      throw error;
+    }
     return account;
   }
 
@@ -1369,7 +1399,10 @@ async function staffDashboard() {
       const account = await getAccount(auth);
       if (session) await openDashboard(account);
     } catch (error) {
-      if (session) showSignIn('Could not restore your session. Refresh to try again, or sign in.');
+      if (error.inactiveStaff) {
+        await withSessionLock(() => saveSession(null));
+        showSignIn(error.message);
+      } else if (session) showSignIn('Could not restore your session. Refresh to try again, or sign in.');
     }
   }
 }
