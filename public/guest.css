@@ -1112,20 +1112,28 @@
 .guest[data-page="home"] .hero-actions .bright { background: var(--brand-cream); color: var(--brand-ink); }
 .guest[data-page="home"] .hero-actions .bright:hover { background: white; }
 
-.guest[data-page="home"] :is(.home-food,.weekly-programme,.programme-fallback,.guest-booking,.story-games,.story-lounge) {
+.guest[data-page="home"] :is(.weekly-programme,.programme-fallback,.story-lounge) {
   color: var(--brand-ink);
   border-color: #bdd2d5;
 }
-.guest[data-page="home"] :is(.home-food,.programme-fallback,.guest-booking,.story-lounge) { background: var(--brand-cream); }
-.guest[data-page="home"] :is(.weekly-programme,.story-games) { background: #dceff1; }
-.guest[data-page="home"] :is(.home-food,.guest-booking,.story-games,.story-lounge) .label,
-.guest[data-page="home"] :is(.programme-intro,.lounge-story-heading,.booking-copy) h2 em,
-.guest[data-page="home"] .booking-copy .text-link { color: var(--brand-deep); }
+.guest[data-page="home"] :is(.programme-fallback,.story-lounge) { background: var(--brand-cream); }
+.guest[data-page="home"] .weekly-programme { background: #dceff1; }
+.guest[data-page="home"] .story-lounge .label,
+.guest[data-page="home"] :is(.programme-intro,.lounge-story-heading) h2 em { color: var(--brand-deep); }
+.guest[data-page="home"] :is(.home-food,.story-games,.guest-booking) {
+  background: var(--brand-canvas);
+  color: var(--brand-cream);
+}
+.guest[data-page="home"] :is(.home-food,.story-games,.guest-booking) .label,
+.guest[data-page="home"] .booking-copy :is(h2 em,.text-link) { color: #a7e3ed; }
+.guest[data-page="home"] :is(.home-food,.story-games,.guest-booking) p:not(.label) { color: var(--brand-muted); }
+.guest[data-page="home"] :is(.home-food,.story-games) .story-media { border: 1px solid var(--brand-line); }
+.guest[data-page="home"] .guest-booking { border-color: var(--brand-line); }
 .guest[data-page="home"] .story-lounge {
   grid-template-areas: "heading copy";
   grid-template-rows: auto;
 }
-.guest[data-page="home"] :is(.lounge-story-copy,.booking-copy) p:not(.label) { color: var(--brand-ink); }
+.guest[data-page="home"] .lounge-story-copy p:not(.label) { color: var(--brand-ink); }
 .guest[data-page="home"] .story-lounge .label::before { background: var(--brand-teal); }
 .guest[data-page="home"] .programme-event {
   background: var(--brand-cream);
@@ -1135,15 +1143,14 @@
 .guest[data-page="home"] .programme-event.is-today { border-color: var(--brand-deep); }
 .guest[data-page="home"] :is(.programme-day,.programme-time,.programme-description,.programme-type) { color: var(--brand-ink); }
 .guest[data-page="home"] .booking-form {
-  background: #e4f0f0;
-  border-color: #aacbd1;
+  background: var(--brand-surface);
+  border-color: var(--brand-line);
   border-top-color: var(--brand-teal);
-  color: var(--brand-ink);
-  color-scheme: light;
+  color-scheme: dark;
 }
-.guest[data-page="home"] .booking-form :is(input,textarea,select,.status) {
-  background: var(--brand-cream);
-  color: var(--brand-ink);
+.guest[data-page="home"] .booking-form :is(input,textarea,select) {
+  background: var(--brand-canvas);
+  border-color: #74939b;
 }
 @media (max-width: 740px) {
   .guest[data-page="home"] .guest-hero { grid-template-columns: minmax(0, 1fr); min-height: 0; }
