@@ -126,6 +126,50 @@ async function uploadDisplayImage(bucket, file) {
   return name;
 }
 
+const galleryBucket = 'gallery-media';
+const galleryLimit = 20;
+const galleryQuery = 'order=created_at.desc,slot.desc';
+
+async function compressGalleryPhoto(file) {
+  if (!imageTypes[file?.type] || !file.size || file.size > 20 * 1024 * 1024) {
+    throw new Error('Choose a JPEG, PNG or WebP photo up to 20 MB.');
+  }
+  const image = await createImageBitmap(file).catch(() => {
+    throw new Error('This photo could not be opened. Try another image.');
+  });
+  try {
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('2d');
+    for (const [edge,quality] of [[1440,.8],[1440,.62],[1080,.66],[800,.55],[560,.48]]) {
+      const scale = Math.min(1,edge / Math.max(image.width,image.height));
+      canvas.width = Math.max(1,Math.round(image.width * scale));
+      canvas.height = Math.max(1,Math.round(image.height * scale));
+      context.drawImage(image,0,0,canvas.width,canvas.height);
+      const compressed = await new Promise((resolve) => canvas.toBlob(resolve,'image/webp',quality));
+      if (compressed?.type !== 'image/webp') break;
+      if (compressed.size <= 400000) return new File([compressed],'gallery-photo.webp',{ type:compressed.type });
+    }
+    throw new Error('This browser could not compress the photo. Try another photo or use Chrome or Edge.');
+  } finally {
+    image.close();
+  }
+}
+
+async function loadGuestGallery() {
+  const gallery = select('#guest-gallery');
+  try {
+    const photos = await rows('gallery_photos',galleryQuery,{ token:null });
+    gallery.innerHTML = photos.length ? '<ul class="gallery-grid">' + photos.map((photo) =>
+      '<li><figure><img src="' + text(publishedImage(galleryBucket,photo.image_path)) +
+      '" alt="" loading="lazy" decoding="async"><figcaption>' + text(photo.description) +
+      '</figcaption></figure></li>').join('') + '</ul>' : '<p>The gallery will appear here once we add photos.</p>';
+  } catch {
+    gallery.textContent = 'The gallery is temporarily unavailable.';
+  } finally {
+    gallery.setAttribute('aria-busy','false');
+  }
+}
+
 function featureMarkup(display) {
   const layout = Object.hasOwn(featureLayouts, display.feature_layout) ? display.feature_layout : 'image-right';
   const theme = Object.hasOwn(featureThemes, display.feature_theme) ? display.feature_theme : 'teal';
@@ -216,32 +260,41 @@ async function loadWeeklyProgramme() {
   }
 }
 
-function setupHomeNavigation() {
-  const header = select('.home-header');
-  const toggle = select('.home-menu-toggle');
-  const nav = select('#home-navigation');
-  if (!header || !toggle || !nav) return;
-  const label = toggle.querySelector('.home-menu-label');
-  function setExpanded(open) {
-    toggle.setAttribute('aria-expanded', String(open));
-    label.textContent = open ? 'Close' : 'Menu';
-  }
-  toggle.hidden = false;
-  header.classList.add('has-menu-toggle');
-  toggle.addEventListener('click', () => setExpanded(toggle.getAttribute('aria-expanded') !== 'true'));
-  header.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape' || toggle.getAttribute('aria-expanded') !== 'true') return;
-    event.preventDefault();
-    setExpanded(false);
-    toggle.focus();
+function setupGuestNavigation() {
+  const header = select('.guest-header');
+  if (!header || typeof globalThis.HTMLDialogElement?.prototype.showModal !== 'function') return;
+  const links = [
+    ['Home','/','home'], ['Our story','/#the-lounge'], ['What’s on','/#whats-on'],
+    ['Food & drinks','/menu/','menu'], ['Game House','/games/','games'],
+    ['Gallery','/gallery/','gallery'], ['Location','/visit/#location'], ['Contact','/visit/','visit']
+  ];
+  header.insertAdjacentHTML('beforeend','<button class="guest-menu-toggle" type="button" aria-haspopup="dialog" ' +
+    'aria-controls="guest-navigation" aria-expanded="false"><span class="guest-menu-icon" aria-hidden="true"></span>Menu</button>');
+  header.insertAdjacentHTML('afterend','<dialog id="guest-navigation" class="guest-drawer" aria-labelledby="guest-drawer-title">' +
+    '<div class="guest-drawer-top"><h2 id="guest-drawer-title">Explore BilorB</h2>' +
+    '<form method="dialog"><button type="submit" aria-label="Close menu" autofocus>×</button></form></div>' +
+    '<nav aria-label="Guest navigation">' + links.map(([label,href,activePage]) =>
+      '<a href="' + href + '"' + (page === activePage ? ' aria-current="page"' : '') + '>' + text(label) + '</a>'
+    ).join('') + '</nav><a class="button bright" href="/#book">Book a table</a></dialog>');
+  const toggle = header.querySelector('.guest-menu-toggle');
+  const drawer = select('#guest-navigation');
+  header.classList.add('has-guest-drawer');
+  toggle.addEventListener('click', () => {
+    drawer.showModal();
+    toggle.setAttribute('aria-expanded','true');
   });
-  nav.addEventListener('click', (event) => {
-    if (event.target.closest('a')) setExpanded(false);
+  drawer.addEventListener('close', () => toggle.setAttribute('aria-expanded','false'));
+  drawer.addEventListener('click', (event) => {
+    if (event.target === drawer || event.target.closest('a')) drawer.close();
+  });
+  matchMedia('(min-width: 901px)').addEventListener('change', ({ matches }) => {
+    if (matches && drawer.open) drawer.close();
   });
 }
 
+setupGuestNavigation();
+
 if (page === 'home') {
-  setupHomeNavigation();
   void setupHeroSlideshow();
   void loadHomepageDisplay();
   void loadWeeklyProgramme();
@@ -740,6 +793,45 @@ async function staffDashboard() {
         editor.elements.name.focus();
       });
     },
+    async Gallery() {
+      const photos = await rows('gallery_photos',galleryQuery);
+      panel.innerHTML = '<h2>Gallery</h2><p>' + photos.length + ' of ' + galleryLimit + ' photos used.</p>' +
+        (photos.length < galleryLimit ? '<p>JPEG, PNG and WebP photos are resized and compressed before upload.</p>' +
+          form('gallery-upload',input('Photo','photo','type="file" accept="image/jpeg,image/png,image/webp" required') +
+            input('Photo caption','description','maxlength="160" required'),'Upload photo') :
+          '<p>Remove a photo to free space for a new one.</p>') +
+        (photos.length ? '<ul class="gallery-admin-grid">' + photos.map((photo) =>
+          '<li><img src="' + text(publishedImage(galleryBucket,photo.image_path)) + '" alt="" loading="lazy">' +
+          '<p>' + text(photo.description) + '</p>' +
+          action('remove-gallery-photo','Remove photo',record(photo.slot)) + '</li>').join('') + '</ul>' : '');
+      const editor = select('#gallery-upload');
+      if (editor) {
+        let uploaded;
+        register(editor.id,async ({ description }) => {
+          description = description.trim();
+          if (!description) throw new Error('Add a caption before uploading.');
+          const file = editor.elements.photo.files[0];
+          if (!uploaded || uploaded.file !== file) {
+            const compressed = await compressGalleryPhoto(file);
+            uploaded = { file, path:await uploadDisplayImage(galleryBucket,compressed) };
+          }
+          await rpc('add_gallery_photo',{ photo_path:uploaded.path, photo_description:description });
+        },'Photo added to the public gallery.');
+      }
+      onActions(async ({ id }) => {
+        const photo = photos.find(({ slot }) => String(slot) === id);
+        if (!photo || !window.confirm('Remove this photo from the public gallery?')) return;
+        await api('/rest/v1/gallery_photos?slot=eq.' + encodeURIComponent(id) +
+          '&image_path=eq.' + encodeURIComponent(photo.image_path),{ method:'DELETE' });
+        let message = 'Photo removed from the public gallery.';
+        try {
+          await api(featureMedia + '/' + galleryBucket,{ method:'DELETE',body:{ prefixes:[photo.image_path] } });
+        } catch {
+          message += ' The stored file could not be cleaned up.';
+        }
+        if (session && current === 'Gallery') await show('Gallery',message);
+      });
+    },
     async 'Hero photos'() {
       const slides = await rows('homepage_hero_slides','order=sort_order,id');
       const photoField = (label, required = '') => input(label,'picture',
@@ -918,7 +1010,7 @@ async function staffDashboard() {
     if (handlesSales()) daily.push('Sales','Reservations');
     if (job().entries) daily.push('Work Log');
     const groups = [['Daily work',daily]];
-    if (manager()) groups.push(['Management',['Weekly Programme','Team Activity','Waitresses','Inventory','Reports','Audit']]);
+    if (manager()) groups.push(['Management',['Weekly Programme','Gallery','Team Activity','Waitresses','Inventory','Reports','Audit']]);
     if (admin()) groups.push(['Administration',['Menu','Homepage','Hero photos','Access']]);
     groups.push(['Account',['Change password']]);
     tabs.innerHTML = groups.map(([label,views]) => '<div class="team-nav-group"><p>' + label + '</p>' +
@@ -942,4 +1034,5 @@ async function staffDashboard() {
 }
 
 if (page === 'menu') void loadGuestMenu();
+if (page === 'gallery') void loadGuestGallery();
 if (page === 'staff') void staffDashboard();

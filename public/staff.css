@@ -79,6 +79,16 @@
   border-radius: .4rem;
   margin-block: .75rem;
 }
+.gallery-admin-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(100%,13rem),1fr));
+  gap: .9rem;
+  list-style: none;
+  margin: 1rem 0 0;
+  padding: 0;
+}
+.gallery-admin-grid li { padding: .75rem; border: 1px solid var(--brand-line); border-radius: .6rem; overflow-wrap: anywhere; }
+.gallery-admin-grid img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: .4rem; }
 .staff-content #tabs { gap: .6rem; margin-bottom: 1rem; padding: .35rem; }
 .staff-content .table-wrap { border: 1px solid var(--brand-line); border-radius: .35rem; }
 .staff-content th { background: var(--brand-mist); }
