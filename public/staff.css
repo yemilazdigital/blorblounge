@@ -84,7 +84,7 @@
   content: '';
   width: 1.3rem;
   height: 2px;
-  background: var(--brand-accent);
+  background: var(--brand-champagne);
 }
 .staff-banner-mark {
   display: grid;
@@ -600,7 +600,7 @@
 .inventory-heading {
   padding: clamp(1.15rem, 3.5vw, 2.15rem);
   border-radius: .95rem;
-  border-top: 2px solid var(--brand-accent);
+  border-top: 2px solid var(--brand-champagne);
   background: radial-gradient(ellipse at top right, #0b6576, transparent 72%), var(--brand-night);
   color: var(--brand-cream);
 }
@@ -714,8 +714,7 @@
   padding-block: .7rem;
   background: linear-gradient(120deg, var(--brand-deep), var(--brand-night));
   color: var(--brand-cream);
-  border-top: 2px solid var(--brand-accent);
-  border-bottom: 1px solid #c6ebef40;
+  border-bottom: 2px solid var(--brand-champagne);
 }
 .staff-header-inner {
   display: flex;
@@ -794,7 +793,7 @@
   display: block;
   color: var(--brand-cream);
   background: radial-gradient(ellipse at top right, #006f82, transparent 68%), var(--brand-night);
-  border-top: 2px solid var(--brand-accent);
+  border-top: 2px solid var(--brand-champagne);
   padding-block: clamp(1.1rem, 3vw, 2rem) .65rem;
 }
 .staff-footer-main, .staff-footer-meta {
@@ -835,7 +834,7 @@
   border-radius: .45rem;
   font-size: .875rem;
 }
-.staff-footer-links a span { color: var(--brand-accent); }
+.staff-footer-links a span { color: var(--brand-champagne); }
 .staff-footer-links a:hover { background: #e8f9f51a; }
 .staff-footer a:focus-visible { outline-color: var(--brand-accent); }
 .staff-footer-meta {

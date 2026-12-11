@@ -11,7 +11,7 @@
   gap: .65rem;
   margin-bottom: 1rem;
   padding: .6rem .9rem;
-  border-radius: .55rem;
+  border-radius: .55rem; border-bottom: 2px solid var(--brand-champagne);
   background: var(--brand-deep);
   color: var(--brand-cream);
   font-weight: 750;
@@ -99,6 +99,7 @@
   --brand-ink: #142428;
   --brand-cream: #f7f3e7;
   --brand-accent: #f7f3e7;
+  --brand-champagne: #c5a46b;
   --brand-mist: #e3f2f4;
   --brand-line: #a9c9cf;
 }
