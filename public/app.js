@@ -1485,6 +1485,10 @@ async function staffDashboard() {
           dropdown('Category','category_id',categories.map((category) => option(category.id,category.name))) +
           nameField() + input('Description','description','maxlength="500"') +
           input('Price (NGN)','price','type="number" min="0" max="9999999999.99" step="0.01" required') +
+          '<fieldset id="menu-opening-stock" class="sale-items"><legend>Opening stock</legend>' +
+          dropdown('Stock unit','stock_unit',['Units','Bottles','Cans','Packs','Pieces','Portions'].map((unit) => option(unit,unit))) +
+          input('Quantity on hand','opening_quantity','type="number" min="0" max="999999999.999" step="0.001" value="0" required') +
+          '<p>Each sale deducts one stock unit per item sold. Use zero to keep the current unit and balance if matching inventory already exists.</p></fieldset>' +
           input('Item photo (optional)','photo','type="file" accept="image/jpeg,image/png,image/webp"') +
           '<p id="menu-photo-note" hidden></p><label id="menu-photo-remove" class="check" hidden><input name="remove_photo" type="checkbox"> Remove current photo</label>' +
           '<label class="check"><input name="available" type="checkbox" checked> Show on guest menu</label>', 'Save menu item') +
@@ -1501,7 +1505,7 @@ async function staffDashboard() {
       register('category',({ name }) => insert('menu_categories',{ name:name.trim() }),'Category added.');
       let selected;
       let upload;
-      register('item',async ({ photo,remove_photo,...data }) => {
+      register('item',async ({ photo,remove_photo,stock_unit,opening_quantity,...data }) => {
         const item = { ...data, name:data.name.trim(), available:data.available === 'on' };
         if (photo?.size) {
           if (!upload || photo.name !== upload.file.name || photo.size !== upload.file.size ||
@@ -1512,14 +1516,24 @@ async function staffDashboard() {
         } else if (remove_photo === 'on' && selected?.photo_path) {
           item.photo_path = null;
         }
-        if (selected) await update('menu_items',selected.id,item);
-        else await insert('menu_items',item);
+        if (selected) {
+          await update('menu_items',selected.id,item);
+          return;
+        }
+        await rpc('create_menu_item_with_stock',{
+          category:Number(item.category_id), item_name:item.name, item_description:item.description,
+          item_price:Number(item.price), visible:item.available, stock_unit,
+          opening_quantity:Number(opening_quantity), menu_photo:item.photo_path ?? null
+        });
+        return 'Menu item saved and linked to Inventory.';
       },'Menu item saved.');
       onActions(async ({ action: change, id }) => {
         const editor = select('#item');
+        const stockFields = select('#menu-opening-stock');
         if (change === 'cancel') {
           selected = upload = undefined;
           editor.reset();
+          stockFields.hidden = stockFields.disabled = false;
           select('#menu-photo-note').hidden = true;
           select('#menu-photo-remove').hidden = true;
           select('#menu-cancel').hidden = true;
@@ -1541,6 +1555,7 @@ async function staffDashboard() {
           return;
         }
         selected = item;
+        stockFields.hidden = stockFields.disabled = true;
         upload = undefined;
         for (const key of ['category_id','name','description','price']) editor.elements[key].value = item[key];
         editor.elements.available.checked = item.available;
