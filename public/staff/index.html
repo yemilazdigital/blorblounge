@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#006b7d">
+  <meta name="theme-color" content="#141b1e">
   <title>BiLORB Team Portal</title>
   <link rel="icon" type="image/svg+xml" href="/bilorb-mark.svg">
-  <link rel="stylesheet" href="/style.css?v=20261211-near-black">
-  <link rel="stylesheet" id="staff-styles" href="/staff.css?v=20261211-near-black">
+  <link rel="stylesheet" href="/style.css?v=20261211-dark-biLORB">
+  <link rel="stylesheet" id="staff-styles" href="/staff.css?v=20261211-dark-biLORB">
   <script type="module" src="/app.js?v=20261211-overview"></script>
 </head>
 <body data-page="staff">
@@ -23,13 +23,13 @@
   </header>
   <main id="main">
     <div class="page-heading staff-banner">
-      <div><p class="label"><span class="brand-name-case">BiLORB</span> Operations</p><h1>Team Portal</h1><p id="identity"></p></div>
+      <div><p class="label"><span class="brand-name-case">BiLORB</span> Operations</p><h1>Team Portal</h1><p class="staff-login-intro">Access your shifts, sales, and team tools.</p><p id="identity"></p></div>
       <span class="staff-banner-mark"><img src="/bilorb-mark.svg" width="122" height="122" alt=""></span>
     </div>
     <div class="section staff-content">
       <p id="staff-status" class="status" role="status"></p>
       <form id="login" class="login">
-        <h2>Team sign-in</h2>
+        <div class="staff-login-heading"><h2>Team sign-in</h2><p>Use your BiLORB staff account to continue.</p></div>
         <label>Work email<input name="email" type="email" autocomplete="username" required></label>
         <div class="password-field">
           <label for="team-password">Password</label>
