@@ -140,7 +140,7 @@
   border-radius: clamp(.65rem, 2vw, 1.3rem);
   box-shadow: 0 1.1rem 2.7rem #021e2970;
 }
-.story-lounge .story-media img { aspect-ratio: 5 / 4; }
+.story-lounge .story-media img { aspect-ratio: 1; object-position: center top; }
 .lounge-story-copy { grid-area: copy; align-self: start; }
 .lounge-story-copy p {
   max-width: 54ch;
@@ -165,7 +165,7 @@
     grid-template-areas: "heading" "photo" "copy";
     padding-block: clamp(2.4rem, 7vw, 4rem);
   }
-  .story-lounge .story-media img { aspect-ratio: 16 / 10; }
+  .story-lounge .story-media img { aspect-ratio: 4 / 5; }
 }
 @media (max-width: 480px) {
   .lounge-story-copy .button { width: 100%; }
