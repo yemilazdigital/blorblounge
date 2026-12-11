@@ -1529,20 +1529,26 @@ async function staffDashboard() {
         } finally { saving.delete(id); }
       });
     },
-    async 'Waitstaff Register'() {
+    async 'Waitstaff Roster'() {
+      const request = generation;
       const list = await rows('waitresses', 'order=name');
+      if (request !== generation || !session) return;
       const active = list.filter((entry) => entry.active).length;
-      panel.innerHTML = '<div class="server-heading"><h2>Waitstaff Register</h2>' +
-        '<p>Active entries appear in the Sales dropdown. Staff with the Waitstaff role are added automatically.</p></div>' +
+      panel.innerHTML = '<div class="server-heading"><div><h2>Waitstaff roster</h2>' +
+        '<p>See who’s available in Sales. Staff with the Waitstaff role are added automatically.</p></div>' +
+        (handlesSales() ? action('open-sales','Open Sales') : '') + '</div>' +
         '<dl class="server-totals"><div><dt>Active in Sales</dt><dd>' + active +
         '</dd></div><div><dt>Inactive</dt><dd>' + (list.length - active) + '</dd></div></dl>' +
+        '<h3 class="server-roster-title">Team members</h3>' +
         (list.length ? '<ul class="server-roster" aria-label="Waitstaff entries">' + list.map((entry) => {
           const account = entry.staff_id ? 'Linked staff account' : 'Manual entry';
           const state = entry.active ? 'Active' : 'Inactive';
-          return '<li class="server-card" data-search-text="' + text([entry.name,account,state].join(' ')) + '">' +
+          return '<li class="server-card" data-active="' + Boolean(entry.active) + '" data-search-text="' +
+            text([entry.name,account,state].join(' ')) + '">' +
             '<div class="server-card-main"><div><h3>' + text(entry.name) + '</h3><p>' + account + '</p></div>' +
             '<span class="server-status' + (entry.active ? ' is-active' : '') + '">' + state + '</span></div>' +
             '<div class="server-actions">' +
+            (entry.active && handlesSales() ? action('waitstaff-sale','Record a sale',record(entry.id)) : '') +
             (entry.staff_id ? action('staff-access','Manage staff account') :
               action('rename','Rename',record(entry.id)) +
               action(entry.active ? 'deactivate' : 'activate',entry.active ? 'Deactivate' : 'Activate',record(entry.id))) +
@@ -1551,15 +1557,26 @@ async function staffDashboard() {
               form('server-rename-' + text(entry.id),input('New name','name','maxlength="100" required value="' +
                 text(entry.name) + '"'),'Save name') + action('cancel-rename','Cancel',record(entry.id)) + '</div>' : '') +
             '</li>';
-        }).join('') + '</ul>' : '<p>No waitstaff entries yet. An admin can assign the Waitstaff role in Staff Accounts and Roles.</p>');
+        }).join('') + '</ul>' : '<p>No waitstaff entries yet. An admin can assign the Waitstaff role in Staff Accounts.</p>');
       const roster = panel.querySelector('.server-roster');
       addListSearch(roster,roster?.children,'Search waitstaff');
       for (const entry of list.filter(({ staff_id }) => !staff_id)) {
         register('server-rename-' + entry.id, ({ name }) => update('waitresses',entry.id,{ name:name.trim() }), 'Waitstaff name updated.');
       }
       onActions(async ({ action: change, id }) => {
+        if (change === 'open-sales' && handlesSales()) return navigate('Sales');
         if (change === 'staff-access' && manager()) return navigate('Staff Accounts');
         const entry = list.find((w) => String(w.id) === id);
+        if (change === 'waitstaff-sale') {
+          if (!entry?.active || !handlesSales()) return;
+          const navigation = navigate('Sales');
+          const salesRequest = generation;
+          await navigation;
+          if (!session || generation !== salesRequest || current !== 'Sales') return;
+          const picker = panel.querySelector('#sale select[name="waitress_id"]');
+          if (picker && Array.from(picker.options).some(({ value }) => value === id)) picker.value = id;
+          return;
+        }
         if (!entry || entry.staff_id) return;
         if (change === 'rename' || change === 'cancel-rename') {
           const editor = document.getElementById('server-editor-' + id);
@@ -1570,8 +1587,9 @@ async function staffDashboard() {
           } else editor.querySelector('input').focus();
           return;
         }
+        if (change !== 'activate' && change !== 'deactivate') return;
         await update('waitresses', id, { active: change === 'activate' });
-        if (session && current === 'Waitstaff Register') await show('Waitstaff Register','Waitstaff entry updated.');
+        if (request === generation && session) await show('Waitstaff Roster','Waitstaff entry updated.');
       });
     },
     async Inventory() {
@@ -2046,7 +2064,7 @@ async function staffDashboard() {
       const names = new Map(people.map((person) => [person.id,person.name]));
       const entities = {
         staff_profiles:'Staff accounts', menu_categories:'Menu categories', menu_items:'Menu items',
-        reservations:'Reservations', waitresses:'Waitstaff Register', sales:'Sales', shifts:'Attendance',
+        reservations:'Reservations', waitresses:'Waitstaff Roster', sales:'Sales', shifts:'Attendance',
         inventory:'Inventory', stock_movements:'Stock movements', job_logs:'Work logs',
         homepage_display:'Homepage display', homepage_hero_slides:'Hero photos', weekly_programme:'Weekly programme'
       };
@@ -2701,7 +2719,7 @@ async function staffDashboard() {
     if (handlesSales()) daily.push('Sales','Reservations');
     if (job().entries) daily.push('Work Log');
     const groups = [['Daily work',daily]];
-    if (manager()) groups.push(['Management',['Weekly Programme','Gallery','Team Updates','Waitstaff Register','Inventory','Reports','Audit',...(!admin() ? ['Staff Accounts'] : [])]]);
+    if (manager()) groups.push(['Management',['Weekly Programme','Gallery','Team Updates','Waitstaff Roster','Inventory','Reports','Audit',...(!admin() ? ['Staff Accounts'] : [])]]);
     if (admin()) groups.push(['Administration',['Menu','Homepage','Hero photos','Staff Accounts','Payroll']]);
     groups.push(['Account',admin() ? ['Change password'] : ['Payroll','Change password']]);
     tabs.innerHTML = groups.map(([label,views]) => '<div class="team-nav-group"><p>' + label + '</p>' +
@@ -2716,7 +2734,7 @@ async function staffDashboard() {
       Sales:'record payment till', Reservations:'booking table guest', 'Work Log':'handover shift notes',
       'Table Orders':'guest orders table QR code scan',
       'Weekly Programme':'events schedule', Gallery:'photos captions', 'Team Updates':'staff handovers activity work logs',
-      'Waitstaff Register':'server waiter waitress table service', Inventory:'stock goods quantities', Reports:'business revenue',
+      'Waitstaff Roster':'register server waiter waitress table service', Inventory:'stock goods quantities', Reports:'business revenue',
       Audit:'changes history', Menu:'food drinks prices', Homepage:'public display announcements',
       'Hero photos':'header slideshow pictures', 'Staff Accounts':'access team roster job roles permissions',
       Payroll:'my pay salary wages bonus debt payment', 'Change password':'account security'
