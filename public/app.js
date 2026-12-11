@@ -904,21 +904,28 @@ async function staffDashboard() {
       shortcuts.push(['Messages','Staff messages','Send private updates to selected coworkers.']);
       if (handlesSales()) shortcuts.unshift(['Sales','Record a sale','Record a payment and select who served the table.']);
       if (job().entries) shortcuts.unshift(['Work Log','Open work log',job().guidance || 'Record a shift update, issue, or handover.']);
-      if (manager()) shortcuts.push(['Inventory','Manage stock','Check quantities and record stock movements.']);
-      if (manager()) shortcuts.push(['Team Activity','Review team activity','See reports and handovers submitted by the team.']);
-      if (manager()) shortcuts.push(['Reports','Business reports','Review sales and attendance totals.']);
-      if (manager()) shortcuts.push(['Access','Staff accounts','Edit staff details and manage account access.']);
-      shortcuts.push(['Salary',admin() ? 'Staff payroll' : 'My salary',
-        admin() ? 'Set salaries, record bonuses and review staff balances.' : 'View your salary, adjustments and payments.']);
+      if (!admin()) shortcuts.push(['Salary','My salary','View your salary, adjustments and payments.']);
+      const management = manager() ? [
+        ['Inventory','Manage stock','Check quantities and record stock movements.'],
+        ['Team Activity','Review team activity','See reports and handovers submitted by the team.'],
+        ['Reports','Business reports','Review sales and attendance totals.'],
+        ['Access','Staff accounts','Edit staff details and manage account access.']
+      ] : [];
+      if (admin()) management.push(['Salary','Staff payroll','Set salaries, record bonuses and review staff balances.']);
+      const shortcutGroup = (heading,links,featured = false) =>
+        '<section class="team-shortcut-group"><h3 class="team-shortcuts-title">' + text(heading) +
+        '</h3><div class="team-shortcuts">' + links.map(([view,title,description],index) =>
+          '<button class="team-shortcut' + (featured && index === 0 ? ' team-shortcut-featured' : '') +
+          '" type="button" data-action="open" data-view="' + text(view) +
+          '"><span class="team-shortcut-copy"><strong>' + text(title) + '</strong><span>' + text(description) +
+          '</span></span><span class="team-shortcut-arrow" aria-hidden="true">→</span></button>').join('') +
+        '</div></section>';
       panel.innerHTML = '<div class="team-overview"><h2>' + text(job().title) + '</h2>' + dutyCard(shift) +
         (restock.length ? '<aside class="inventory-alert"><div><strong>Stock needs attention</strong>' +
           '<p>At least one item is running low or out of stock.</p></div>' +
           action('review-stock','Review stock') + '</aside>' : '') +
-        '<h3 class="team-shortcuts-title">Quick actions</h3><div class="team-shortcuts">' +
-        shortcuts.map(([view,title,description]) => '<button class="team-shortcut" type="button" data-action="open" data-view="' +
-          text(view) + '"><span class="team-shortcut-copy"><strong>' + text(title) + '</strong><span>' +
-          text(description) + '</span></span><span class="team-shortcut-arrow" aria-hidden="true">→</span></button>').join('') +
-        '</div></div>';
+        shortcutGroup('Quick actions',shortcuts,true) +
+        (management.length ? shortcutGroup('Management',management) : '') + '</div>';
       onActions((data) => {
         if (data.action === 'review-stock') {
           inventoryFilter = 'attention';
