@@ -924,19 +924,75 @@ async function staffDashboard() {
       }
     },
     async Reports() {
-      panel.innerHTML = '<h2>Daily business report</h2>' + form('report',dateField('Business date (Ibadan)','day'),'Run report') + '<div id="report-results" aria-live="polite"></div>';
-      const run = async ({ day }) => {
-        const report = await rpc('daily_report',{ day });
-        const metrics = [['Revenue',money.format(report.revenue)],['Sales',report.sales],['Voided sales',report.voids],
-          ['Confirmed reservations',report.reservations],['Staff shifts started', report.shifts]];
-        select('#report-results').innerHTML = '<h3>' + text(day) + '</h3><div class="cards">' +
-          metrics.map(([label,value]) => '<div class="card">' + text(label) + '<strong>' + text(value) + '</strong></div>').join('') +
-          '</div><h3>Sales by waitress</h3>' + table(['Waitress','Sales','Revenue'],report.waitresses.map((w) => [
-            text(w.name),text(w.sales),money.format(w.revenue)
-          ]));
-        addTableSearch(select('#report-results .table-wrap'),'Search sales by waitress');
+      const today = localDay();
+      const dateLabel = new Intl.DateTimeFormat('en-NG',{ dateStyle:'medium',timeZone:'UTC' });
+      const dateText = (day) => dateLabel.format(new Date(day + 'T00:00:00Z'));
+      const number = new Intl.NumberFormat('en-NG');
+      const metricColumns = ['Net sales (NGN)','Recorded sales','Voided sales','Confirmed reservations','Staff shifts started'];
+      const counts = (r) => [r.sales,r.voids,r.reservations,r.shifts];
+      const totals = (r) => [r.revenue,...counts(r)];
+      panel.innerHTML = '<div class="report-heading"><h2>Business reports</h2><p>Review sales, reservations and shifts by business date (Ibadan).</p></div>' +
+        form('report', '<div class="report-dates">' +
+          input('From','start_day','type="date" value="' + today.slice(0,8) + '01" required') +
+          input('To','end_day','type="date" value="' + today + '" required') +
+          '</div>','Run report') + '<div id="report-results"></div>';
+      const editor = select('#report');
+      const results = select('#report-results');
+      const csvCell = (value) => {
+        const content = String(value ?? '');
+        const safe = typeof value === 'string' && /^[\s\uFEFF]*[=+\-@\t\r\n]/u.test(content) ? "'" + content : content;
+        return '"' + safe.replaceAll('"','""') + '"';
       };
-      submit(select('#report'), status, run);
+      function download(report,start,end) {
+        const lines = [
+          ['BilorB business report'],['From',start,'To',end,'Time zone','Africa/Lagos'],[],
+          metricColumns,totals(report),[],
+          ['Business date',...metricColumns],...report.daily.map((r) => [r.day,...totals(r)]),[],
+          ['Waitress','Recorded sales','Net sales (NGN)'],...report.waitresses.map((r) => [r.name,r.sales,r.revenue]),[],
+          ['Payment method','Recorded sales','Net sales (NGN)'],...report.payments.map((r) => [r.payment,r.sales,r.revenue])
+        ];
+        const url = URL.createObjectURL(new Blob(['\uFEFF' + lines.map((line) => line.map(csvCell).join(',')).join('\r\n')],
+          { type:'text/csv;charset=utf-8' }));
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'bilorb-business-report-' + start + '-to-' + end + '.csv';
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url),1000);
+      }
+      submit(editor,status,async ({ start_day,end_day }) => {
+        if (start_day > end_day) throw new Error('Choose an end date on or after the start date.');
+        results.textContent = 'Loading report…';
+        let report;
+        try { report = await rpc('business_report',{ start_day,end_day }); }
+        catch (error) {
+          if (!results.isConnected || !session) return;
+          results.textContent = '';
+          throw error;
+        }
+        if (!results.isConnected || !session) return;
+        const period = start_day === end_day ? dateText(start_day) : dateText(start_day) + ' – ' + dateText(end_day);
+        const values = [money.format(report.revenue),...counts(report).map((value) => number.format(value))];
+        const breakdown = (heading,columns,entries) => '<section class="report-breakdown"><h3>' + heading + '</h3>' +
+          table(columns,entries) + '</section>';
+        results.innerHTML = '<div class="report-results-heading"><h3>' + text(period) + '</h3>' +
+          '<button type="button" id="report-download" class="button">Download CSV</button></div>' +
+          '<dl class="report-metrics">' + metricColumns.map((label,index) => '<div><dt>' + text(label) +
+            '</dt><dd>' + text(values[index]) + '</dd></div>').join('') + '</dl>' +
+          (report.daily.length ? '<p class="report-note">Net sales exclude voided transactions.</p>' +
+            breakdown('Daily activity',['Date',...metricColumns],report.daily.map((r) => [
+              text(dateText(r.day)),money.format(r.revenue),...counts(r).map((value) => number.format(value))
+            ])) + '<div class="report-breakdowns">' +
+            breakdown('Sales by waitress',['Waitress','Sales','Net sales'],report.waitresses.map((r) => [
+              text(r.name),number.format(r.sales),money.format(r.revenue)
+            ])) +
+            breakdown('Payment methods',['Method','Sales','Net sales'],report.payments.map((r) => [
+              text(r.payment),number.format(r.sales),money.format(r.revenue)
+            ])) + '</div>' : '<p class="report-note">No business activity was recorded in this date range.</p>');
+        const [dailyTable,waitressTable] = results.querySelectorAll('.table-wrap');
+        addTableSearch(dailyTable,'Search daily activity');
+        if (report.waitresses.length) addTableSearch(waitressTable,'Search sales by waitress');
+        results.querySelector('#report-download').onclick = () => download(report,start_day,end_day);
+      });
     },
     async Audit() {
       const pageSize = 50;
