@@ -679,6 +679,7 @@
 .staff-access-heading .button { background: var(--brand-canvas); color: var(--brand-cream); min-height: 44px; gap: .5rem; }
 .staff-account-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .55rem; margin: 0 0 1rem; }
 .staff-account-summary > div { padding: clamp(.5rem, 2vw, 1rem); border: 1px solid var(--brand-line); border-radius: .65rem; background: var(--brand-mist); }
+.staff-account-summary > div:first-child { border-inline-start: 4px solid var(--brand-teal); }
 .staff-account-summary dt { color: var(--brand-muted); font-size: .85rem; overflow-wrap: anywhere; }
 .staff-account-summary dd { margin: 0; font-size: clamp(1.25rem, 3vw, 1.8rem); font-weight: 700; font-variant-numeric: tabular-nums; }
 .staff-access-card {
@@ -699,6 +700,8 @@
 .staff-access-card > form:last-child { margin-bottom: 0 !important; }
 .staff-access-card details { border-top: 1px solid var(--brand-line); padding-top: .7rem; }
 .staff-access-card summary { cursor: pointer; font-weight: 700; }
+.staff-access-card :is(input:not([type="checkbox"]),select,.button) { min-height: 44px; }
+#staff-create-heading { scroll-margin-top: 1rem; }
 .staff-role-tag {
   display: inline-block;
   border-radius: .5rem;
@@ -707,6 +710,8 @@
   font-size: .85rem;
   font-weight: 700;
 }
+.staff-account-filters { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: .65rem; margin-top: .85rem; }
+.staff-account-results { margin: .5rem 0 0; font-size: .875rem; }
 .staff-account-list { display: grid; padding: 0; margin: .75rem 0 0; gap: .65rem; list-style: none; }
 .staff-account-list > li {
   display: flex;
@@ -720,6 +725,7 @@
   background: var(--brand-canvas);
 }
 .staff-account-identity { min-width: 0; overflow-wrap: anywhere; }
+.staff-account-identity > strong { font-size: 1.12rem; }
 .staff-account-tags, .staff-account-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
 .staff-account-tags { margin-top: .35rem; }
 .staff-account-status { border: 1px solid var(--brand-line); padding: .17rem .5rem; border-radius: .5rem; color: var(--brand-muted); font-size: .85rem; font-weight: 700; }
@@ -734,7 +740,15 @@
   min-height: 44px;
 }
 .staff-roster .staff-account-actions .button:hover { background: var(--brand-mist); }
+.staff-roster .staff-account-actions :is([data-action="edit-staff"],[data-action="reinstate"]) { background: var(--brand-deep); }
+.staff-roster .staff-account-actions :is([data-action="edit-staff"],[data-action="reinstate"]):hover { background: var(--brand-night); }
 .staff-roster .staff-account-actions [data-action="archive"] { color: var(--brand-muted); }
+@media (max-width: 560px) {
+  .staff-account-filters { grid-template-columns: minmax(0, 1fr); }
+  .staff-access-heading .button, .staff-access-card button[type="submit"] { width: 100%; }
+  .staff-account-actions { width: 100%; padding-top: .65rem; border-top: 1px solid var(--brand-line); }
+  .staff-account-actions .button { flex: 1 1 5.5rem; }
+}
 .server-heading {
   display: flex;
   align-items: center;

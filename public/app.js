@@ -2655,8 +2655,12 @@ async function staffDashboard() {
           people.filter((person) => person.status === status).length + '</dd></div>').join('') + '</dl>' +
         '<section class="staff-access-card staff-roster" aria-labelledby="team-roster-heading"><div class="staff-roster-heading">' +
         '<h3 id="team-roster-heading">Team roster</h3><span>' + people.length + (people.length === 1 ? ' account' : ' accounts') + '</span></div>' +
-        (people.length ? '<ul class="staff-account-list">' + people.map((person) =>
-          '<li data-search-text="' + text([person.name,jobWorkspaces[person.role]?.label || person.role,person.status].join(' ')) +
+        (people.length ? '<div class="staff-account-filters">' +
+          input('Search team roster','staff_account_search','type="search" placeholder="Search by name or role" autocomplete="off"') +
+          '<label>Account status<select id="staff-account-filter">' + option('','All statuses') +
+          Object.entries(statusLabels).map(([value,label]) => option(value,label)).join('') + '</select></label></div>' +
+          '<p class="staff-account-results" role="status"></p><ul class="staff-account-list">' + people.map((person) =>
+          '<li data-status="' + text(person.status) + '" data-search-text="' + text([person.name,jobWorkspaces[person.role]?.label || person.role,person.status].join(' ')) +
           '"><div class="staff-account-identity"><strong>' + text(person.name) + '</strong>' +
           (person.id === profile.id ? ' <span class="staff-roster-self">(you)</span>' : '') +
           '<div class="staff-account-tags"><span class="staff-role-tag">' + text(jobWorkspaces[person.role]?.label || person.role) + '</span>' +
@@ -2681,7 +2685,23 @@ async function staffDashboard() {
           input('Display name','display_name','maxlength="100" required') +
           dropdown('Job role','new_role',roleOptions),'Save changes') + '</section>' : '') + '</div>';
       const roster = panel.querySelector('.staff-account-list');
-      addListSearch(roster,roster?.children,'Search team roster');
+      if (roster) {
+        const cards = Array.from(roster.children);
+        const search = panel.querySelector('[name="staff_account_search"]');
+        const filter = panel.querySelector('#staff-account-filter');
+        const results = panel.querySelector('.staff-account-results');
+        const updatePage = paginateElements(roster,cards,'Staff accounts');
+        function filterRoster() {
+          const matches = cards.filter((card) => (!filter.value || card.dataset.status === filter.value) &&
+            matchesSearch(card.dataset.searchText,search.value));
+          updatePage(matches);
+          results.textContent = matches.length ? matches.length + (matches.length === 1 ? ' matching account' : ' matching accounts') :
+            'No accounts match your filters.';
+        }
+        search.addEventListener('input',filterRoster);
+        filter.addEventListener('change',filterRoster);
+        filterRoster();
+      }
       if (admin()) register('create-staff', async (data) => {
         const auth = await getStaffSession();
         const response = await fetch('/api/staff-accounts', {
