@@ -244,15 +244,20 @@ async function loadWeeklyProgramme() {
     const events = await rows('weekly_programme','published=eq.true&order=id',{ token:null });
     if (!events.length) return;
     const section = select('#weekly-programme');
+    const today = new Intl.DateTimeFormat('en-GB',{ weekday:'long',timeZone:'Africa/Lagos' }).format(new Date());
     section.innerHTML = '<div class="programme-intro"><h2 id="programme-title">The week <em>at BilorB.</em></h2>' +
-      '<a class="button outline" href="/#book">Book a table</a></div>' +
+      '<a class="button bright" href="/#book">Book a table</a></div>' +
       '<ol class="programme-events">' + events.map((event) => {
+        const day = weekdays[event.id - 1];
+        const isToday = day === today;
         const type = event.event_type && Object.hasOwn(programmeTypes,event.event_type) ? programmeTypes[event.event_type] : '';
-        return '<li class="programme-event"><p class="programme-day">' + text(weekdays[event.id - 1]) + '</p>' +
-          '<div><h3>' + text(event.title) + '</h3>' +
-          (event.description ? '<p class="programme-description">' + text(event.description) + '</p>' : '') + '</div>' +
-          '<div class="programme-meta">' + (event.time_label ? '<p>' + text(event.time_label) + '</p>' : '') +
-          (type ? '<span>' + text(type) + '</span>' : '') + '</div></li>';
+        return '<li class="programme-event' + (isToday ? ' is-today' : '') + '">' +
+          '<div class="programme-day"><span>' + text(day) + '</span>' +
+          (isToday ? '<span class="programme-today">Today</span>' : '') + '</div>' +
+          '<h3>' + text(event.title) + '</h3>' +
+          (event.time_label ? '<p class="programme-time">' + text(event.time_label) + '</p>' : '') +
+          (event.description ? '<p class="programme-description">' + text(event.description) + '</p>' : '') +
+          (type ? '<p class="programme-type">' + text(type) + '</p>' : '') + '</li>';
       }).join('') + '</ol>';
     section.hidden = false;
   } catch (error) {
