@@ -844,7 +844,7 @@ async function staffDashboard() {
 
   const recordSearchLabels = {
     'Work Log':'Search your work log', 'Team Activity':'Search team activity',
-    Inventory:'Search stock movements', Salary:'Search payroll history',
+    Inventory:'Search stock movements',
     Access:'Search team roster'
   };
   const addTableSearch = (container,label) => addListSearch(container,container?.querySelectorAll('tbody tr'),label);
@@ -900,14 +900,14 @@ async function staffDashboard() {
       shortcuts.push(['Messages','Staff messages','Send private updates to selected coworkers.']);
       if (handlesSales()) shortcuts.unshift(['Sales','Record a sale','Record a payment and select who served the table.']);
       if (job().entries) shortcuts.unshift(['Work Log','Open work log',job().guidance || 'Record a shift update, issue, or handover.']);
-      if (!admin()) shortcuts.push(['Salary','My salary','View your salary, adjustments and payments.']);
+      if (!admin()) shortcuts.push(['Payroll','My pay','View your pay, adjustments and payments.']);
       const management = manager() ? [
         ['Inventory','Manage stock','Check quantities and record stock movements.'],
         ['Team Activity','Review team activity','See reports and handovers submitted by the team.'],
         ['Reports','Business reports','Review sales and attendance totals.'],
         ['Access','Staff accounts','Edit staff details and manage account access.']
       ] : [];
-      if (admin()) management.push(['Salary','Staff payroll','Set salaries, record bonuses and review staff balances.']);
+      if (admin()) management.push(['Payroll','Staff payroll','Set base pay, record bonuses and review staff balances.']);
       const shortcutGroup = (heading,links,featured = false) =>
         '<section class="team-shortcut-group"><h3 class="team-shortcuts-title">' + text(heading) +
         '</h3><div class="team-shortcuts">' + links.map(([view,title,description],index) =>
@@ -1754,20 +1754,23 @@ async function staffDashboard() {
           'Stock ingredient saved.');
       }
     },
-    async Salary() {
+    async Payroll() {
+      const request = generation;
       const people = admin() ? await rows('staff_profiles','select=id,name,role&order=name,id') : [profile];
+      if (request !== generation || !session) return;
       const person = people.find(({ id }) => id === payrollStaff) || people[0];
       const [summary, entries] = await Promise.all([
         rpc('payroll_summary',{ target:person.id }),
         rows('payroll_entries','staff_id=eq.' + encodeURIComponent(person.id) + '&' + recent())
       ]);
-      const entryLabels = { salary:'Salary set', bonus:'Weekly bonus', debt:'Shortfall or missing goods',
-        repayment:'Debt repayment', payment:'Salary paid' };
+      if (request !== generation || !session) return;
+      const entryLabels = { salary:'Base pay set', bonus:'Weekly bonus', debt:'Shortfall or missing goods',
+        repayment:'Debt repayment', payment:'Pay recorded' };
       const amount = (label) => input(label,'value','type="number" min="0.01" max="9999999999.99" step="0.01" required');
       const period = input('Payroll month','month','type="month" required');
       const reason = (label) => input(label,'reason','maxlength="500" required');
       const editors = [
-        ['salary','Set monthly salary',amount('Monthly salary (₦)') + reason('Reason for setting or changing salary'),'Save salary'],
+        ['salary','Set monthly base pay',amount('Monthly base pay (₦)') + reason('Reason for changing base pay'),'Save base pay'],
         ['bonus','Award a weekly bonus',amount('Bonus (₦)') + dateField('Week ending','week') + period + reason('Reason for bonus'),'Save bonus'],
         ['debt','Record a shortfall or missing goods',amount('Outstanding amount (₦)') + reason('Incident details or reference'),'Record shortfall'],
         ['repayment','Record a debt repayment',amount('Amount repaid (₦)') + reason('Repayment reference or note'),'Record repayment'],
@@ -1776,28 +1779,35 @@ async function staffDashboard() {
           reason('Payment reference') + '<p>Record a completed payment. The net amount uses the current monthly salary plus bonuses assigned to that month, less the deduction entered here.</p>',
         'Mark month paid']
       ];
-      panel.innerHTML = '<div class="payroll"><h2>' + (admin() ? 'Staff payroll' : 'My salary') + '</h2>' +
-        (admin() ? dropdown('Staff member','payroll-staff',people.map(({ id,name,role }) =>
-          option(id,name + ' · ' + (jobWorkspaces[role]?.label || role)))) : '') +
-        '<div class="payroll-balances"><div><span>Monthly salary</span><strong>' +
+      panel.innerHTML = '<div class="payroll"><div class="payroll-heading"><h2>' + (admin() ? 'Staff payroll' : 'My pay') + '</h2>' +
+        '<p>' + (admin() ? 'Manage base pay, bonuses, balances and payment records.' :
+          'Review your base pay, adjustments and recorded payments.') + '</p></div>' +
+        (admin() ? '<div class="payroll-person">' + dropdown('Staff member','payroll-staff',people.map(({ id,name,role }) =>
+          option(id,name + ' · ' + (jobWorkspaces[role]?.label || role)))) + '</div>' : '') +
+        '<div class="payroll-balances"><div><span>Monthly base pay</span><strong>' +
         (summary.salary == null ? 'Awaiting setup' : money.format(summary.salary)) +
         '</strong></div><div><span>Outstanding staff debt</span><strong>' + money.format(summary.balance) + '</strong></div></div>' +
-        (admin() ? '<div class="payroll-editors">' + editors.map(([kind,title,fields,label]) =>
+        (admin() ? '<h3>Manage pay</h3><div class="payroll-editors">' + editors.map(([kind,title,fields,label]) =>
           '<details><summary>' + title + '</summary>' + form('payroll-' + kind,fields,label) + '</details>').join('') + '</div>' : '') +
-        '<h3>Payroll history</h3>' + (entries.length ? table(['Recorded','Entry','Amount','Details'],entries.map((entry) => [
-          text(moment.format(new Date(entry.created_at))), text(entryLabels[entry.kind]), money.format(entry.amount),
-          (entry.pay_month ? '<strong>' + text(entry.pay_month.slice(0,7)) + '</strong><br>' : '') +
-          (entry.week_ending ? 'Week ending ' + text(entry.week_ending) + '<br>' : '') +
-          (entry.kind === 'payment' ? 'Base ' + money.format(entry.base_salary) + ' · Bonus ' + money.format(entry.bonus_total) +
-            ' · Deduction ' + money.format(entry.deducted) + '<br>' : '') + text(entry.note)
-        ])) : '<p>No payroll entries yet.</p>') + '</div>';
+        '<h3>Payroll history</h3>' + (entries.length ? '<ul class="payroll-history">' + entries.map((entry) =>
+          '<li><div class="payroll-entry-heading"><div><strong>' + text(entryLabels[entry.kind]) + '</strong><time datetime="' +
+          text(entry.created_at) + '">' + text(moment.format(new Date(entry.created_at))) + '</time></div><strong>' +
+          text(money.format(entry.amount)) + '</strong></div><div class="payroll-entry-details">' +
+          (entry.pay_month ? '<span>Pay month ' + text(entry.pay_month.slice(0,7)) + '</span>' : '') +
+          (entry.week_ending ? '<span>Week ending ' + text(entry.week_ending) + '</span>' : '') +
+          (entry.kind === 'payment' ? '<span>Base ' + money.format(entry.base_salary) + '</span><span>Bonus ' +
+            money.format(entry.bonus_total) + '</span><span>Deduction ' + money.format(entry.deducted) + '</span>' : '') +
+          '</div>' + (entry.note ? '<p>' + text(entry.note) + '</p>' : '') + '</li>').join('') +
+          '</ul>' : '<p class="payroll-empty">No payroll entries yet.</p>') + '</div>';
+      const history = panel.querySelector('.payroll-history');
+      addListSearch(history,history?.children,'Search payroll history');
       if (!admin()) return;
       const staffPicker = panel.querySelector('[name="payroll-staff"]');
       staffPicker.value = person.id;
       staffPicker.onchange = ({ target }) => {
         if (!target.value) { target.value = person.id; return; }
         payrollStaff = target.value;
-        void show('Salary');
+        void show('Payroll');
       };
       for (const [kind] of editors) {
         register('payroll-' + kind, ({ value,reason,month,week }) => rpc('record_payroll_entry',{
@@ -2520,11 +2530,11 @@ async function staffDashboard() {
       await views[view]();
       if (request === generation && session) {
         if (recordSearchLabels[view]) {
-          addTableSearch(panel.querySelector(':scope > .table-wrap, .payroll > .table-wrap, .staff-roster > .table-wrap, .inventory-movements > .table-wrap'),recordSearchLabels[view]);
+          addTableSearch(panel.querySelector(':scope > .table-wrap, .staff-roster > .table-wrap, .inventory-movements > .table-wrap'),recordSearchLabels[view]);
         }
         const pickerSearch = {
           Sales:['#sale select[name="waitress_id"]','Find waitstaff'],
-          Salary:['select[name="payroll-staff"]','Find a staff member'],
+          Payroll:['select[name="payroll-staff"]','Find a staff member'],
           Access:['#assign-job-role select[name="person_id"]','Find a staff member']
         }[view];
         if (pickerSearch) addPickerSearch(panel.querySelector(pickerSearch[0]),pickerSearch[1]);
@@ -2566,8 +2576,8 @@ async function staffDashboard() {
     if (job().entries) daily.push('Work Log');
     const groups = [['Daily work',daily]];
     if (manager()) groups.push(['Management',['Weekly Programme','Gallery','Team Activity','Waitstaff Register','Inventory','Reports','Audit',...(!admin() ? ['Access'] : [])]]);
-    if (admin()) groups.push(['Administration',['Menu','Homepage','Hero photos','Access']]);
-    groups.push(['Account',['Salary','Change password']]);
+    if (admin()) groups.push(['Administration',['Menu','Homepage','Hero photos','Access','Payroll']]);
+    groups.push(['Account',admin() ? ['Change password'] : ['Payroll','Change password']]);
     tabs.innerHTML = groups.map(([label,views]) => '<div class="team-nav-group"><p>' + label + '</p>' +
       views.map((view) => '<button type="button" data-view="' + view + '">' + view + '</button>').join('') + '</div>').join('');
     sectionPicker.innerHTML = groups.map(([label,sections]) => '<optgroup label="' + text(label) + '">' +
@@ -2583,7 +2593,7 @@ async function staffDashboard() {
       'Waitstaff Register':'server waiter waitress table service', Inventory:'stock goods quantities', Reports:'business revenue',
       Audit:'changes history', Menu:'food drinks prices', Homepage:'public display announcements',
       'Hero photos':'header slideshow pictures', Access:'staff accounts job roles permissions',
-      Salary:'payroll wages bonus debt', 'Change password':'account security'
+      Payroll:'my pay salary wages bonus debt payment', 'Change password':'account security'
     };
     function filterSections() {
       const query = sectionSearch.value.trim();

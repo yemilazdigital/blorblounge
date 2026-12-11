@@ -1045,6 +1045,16 @@
 }
 .display-editor h3 { margin-top: 0; }
 .display-editor label span { color: var(--brand-muted); font-size: .9rem; }
+.payroll-heading {
+  padding: clamp(1.2rem, 4vw, 2.35rem);
+  border: 1px solid var(--brand-line);
+  border-radius: .85rem;
+  background: radial-gradient(ellipse at top right, var(--brand-deep), transparent 80%), var(--brand-night);
+}
+.payroll-heading h2 { margin: 0 0 .5rem; }
+.payroll-heading p { margin: 0; }
+.payroll-person { margin-top: 1rem; max-width: 32rem; }
+.payroll-person :is(input,select), .payroll-editors .button { min-height: 44px; }
 .payroll-balances, .payroll-editors {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
@@ -1058,12 +1068,30 @@
   padding: .85rem 1rem;
 }
 .payroll-balances > div { display: grid; gap: .25rem; background: var(--brand-mist); }
-.payroll-balances strong { font-size: 1.35rem; overflow-wrap: anywhere; }
-.payroll-editors summary { cursor: pointer; font-weight: 700; }
+.payroll-balances > div:first-child { border-inline-start: 4px solid var(--brand-teal); }
+.payroll-balances span { color: var(--brand-muted); }
+.payroll-balances strong { font-size: clamp(1.35rem, 3vw, 2rem); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.payroll-editors > details { background: var(--brand-canvas); }
+.payroll-editors > details[open] { border-color: #6ca9b5; }
+.payroll-editors summary { cursor: pointer; font-weight: 700; padding-block: .25rem; }
+.payroll-editors summary::marker { color: #a7e3ed; }
 .payroll-editors form { margin-top: .85rem; margin-bottom: 0 !important; }
 .payroll-editors form p { margin: 0; font-size: .9rem; }
-.payroll .table-wrap { overflow-x: auto; }
-.payroll table { min-width: 33rem; }
+.payroll-history { display: grid; gap: .65rem; list-style: none; margin: .75rem 0 0; padding: 0; }
+.payroll-history > li, .payroll-empty {
+  padding: clamp(.9rem, 3vw, 1.25rem);
+  border: 1px solid var(--brand-line);
+  border-radius: .7rem;
+  background: var(--brand-canvas);
+  overflow-wrap: anywhere;
+}
+.payroll-entry-heading { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .4rem 1rem; }
+.payroll-entry-heading time { display: block; color: var(--brand-muted); font-size: .875rem; }
+.payroll-entry-heading > strong { color: #a7e3ed; font-variant-numeric: tabular-nums; }
+.payroll-entry-details { display: flex; flex-wrap: wrap; gap: .35rem; }
+.payroll-entry-details:not(:empty) { margin-top: .65rem; }
+.payroll-entry-details span { padding: .15rem .5rem; border-radius: .3rem; background: var(--brand-mist); font-size: .875rem; }
+.payroll-history li p { margin: .65rem 0 0; color: var(--brand-muted); }
 .display-choices { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .65rem; }
 @media(max-width: 450px) {
   .display-choices { grid-template-columns: minmax(0,1fr); }
