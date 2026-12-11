@@ -844,8 +844,7 @@ async function staffDashboard() {
 
   const recordSearchLabels = {
     'Work Log':'Search your work log', 'Team Activity':'Search team activity',
-    Inventory:'Search stock movements',
-    Access:'Search team roster'
+    Inventory:'Search stock movements'
   };
   const addTableSearch = (container,label) => addListSearch(container,container?.querySelectorAll('tbody tr'),label);
   function addPickerSearch(picker,label) {
@@ -905,7 +904,7 @@ async function staffDashboard() {
         ['Inventory','Manage stock','Check quantities and record stock movements.'],
         ['Team Activity','Review team activity','See reports and handovers submitted by the team.'],
         ['Reports','Business reports','Review sales and attendance totals.'],
-        ['Access','Staff accounts','Edit staff details and manage account access.']
+        ['Staff Accounts','Staff accounts','Edit staff details and manage account access.']
       ] : [];
       if (admin()) management.push(['Payroll','Staff payroll','Set base pay, record bonuses and review staff balances.']);
       const shortcutGroup = (heading,links,featured = false) =>
@@ -1474,7 +1473,7 @@ async function staffDashboard() {
         register('server-rename-' + entry.id, ({ name }) => update('waitresses',entry.id,{ name:name.trim() }), 'Waitstaff name updated.');
       }
       onActions(async ({ action: change, id }) => {
-        if (change === 'staff-access' && manager()) return navigate('Access');
+        if (change === 'staff-access' && manager()) return navigate('Staff Accounts');
         const entry = list.find((w) => String(w.id) === id);
         if (!entry || entry.staff_id) return;
         if (change === 'rename' || change === 'cancel-rename') {
@@ -2418,8 +2417,10 @@ async function staffDashboard() {
         if (session && current === 'Homepage') await show('Homepage','Homepage displays saved.');
       });
     },
-    async Access() {
+    async 'Staff Accounts'() {
+      const request = generation;
       const people = await rows('staff_profiles', 'order=name');
+      if (request !== generation || !session) return;
       const supervisoryRoles = ['admin','manager'];
       const canManage = (person) => person.id !== profile.id && (admin() || !supervisoryRoles.includes(person.role));
       const others = people.filter((person) => canManage(person) && person.status !== 'archived');
@@ -2430,19 +2431,26 @@ async function staffDashboard() {
       const staffFields = (roleId) => input('Work email','work_email','type="email" maxlength="254" required') +
           input('Name','display_name','maxlength="100" required') +
           dropdown('Job role','access_role',roleOptions,roleId);
-      panel.innerHTML = '<div class="staff-access-heading"><h2>Staff accounts and roles</h2>' +
+      panel.innerHTML = '<div class="staff-access-heading"><div><h2>Staff accounts</h2>' +
+        '<p>Manage job roles and Team Portal access.</p></div>' +
         (admin() ? '<a class="button" href="#staff-create-heading">Create account <span aria-hidden="true">↓</span></a>' : '') + '</div>' +
+        '<dl class="staff-account-summary" aria-label="Account status summary">' +
+        Object.entries(statusLabels).map(([status,label]) => '<div><dt>' + label + '</dt><dd>' +
+          people.filter((person) => person.status === status).length + '</dd></div>').join('') + '</dl>' +
         '<section class="staff-access-card staff-roster" aria-labelledby="team-roster-heading"><div class="staff-roster-heading">' +
         '<h3 id="team-roster-heading">Team roster</h3><span>' + people.length + (people.length === 1 ? ' account' : ' accounts') + '</span></div>' +
-        table(['Staff member','Job role','Status','Actions'],people.map((person) => [
-          '<strong>' + text(person.name) + '</strong>' + (person.id === profile.id ? ' <span class="staff-roster-self">(you)</span>' : ''),
-          '<span class="staff-role-tag">' + text(jobWorkspaces[person.role]?.label || person.role) + '</span>',
-          '<span class="staff-account-status" data-status="' + text(person.status) + '">' + text(statusLabels[person.status]) + '</span>',
-          canManage(person) ? '<div class="staff-account-actions">' +
+        (people.length ? '<ul class="staff-account-list">' + people.map((person) =>
+          '<li data-search-text="' + text([person.name,jobWorkspaces[person.role]?.label || person.role,person.status].join(' ')) +
+          '"><div class="staff-account-identity"><strong>' + text(person.name) + '</strong>' +
+          (person.id === profile.id ? ' <span class="staff-roster-self">(you)</span>' : '') +
+          '<div class="staff-account-tags"><span class="staff-role-tag">' + text(jobWorkspaces[person.role]?.label || person.role) + '</span>' +
+          '<span class="staff-account-status" data-status="' + text(person.status) + '">' +
+          text(statusLabels[person.status] || person.status) + '</span></div></div>' +
+          (canManage(person) ? '<div class="staff-account-actions">' +
             (person.status === 'archived' ? '' : action('edit-staff','Edit',record(person.id))) +
             (person.status === 'active' ? action('suspend','Suspend',record(person.id)) : action('reinstate','Reinstate',record(person.id))) +
-            (person.status === 'archived' ? '' : action('archive','Archive',record(person.id))) + '</div>' : ''
-        ])) + '</section>' +
+            (person.status === 'archived' ? '' : action('archive','Archive',record(person.id))) + '</div>' : '') +
+          '</li>').join('') + '</ul>' : '<p>No staff accounts found.</p>') + '</section>' +
         '<div class="staff-access-tools">' + (admin() ? '<section class="staff-access-card" aria-labelledby="staff-create-heading">' +
         '<h3 id="staff-create-heading">Create a staff account</h3><p>Set an initial password of at least 6 characters and share it privately with the staff member.</p>' +
         form('create-staff',staffFields('staff-create-role') +
@@ -2456,6 +2464,8 @@ async function staffDashboard() {
           dropdown('Staff member','person_id',others.map((person) => option(person.id,person.name))) +
           input('Display name','display_name','maxlength="100" required') +
           dropdown('Job role','new_role',roleOptions),'Save changes') + '</section>' : '') + '</div>';
+      const roster = panel.querySelector('.staff-account-list');
+      addListSearch(roster,roster?.children,'Search team roster');
       if (admin()) register('create-staff', async (data) => {
         const auth = await getStaffSession();
         const response = await fetch('/api/staff-accounts', {
@@ -2496,7 +2506,7 @@ async function staffDashboard() {
           'They will lose access to the Team Portal and any open shift will close. Their records will be kept.';
         if (!window.confirm(label + ' ' + person.name + '? ' + message)) return;
         await rpc('manage_staff_account',{ target:id,operation });
-        if (session && current === 'Access') await show('Access','Account ' + { suspend:'suspended', archive:'archived', reinstate:'reinstated' }[operation] + '.');
+        if (session && current === 'Staff Accounts') await show('Staff Accounts','Account ' + { suspend:'suspended', archive:'archived', reinstate:'reinstated' }[operation] + '.');
       });
     },
     async 'Change password'() {
@@ -2530,12 +2540,12 @@ async function staffDashboard() {
       await views[view]();
       if (request === generation && session) {
         if (recordSearchLabels[view]) {
-          addTableSearch(panel.querySelector(':scope > .table-wrap, .staff-roster > .table-wrap, .inventory-movements > .table-wrap'),recordSearchLabels[view]);
+          addTableSearch(panel.querySelector(':scope > .table-wrap, .inventory-movements > .table-wrap'),recordSearchLabels[view]);
         }
         const pickerSearch = {
           Sales:['#sale select[name="waitress_id"]','Find waitstaff'],
           Payroll:['select[name="payroll-staff"]','Find a staff member'],
-          Access:['#assign-job-role select[name="person_id"]','Find a staff member']
+          'Staff Accounts':['#assign-job-role select[name="person_id"]','Find a staff member']
         }[view];
         if (pickerSearch) addPickerSearch(panel.querySelector(pickerSearch[0]),pickerSearch[1]);
         if (view === 'Menu' || view === 'Gallery') {
@@ -2575,8 +2585,8 @@ async function staffDashboard() {
     if (handlesSales()) daily.push('Sales','Reservations');
     if (job().entries) daily.push('Work Log');
     const groups = [['Daily work',daily]];
-    if (manager()) groups.push(['Management',['Weekly Programme','Gallery','Team Activity','Waitstaff Register','Inventory','Reports','Audit',...(!admin() ? ['Access'] : [])]]);
-    if (admin()) groups.push(['Administration',['Menu','Homepage','Hero photos','Access','Payroll']]);
+    if (manager()) groups.push(['Management',['Weekly Programme','Gallery','Team Activity','Waitstaff Register','Inventory','Reports','Audit',...(!admin() ? ['Staff Accounts'] : [])]]);
+    if (admin()) groups.push(['Administration',['Menu','Homepage','Hero photos','Staff Accounts','Payroll']]);
     groups.push(['Account',admin() ? ['Change password'] : ['Payroll','Change password']]);
     tabs.innerHTML = groups.map(([label,views]) => '<div class="team-nav-group"><p>' + label + '</p>' +
       views.map((view) => '<button type="button" data-view="' + view + '">' + view + '</button>').join('') + '</div>').join('');
@@ -2592,7 +2602,7 @@ async function staffDashboard() {
       'Weekly Programme':'events schedule', Gallery:'photos captions', 'Team Activity':'staff handovers',
       'Waitstaff Register':'server waiter waitress table service', Inventory:'stock goods quantities', Reports:'business revenue',
       Audit:'changes history', Menu:'food drinks prices', Homepage:'public display announcements',
-      'Hero photos':'header slideshow pictures', Access:'staff accounts job roles permissions',
+      'Hero photos':'header slideshow pictures', 'Staff Accounts':'access team roster job roles permissions',
       Payroll:'my pay salary wages bonus debt payment', 'Change password':'account security'
     };
     function filterSections() {

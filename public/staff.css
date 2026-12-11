@@ -369,15 +369,20 @@
   gap: .65rem 1rem;
 }
 .staff-access-heading {
-  padding: clamp(1rem, 3vw, 1.55rem);
+  padding: clamp(1.15rem, 4vw, 2.25rem);
   color: var(--brand-cream);
-  background: linear-gradient(125deg, var(--brand-night), #006c7e);
+  background: radial-gradient(ellipse at top right, var(--brand-deep), transparent 80%), var(--brand-night);
+  border: 1px solid var(--brand-line);
   border-radius: .8rem;
   margin-bottom: 1rem;
 }
 .staff-access-heading h2, .staff-roster-heading h3, .staff-access-card > h3 { margin: 0; }
-.staff-content #panel .staff-access-heading h2 { font-size: clamp(1.85rem, 3.5vw, 2.7rem); }
-.staff-access-heading .button { background: var(--brand-deep); color: var(--brand-cream); }
+.staff-access-heading p { margin: .4rem 0 0; }
+.staff-access-heading .button { background: var(--brand-canvas); color: var(--brand-cream); min-height: 44px; gap: .5rem; }
+.staff-account-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .55rem; margin: 0 0 1rem; }
+.staff-account-summary > div { padding: clamp(.5rem, 2vw, 1rem); border: 1px solid var(--brand-line); border-radius: .65rem; background: var(--brand-mist); }
+.staff-account-summary dt { color: var(--brand-muted); font-size: .85rem; overflow-wrap: anywhere; }
+.staff-account-summary dd { margin: 0; font-size: clamp(1.25rem, 3vw, 1.8rem); font-weight: 700; font-variant-numeric: tabular-nums; }
 .staff-access-card {
   min-width: 0;
   padding: clamp(.85rem, 2.4vw, 1.25rem);
@@ -393,7 +398,7 @@
   gap: .85rem;
   margin-top: .85rem;
 }
-.staff-access-card > form:last-child, .staff-access-card .table-wrap:last-child { margin-bottom: 0 !important; }
+.staff-access-card > form:last-child { margin-bottom: 0 !important; }
 .staff-access-card details { border-top: 1px solid var(--brand-line); padding-top: .7rem; }
 .staff-access-card summary { cursor: pointer; font-weight: 700; }
 .staff-role-tag {
@@ -404,16 +409,31 @@
   font-size: .85rem;
   font-weight: 700;
 }
-.staff-account-actions { display: flex; flex-wrap: wrap; gap: .35rem; }
-.staff-account-status { font-size: .85rem; font-weight: 700; }
-.staff-account-status[data-status="active"] { color: var(--brand-muted); }
-.staff-account-status[data-status="suspended"] { color: var(--brand-muted); }
+.staff-account-list { display: grid; padding: 0; margin: .75rem 0 0; gap: .65rem; list-style: none; }
+.staff-account-list > li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .85rem;
+  padding: clamp(.8rem, 2vw, 1.2rem);
+  border: 1px solid var(--brand-line);
+  border-radius: .65rem;
+  background: var(--brand-canvas);
+}
+.staff-account-identity { min-width: 0; overflow-wrap: anywhere; }
+.staff-account-tags, .staff-account-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
+.staff-account-tags { margin-top: .35rem; }
+.staff-account-status { border: 1px solid var(--brand-line); padding: .17rem .5rem; border-radius: .5rem; color: var(--brand-muted); font-size: .85rem; font-weight: 700; }
+.staff-account-status[data-status="active"] { color: #b8f0f7; background: #17434d; }
+.staff-account-status[data-status="suspended"] { color: var(--brand-cream); }
 .staff-roster .staff-account-actions .button {
   background: transparent;
   color: var(--brand-cream);
   border: 1px solid var(--brand-line);
   padding: .35rem .55rem;
   font-size: .85rem;
+  min-height: 44px;
 }
 .staff-roster .staff-account-actions .button:hover { background: var(--brand-mist); }
 .staff-roster .staff-account-actions [data-action="archive"] { color: var(--brand-muted); }
