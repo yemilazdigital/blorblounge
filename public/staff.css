@@ -108,11 +108,24 @@
 .table-orders-heading h2 { margin: 0 0 .4rem; }
 .table-orders-heading p { margin: 0; }
 .table-orders-heading .button { background: var(--brand-canvas); min-height: 44px; }
-.table-order-counts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; margin: 1rem 0; }
-.table-order-counts > div { padding: .75rem 1rem; border: 1px solid var(--brand-line); border-radius: .7rem; background: var(--brand-mist); }
-.table-order-counts > div:first-child { border-inline-start: 4px solid var(--brand-teal); }
-.table-order-counts dt { color: var(--brand-muted); }
-.table-order-counts dd { margin: .15rem 0 0; font-size: 1.65rem; font-weight: 700; }
+.table-order-counts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .55rem; margin: 1rem 0; }
+.table-order-counts > button {
+  display: grid;
+  gap: .15rem;
+  min-height: 44px;
+  padding: clamp(.45rem, 2vw, .85rem);
+  border: 1px solid var(--brand-line);
+  border-radius: .7rem;
+  text-align: start;
+  background: var(--brand-canvas);
+  color: var(--brand-cream);
+}
+.table-order-counts > button:is(:hover,[aria-pressed="true"]) { background: var(--brand-mist); }
+.table-order-counts > button[aria-pressed="true"] { border-color: #a7e3ed; }
+.table-order-counts span, .table-order-results { color: var(--brand-muted); font-size: .875rem; }
+.table-order-counts strong { font-size: clamp(1.25rem, 3vw, 1.65rem); font-variant-numeric: tabular-nums; }
+.table-order-section input[type="search"] { min-height: 44px; }
+.table-order-results { margin: .5rem 0 0; }
 .table-order-section { margin-block: 1rem; }
 .table-order-section h3 { margin-top: 0; }
 .table-order-history {
@@ -145,6 +158,7 @@
 .table-order-actions .button { min-height: 44px; }
 .table-order-actions [data-action="cancel-order"] { background: transparent; border: 1px solid var(--brand-line); color: var(--brand-cream); }
 @media (max-width: 560px) {
+  .table-orders-heading .button { width: 100%; }
   .table-order-actions .button { flex: 1 1 8rem; }
 }
 .staff-attendance { display: grid; gap: clamp(1rem, 3vw, 1.65rem); }

@@ -769,6 +769,7 @@ async function staffDashboard() {
         readSession()?.user?.id !== session.user.id) showSignIn('Signed out on this device.');
   });
   let profile, current, generation = 0, programmeDay, payrollStaff, lastSaleId, recipeMenuId, inventoryFilter = 'all';
+  let orderQueueFilter = '';
   let openInventoryTools = new Set();
   const manager = () => profile.role === 'manager' || profile.role === 'admin';
   const admin = () => profile.role === 'admin';
@@ -1045,10 +1046,13 @@ async function staffDashboard() {
       panel.innerHTML = '<div class="table-orders-heading"><div><h2>Table orders</h2>' +
         '<p>Confirm and serve guest orders. Record completed payments in Sales.</p></div>' +
         action('order-refresh','Refresh orders') + '</div>' +
-        '<dl class="table-order-counts" aria-label="Open order summary"><div><dt>New orders</dt><dd>' + orderCount +
-        '</dd></div><div><dt>Accepted</dt><dd>' + (open.length - orderCount) + '</dd></div></dl>' +
+        '<div class="table-order-counts" role="group" aria-label="Filter open orders">' +
+        [['','All open',open.length],['pending','New orders',orderCount],['accepted','Accepted',open.length - orderCount]]
+          .map(([value,label,count]) => '<button type="button" data-queue-filter="' + value + '" aria-pressed="false">' +
+            '<span>' + label + '</span><strong>' + count + '</strong></button>').join('') + '</div>' +
         '<section class="table-order-section" aria-labelledby="open-orders-title"><h3 id="open-orders-title">Open orders</h3>' +
-        orderList(queue,'No open table orders.') + '</section>' +
+        (queue.length ? input('Search open orders','table_order_search','type="search" placeholder="Table, order number or item" autocomplete="off"') +
+          '<p class="table-order-results" role="status"></p>' : '') + orderList(queue,'No open table orders.') + '</section>' +
         '<details class="table-order-section table-order-history"><summary>Recent closed orders <span>' + closed.length + '</span></summary>' +
         orderList(closed,'No served or cancelled orders.') + '</details>' +
         (manager() ? '<section class="display-editor table-order-section"><h3>Table QR codes</h3>' +
@@ -1064,7 +1068,9 @@ async function staffDashboard() {
       function orderList(orders,empty) {
         if (!orders.length) return '<p class="table-order-empty">' + empty + '</p>';
         return '<ul class="table-orders-list">' + orders.map((order) =>
-          '<li class="table-order-card" data-order-status="' + text(order.status) +
+          '<li class="table-order-card" data-order-status="' + text(order.status) + '" data-search-text="' +
+          text([names.get(String(order.table_id)) ?? 'Table','Order #' + order.id,String(order.id),
+            ...order.items.map(({ name }) => name)].join(' ')) +
           '"><div class="table-order-card-heading"><div><strong>' +
           text(names.get(String(order.table_id)) ?? 'Table') + '</strong><p>Order #' + text(order.id) + ' · ' +
           text(moment.format(new Date(order.created_at))) + '</p></div><div class="table-order-state"><span>' +
@@ -1078,8 +1084,31 @@ async function staffDashboard() {
           (['pending','accepted'].includes(order.status) ? action('cancel-order','Cancel order',record(order.id)) : '') +
           '</div></li>').join('') + '</ul>';
       }
-      panel.querySelectorAll('.table-orders-list').forEach((list) =>
-        addListSearch(list,list.children,'Search table orders'));
+      const openList = panel.querySelector('.table-order-section .table-orders-list');
+      const search = panel.querySelector('[name="table_order_search"]');
+      const queueButtons = panel.querySelectorAll('[data-queue-filter]');
+      const queueResults = panel.querySelector('.table-order-results');
+      const cards = search ? Array.from(openList.children) : [];
+      const updateQueue = search ? paginateElements(openList,cards,'Open orders') : null;
+      function filterQueue() {
+        for (const control of queueButtons) {
+          control.setAttribute('aria-pressed',String(control.dataset.queueFilter === orderQueueFilter));
+        }
+        if (!updateQueue) return;
+        const matches = cards.filter(({ dataset }) => (!orderQueueFilter || dataset.orderStatus === orderQueueFilter) &&
+          matchesSearch(dataset.searchText,search.value));
+        updateQueue(matches);
+        queueResults.textContent = matches.length ? matches.length + (matches.length === 1 ? ' matching order' : ' matching orders') :
+          'No open orders match this filter.';
+      }
+      for (const control of queueButtons) control.addEventListener('click',() => {
+        orderQueueFilter = control.dataset.queueFilter;
+        filterQueue();
+      });
+      search?.addEventListener('input',filterQueue);
+      filterQueue();
+      const closedList = panel.querySelector('.table-order-history .table-orders-list');
+      if (closedList) addListSearch(closedList,closedList.children,'Search closed orders');
       const tableList = panel.querySelector('.menu-management-list');
       if (tableList) addListSearch(tableList,tableList.children,'Search tables');
       if (manager()) register('dining-table',({ label }) => insert('dining_tables',{ label:label.trim() }),'Table added.');
@@ -2889,6 +2918,7 @@ async function staffDashboard() {
     lastSaleId = undefined;
     recipeMenuId = undefined;
     inventoryFilter = 'all';
+    orderQueueFilter = '';
     openInventoryTools = new Set();
     login.reset();
     login.hidden = true;
