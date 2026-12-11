@@ -9,9 +9,9 @@
   <link rel="icon" type="image/svg+xml" href="/bilorb-mark.svg">
   <link rel="stylesheet" href="/style.css?v=20261210-brand">
   <link rel="stylesheet" href="/guest.css?v=20261211-weekly-programme">
-  <script type="module" src="/app.js?v=20261211-weekly-programme"></script>
+  <script type="module" src="/app.js?v=20261211-navigation"></script>
 </head>
-<body id="top" class="guest" data-page="home">
+<body id="top" class="guest" data-page="home" tabindex="-1">
 <a class="skip-link" href="#main">Skip to content</a>
 <header class="guest-header home-header">
   <a class="brand wordmark guest-lockup" href="/">
@@ -51,7 +51,7 @@
 
   <section id="home-feature" class="guest-section home-feature" aria-labelledby="home-feature-title" hidden></section>
 
-  <div id="whats-on">
+  <div id="whats-on" tabindex="-1">
     <section id="weekly-programme" class="weekly-programme guest-section" aria-labelledby="programme-title" hidden></section>
     <section class="programme-fallback guest-section" aria-labelledby="programme-fallback-title">
       <h2 id="programme-fallback-title">What’s on at BilorB</h2>
@@ -69,10 +69,10 @@
     </div>
   </section>
 
-  <section id="the-lounge" class="guest-story story-lounge guest-section" aria-labelledby="lounge-title">
+  <section id="the-lounge" class="guest-story story-lounge guest-section" aria-labelledby="lounge-title" tabindex="-1">
     <div class="story-copy">
-      <p class="label">THE LOUNGE</p><h2 id="lounge-title">Make an evening of it.</h2>
-      <p>Meet up with friends for a drink or get the group together around a table.</p>
+      <p class="label">OUR STORY</p><h2 id="lounge-title">Make an evening of it.</h2>
+      <p>BilorB takes its name from the Yoruba name Oluwatobilorba, which speaks to greatness. In Olodo, Ibadan, we bring food, drinks, and games together in one place for friends and family to unwind.</p>
       <a class="button outline" href="#book">Plan your visit</a>
     </div>
     <div class="story-media"><img src="/story-lounge.jpg" width="1440" height="810" loading="lazy" decoding="async" alt=""></div>
@@ -88,7 +88,7 @@
     </div>
   </section>
 
-  <section class="guest-booking guest-section" id="book" aria-labelledby="booking-title">
+  <section class="guest-booking guest-section" id="book" aria-labelledby="booking-title" tabindex="-1">
     <div class="booking-copy">
       <p class="label">RESERVATIONS</p><h2 id="booking-title">Save a seat<br><em>at BilorB.</em></h2>
       <p>Choose a date, time and party size. Our team will call you to confirm your table.</p>
@@ -131,7 +131,7 @@
       <div class="footer-group">
         <h3>Explore</h3>
         <a href="/">Home</a>
-        <a href="/#the-lounge">The lounge</a>
+        <a href="/#the-lounge">Our story</a>
         <a href="/games">Game House &amp; snooker</a>
         <a href="/#whats-on">What’s on</a>
         <a href="/gallery/">Gallery</a>

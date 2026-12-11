@@ -274,9 +274,9 @@ function setupGuestNavigation() {
   new ResizeObserver(syncHeaderHeight).observe(header);
   if (typeof globalThis.HTMLDialogElement?.prototype.showModal !== 'function') return;
   const links = [
-    ['Home','/','home'], ['Our story','/#the-lounge'], ['What’s on','/#whats-on'],
+    ['Home','/#top','home'], ['Our story','/#the-lounge'], ['What’s on','/#whats-on'],
     ['Food & drinks','/menu/','menu'], ['Game House','/games/','games'],
-    ['Gallery','/gallery/','gallery'], ['Location','/visit/#location'], ['Contact','/visit/','visit']
+    ['Gallery','/gallery/','gallery'], ['Location','/visit/#location'], ['Contact','/visit/#contact','visit']
   ];
   header.insertAdjacentHTML('beforeend','<button class="guest-menu-toggle" type="button" aria-haspopup="dialog" ' +
     'aria-controls="guest-navigation" aria-expanded="false"><span class="guest-menu-icon" aria-hidden="true"></span>Menu</button>');
@@ -295,7 +295,24 @@ function setupGuestNavigation() {
   });
   drawer.addEventListener('close', () => toggle.setAttribute('aria-expanded','false'));
   drawer.addEventListener('click', (event) => {
-    if (event.target === drawer || event.target.closest('a')) drawer.close();
+    if (event.target === drawer) {
+      drawer.close();
+      return;
+    }
+    const link = event.target.closest('a');
+    if (!link || event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const destination = new URL(link.href);
+    const section = destination.pathname === location.pathname && destination.hash
+      ? document.getElementById(destination.hash.slice(1)) : null;
+    drawer.close();
+    if (!section) return;
+    // Restore section focus after the dialog restores focus to the menu toggle.
+    event.preventDefault();
+    location.hash = destination.hash;
+    requestAnimationFrame(() => {
+      section.focus({ preventScroll:true });
+      section.scrollIntoView({ block:'start' });
+    });
   });
   matchMedia('(min-width: 901px)').addEventListener('change', ({ matches }) => {
     if (matches && drawer.open) drawer.close();
