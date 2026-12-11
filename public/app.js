@@ -135,7 +135,7 @@ const galleryBucket = 'gallery-media';
 const galleryLimit = 20;
 const galleryQuery = 'order=created_at.desc,slot.desc';
 
-async function compressGalleryPhoto(file) {
+async function compressUploadPhoto(file) {
   if (!imageTypes[file?.type] || !file.size || file.size > 20 * 1024 * 1024) {
     throw new Error('Choose a JPEG, PNG or WebP photo up to 20 MB.');
   }
@@ -152,7 +152,7 @@ async function compressGalleryPhoto(file) {
       context.drawImage(image,0,0,canvas.width,canvas.height);
       const compressed = await new Promise((resolve) => canvas.toBlob(resolve,'image/webp',quality));
       if (compressed?.type !== 'image/webp') break;
-      if (compressed.size <= 400000) return new File([compressed],'gallery-photo.webp',{ type:compressed.type });
+      if (compressed.size <= 400000) return new File([compressed],'upload.webp',{ type:compressed.type });
     }
     throw new Error('This browser could not compress the photo. Try another photo or use Chrome or Edge.');
   } finally {
@@ -678,7 +678,7 @@ async function staffDashboard() {
       const request = generation;
       const [shift, restock] = await Promise.all([
         getOpenShift(),
-        manager() ? rows('inventory','select=id&needs_restock=eq.true&limit=1').catch(() => []) : []
+        manager() ? rows('inventory','select=id&needs_restock=eq.true&archived_at=is.null&limit=1').catch(() => []) : []
       ]);
       if (request !== generation || !session) return;
       const shortcuts = [['Attendance','View shifts','Review check-in and check-out history.']];
@@ -949,11 +949,13 @@ async function staffDashboard() {
     },
     async Inventory() {
       const request = generation;
-      const [stock, movements, menu, links] = await Promise.all([
+      const [items, movements, menu, links] = await Promise.all([
         rows('inventory', 'order=name'), rows('stock_movements', 'select=*,inventory(name)&' + recent()),
         rows('menu_items','select=id,name,available&order=name,id'), rows('menu_stock_links')
       ]);
       if (request !== generation || !session) return;
+      const stock = items.filter((item) => !item.archived_at);
+      const photos = new Map();
       const outCount = stock.filter((item) => Number(item.quantity) === 0).length;
       const lowCount = stock.filter((item) => Number(item.quantity) > 0 && item.needs_restock).length;
       const stockOptions = stock.map(({ id,name,unit }) => option(id,name + ' (' + unit + ')'));
@@ -961,7 +963,9 @@ async function staffDashboard() {
       const stockLinks = new Map(links.map((link) => [String(link.menu_item_id),link]));
       const menuEntries = menu.map(({ id,name,available }) =>
         option(id,name + (available ? '' : ' (hidden)') + (stockLinks.has(String(id)) ? ' · Linked' : '')));
-      panel.innerHTML = '<div class="inventory-heading"><h2>Inventory</h2><p>Check stock remaining, record adjustments, and set low-stock alerts.</p></div>' +
+      panel.innerHTML = '<div class="inventory-heading inventory-heading-actions"><div><h2>Inventory</h2>' +
+        '<p>Check stock remaining, record adjustments, and set low-stock alerts.</p></div>' +
+        action('new-item','Add stock item') + '</div>' +
         '<dl class="inventory-metrics"><div><dt>Stock items</dt><dd>' + stock.length + '</dd></div>' +
         '<div><dt>Running low</dt><dd>' + lowCount + '</dd></div><div><dt>Out of stock</dt><dd>' + outCount + '</dd></div></dl>' +
         (lowCount + outCount ? '<aside class="inventory-alert"><div><strong>Stock needs attention</strong>' +
@@ -970,7 +974,7 @@ async function staffDashboard() {
         '<div class="stock-summary"><h3>Stock remaining</h3><div class="inventory-filters">' +
         '<label>Find a stock item<input id="stock-search" type="search" placeholder="Search by item or unit" autocomplete="off"></label>' +
         '<label>Stock status<select id="inventory-filter">' + option('all','All items') + option('attention','Needs attention') +
-          option('low','Running low') + option('out','Out of stock') + '</select></label></div>' +
+          option('low','Running low') + option('out','Out of stock') + option('archived','Archived') + '</select></label></div>' +
         '<p id="inventory-filter-status" class="staff-search-status" role="status"></p>' +
         '<div id="stock-results"></div></div><div class="stock-tools">' +
         (stock.length ? '<section><h3>Adjust stock</h3>' + form('adjust-stock',
@@ -978,8 +982,12 @@ async function staffDashboard() {
           dropdown('Movement','direction',[option('in','Stock in'),option('out','Stock out')]) +
           input('Quantity','change','type="number" inputmode="decimal" min="0.001" max="999999999.999" step="0.001" required') +
           input('Reason','note','maxlength="200" required'), 'Save adjustment') + '</section>' : '') +
-        '<section><h3>Add a stock item</h3>' + form('add-stock', nameField() +
-          input('Unit', 'unit', 'placeholder="bottles, kg, packs" maxlength="30" required'), 'Add stock item') + '</section></div>' +
+        '<section><h3 id="inventory-editor-title">Add a stock item</h3>' + form('add-stock', nameField() +
+          input('Unit', 'unit', 'placeholder="bottles, kg, packs" maxlength="30" required') +
+          input('Photo (optional)','photo','type="file" accept="image/jpeg,image/png,image/webp"') +
+          '<p id="inventory-photo-note" hidden></p><label id="inventory-photo-remove" class="check" hidden>' +
+          '<input name="remove_photo" type="checkbox"> Remove current photo</label>', 'Add stock item') +
+          action('new-item','Cancel edit','id="inventory-cancel-edit" hidden') + '</section></div>' +
         (stock.length ? '<section class="stock-link-card"><h3>Low-stock thresholds</h3>' +
           '<p>Set a threshold in the item’s stock unit. Leave it blank to alert only when stock reaches zero.</p>' +
           form('stock-threshold',dropdown('Stock item','threshold_item',stockOptions) +
@@ -1000,26 +1008,47 @@ async function staffDashboard() {
       const filter = select('#inventory-filter');
       const results = select('#stock-results');
       filter.value = inventoryFilter;
-      const byId = new Map(stock.map((item) => [String(item.id),item]));
+      const byId = new Map(items.map((item) => [String(item.id),item]));
       const thresholdForm = select('#stock-threshold');
+      const itemForm = select('#add-stock');
+      let selectedItem;
+      let uploaded;
+      function openItem(item) {
+        selectedItem = item;
+        uploaded = undefined;
+        itemForm.reset();
+        itemForm.elements.name.value = item?.name ?? '';
+        itemForm.elements.unit.value = item?.unit ?? '';
+        select('#inventory-editor-title').textContent = item ? 'Edit stock item' : 'Add a stock item';
+        itemForm.querySelector('button[type="submit"]').textContent = item ? 'Save changes' : 'Add stock item';
+        select('#inventory-cancel-edit').hidden = !item;
+        select('#inventory-photo-remove').hidden = !item?.photo_path;
+        const note = select('#inventory-photo-note');
+        note.hidden = !item?.photo_path;
+        note.textContent = item?.photo_path ? 'Choose a new photo to replace the current one.' : '';
+        itemForm.elements.name.focus();
+      }
       function renderStock() {
-        const matches = stock.filter((item) => {
+        const matches = (filter.value === 'archived' ? items.filter((item) => item.archived_at) : stock).filter((item) => {
           const out = Number(item.quantity) === 0;
           return matchesSearch(item.name + ' ' + item.unit,search.value) &&
-            ({ all:true, attention:item.needs_restock || out, low:item.needs_restock && !out, out })[filter.value];
+            ({ all:true, archived:true, attention:item.needs_restock || out, low:item.needs_restock && !out, out })[filter.value];
         });
         select('#inventory-filter-status').textContent = stock.length && (search.value.trim() || filter.value !== 'all') ?
           matches.length + (matches.length === 1 ? ' matching item' : ' matching items') : '';
         results.innerHTML = matches.length ? '<ul class="inventory-list">' + matches.map((item) => {
-          const state = Number(item.quantity) === 0 ? 'out' : item.needs_restock ? 'low' : 'available';
+          const state = item.archived_at ? 'archived' : Number(item.quantity) === 0 ? 'out' : item.needs_restock ? 'low' : 'available';
+          const photo = photos.get(item.photo_path);
           return '<li class="inventory-item"><div><h4>' + text(item.name) + '</h4><span class="inventory-state" data-state="' +
-            state + '">' + { out:'Out of stock', low:'Running low', available:'In stock' }[state] + '</span></div>' +
+            state + '">' + { out:'Out of stock', low:'Running low', available:'In stock', archived:'Archived' }[state] + '</span></div>' +
+            (photo ? '<img class="inventory-photo" src="' + text(photo) + '" loading="lazy" decoding="async" alt="">' : '') +
             '<p class="inventory-quantity"><strong>' + text(quantityFormat.format(item.quantity)) + '</strong> ' + text(item.unit) +
             ' remaining</p><p class="inventory-threshold">' +
             (item.reorder_level == null ? 'Alerts at zero' : 'Alerts at ' + text(quantityFormat.format(item.reorder_level)) + ' ' + text(item.unit)) +
-            '</p><div class="inventory-item-actions">' + action('adjust','Adjust',record(item.id)) +
-            action('threshold','Set alert',record(item.id)) + '</div></li>';
-        }).join('') + '</ul>' : '<p>' + (stock.length ? 'No stock items match these filters.' : 'No stock items yet.') + '</p>';
+            '</p><div class="inventory-item-actions">' + (item.archived_at ? action('restore-item','Restore',record(item.id)) :
+            action('edit-item','Edit',record(item.id)) + action('adjust','Adjust',record(item.id)) +
+            action('threshold','Set alert',record(item.id)) + action('delete-item','Delete',record(item.id))) + '</div></li>';
+        }).join('') + '</ul>' : '<p>' + (items.length ? 'No stock items match these filters.' : 'No stock items yet.') + '</p>';
       }
       search.addEventListener('input', renderStock);
       filter.addEventListener('change', () => {
@@ -1027,7 +1056,26 @@ async function staffDashboard() {
         renderStock();
       });
       renderStock();
-      onActions(({ action:operation,id }) => {
+      onActions(async ({ action:operation,id }) => {
+        if (operation === 'new-item' || operation === 'edit-item') {
+          openItem(byId.get(id));
+          return;
+        }
+        if (operation === 'delete-item' || operation === 'restore-item') {
+          const item = byId.get(id);
+          if (!item) return;
+          const restore = operation === 'restore-item';
+          if (!restore && !window.confirm('Delete ' + item.name + '? Items with stock or history will be archived.')) return;
+          const outcome = await rpc('remove_inventory_item',{ item:id, restore });
+          if (outcome === 'deleted' && item.photo_path) {
+            await api(featureMedia + '/inventory-media',{ method:'DELETE',body:{ prefixes:[item.photo_path] } }).catch(() => {});
+          }
+          if (session && current === 'Inventory') {
+            if (restore) inventoryFilter = 'all';
+            await show('Inventory','Stock item ' + outcome + '.');
+          }
+          return;
+        }
         if (operation === 'filter-stock') {
           search.value = '';
           filter.value = inventoryFilter = 'attention';
@@ -1045,7 +1093,30 @@ async function staffDashboard() {
         editor.elements.namedItem('item').value = id;
         editor.elements.direction.focus();
       });
-      register('add-stock', ({ name,unit }) => insert('inventory',{ name:name.trim(),unit:unit.trim() }), 'Stock item created.');
+      register('add-stock', async ({ name,unit,remove_photo }) => {
+        const item = selectedItem;
+        const file = itemForm.elements.photo.files[0];
+        if (file && uploaded?.file !== file) {
+          uploaded = { file, path:await uploadDisplayImage('inventory-media',await compressUploadPhoto(file)) };
+        }
+        await rpc('save_inventory_item',{ item:item?.id ?? null, item_name:name, item_unit:unit,
+          image_path:file ? uploaded.path : null, remove_photo:remove_photo === 'on' });
+        if (item?.photo_path && (file || remove_photo === 'on')) {
+          await api(featureMedia + '/inventory-media',{ method:'DELETE',body:{ prefixes:[item.photo_path] } }).catch(() => {});
+        }
+        if (!item) inventoryFilter = 'all';
+        return item ? 'Stock item updated.' : 'Stock item created.';
+      });
+      const photoPaths = [...new Set(items.map((item) => item.photo_path).filter((path) => validImageName.test(path ?? '')))];
+      if (photoPaths.length) {
+        void api(featureMedia + '/sign/inventory-media',{ method:'POST',body:{ paths:photoPaths,expiresIn:900 } }).then((signed) => {
+          if (request !== generation || !session) return;
+          for (const { path,signedURL } of signed) {
+            if (signedURL?.startsWith('/object/sign/inventory-media/')) photos.set(path,config.url + '/storage/v1' + signedURL);
+          }
+          renderStock();
+        }).catch(() => {});
+      }
       if (stock.length) register('adjust-stock', ({ item,change,direction,note }) =>
         rpc('adjust_stock',{ item:Number(item),change:Number(change) * (direction === 'out' ? -1 : 1),note }), 'Stock adjusted.');
       if (thresholdForm) {
@@ -1395,7 +1466,7 @@ async function staffDashboard() {
           if (!description) throw new Error('Add a caption before uploading.');
           const file = editor.elements.photo.files[0];
           if (!uploaded || uploaded.file !== file) {
-            const compressed = await compressGalleryPhoto(file);
+            const compressed = await compressUploadPhoto(file);
             uploaded = { file, path:await uploadDisplayImage(galleryBucket,compressed) };
           }
           await rpc('add_gallery_photo',{ photo_path:uploaded.path, photo_description:description });
