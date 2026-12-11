@@ -84,7 +84,7 @@
   content: '';
   width: 1.3rem;
   height: 2px;
-  background: var(--brand-champagne);
+  background: var(--brand-trim);
 }
 .staff-banner-mark {
   display: grid;
@@ -212,7 +212,7 @@
 }
 [data-page="staff"] .team-nav-group button:not([aria-pressed="true"]):hover { background: var(--brand-mist); }
 [data-page="staff"] .team-nav-group button[aria-pressed="true"] {
-  box-shadow: inset 3px 0 var(--brand-champagne);
+  box-shadow: inset 3px 0 var(--brand-trim);
 }
 .staff-content #panel { min-width: 0; }
 .team-section-picker { display: none; }
@@ -555,7 +555,7 @@
   content: "";
   flex: 1;
   height: 1px;
-  background: linear-gradient(90deg, var(--brand-champagne), var(--brand-line));
+  background: linear-gradient(90deg, var(--brand-trim), var(--brand-line));
 }
 .staff-content #panel > h2 { font-size: clamp(1.9rem, 4vw, 3rem); }
 .staff-content #panel > h3 { margin-top: 1.6rem; }
@@ -584,7 +584,7 @@
 .team-overview .duty-card {
   background: linear-gradient(120deg, var(--brand-night), var(--brand-deep));
   color: var(--brand-cream);
-  border-top: 2px solid var(--brand-champagne);
+  border-top: 2px solid var(--brand-trim);
   border-radius: .9rem;
   padding: clamp(1rem, 3vw, 1.6rem);
 }
@@ -615,7 +615,7 @@
   color: var(--brand-cream);
   border-color: var(--brand-deep);
 }
-.team-shortcut-featured { box-shadow: inset 3px 0 var(--brand-champagne); }
+.team-shortcut-featured { box-shadow: inset 3px 0 var(--brand-trim); }
 .team-shortcut-copy { display: grid; gap: .25rem; }
 .team-shortcut-copy strong { font-size: 1.05rem; }
 .team-shortcut-copy > span { color: #365c65; font-size: .9rem; }
@@ -635,7 +635,7 @@
 .inventory-heading {
   padding: clamp(1.15rem, 3.5vw, 2.15rem);
   border-radius: .95rem;
-  border-top: 2px solid var(--brand-champagne);
+  border-top: 2px solid var(--brand-trim);
   background: radial-gradient(ellipse at top right, #0b6576, transparent 72%), var(--brand-night);
   color: var(--brand-cream);
 }
@@ -750,7 +750,7 @@
   padding-block: .7rem;
   background: linear-gradient(120deg, var(--brand-deep), var(--brand-night));
   color: var(--brand-cream);
-  border-bottom: 2px solid var(--brand-champagne);
+  border-bottom: 2px solid var(--brand-trim);
 }
 .staff-header-inner {
   display: flex;
@@ -829,7 +829,7 @@
   display: block;
   color: var(--brand-cream);
   background: radial-gradient(ellipse at top right, #006f82, transparent 68%), var(--brand-night);
-  border-top: 2px solid var(--brand-champagne);
+  border-top: 2px solid var(--brand-trim);
   padding-block: clamp(1.1rem, 3vw, 2rem) .65rem;
 }
 .staff-footer-main, .staff-footer-meta {
@@ -870,7 +870,7 @@
   border-radius: .45rem;
   font-size: .875rem;
 }
-.staff-footer-links a span { color: var(--brand-champagne); }
+.staff-footer-links a span { color: var(--brand-cream); background: var(--brand-trim); padding-inline: .35rem; border-radius: .2rem; }
 .staff-footer-links a:hover { background: #e8f9f51a; }
 .staff-footer a:focus-visible { outline-color: var(--brand-accent); }
 .staff-footer-meta {
