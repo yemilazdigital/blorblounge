@@ -128,7 +128,7 @@ function submit(form, status, action) {
   });
 }
 
-const featureThemes = { teal:'Deep teal', cream:'Alabaster', gold:'Warm gold', sage:'Soft sage' };
+const featureThemes = { teal:'Deep cyan', cream:'Off-white', gold:'Cream', sage:'Pale cyan' };
 const featureLayouts = { 'image-left':'Picture on the left', 'image-right':'Picture on the right' };
 const featureLinks = { '':'No button', '/#book':'Book a table', '/menu':'View menu', '/games':'Explore games', '/visit':'Find us' };
 const featureMedia = '/storage/v1/object';
