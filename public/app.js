@@ -567,6 +567,7 @@ async function staffDashboard() {
         readSession()?.user?.id !== session.user.id) showSignIn('Signed out on this device.');
   });
   let profile, current, generation = 0, programmeDay, payrollStaff, lastSaleId, recipeMenuId, inventoryFilter = 'all';
+  let openInventoryTools = new Set();
   const manager = () => profile.role === 'manager' || profile.role === 'admin';
   const admin = () => profile.role === 'admin';
   const job = () => jobWorkspaces[profile.role] || jobWorkspaces.staff;
@@ -925,7 +926,11 @@ async function staffDashboard() {
       onActions(async ({ action:operation,id }) => {
         if (operation === 'open-recipes' && manager()) {
           await navigate('Inventory');
-          select('#menu-stock-link')?.scrollIntoView({ block:'start' });
+          const recipes = select('#inventory-recipes');
+          if (recipes) {
+            recipes.open = true;
+            recipes.querySelector('summary').focus();
+          }
           return;
         }
         const sale = sales.find((entry) => String(entry.id) === id);
@@ -1024,26 +1029,31 @@ async function staffDashboard() {
       const linkedMenuIds = new Set(links.map((link) => String(link.menu_item_id)));
       const menuEntries = menu.map(({ id,name,available }) =>
         option(id,name + (available ? '' : ' (hidden)') + (linkedMenuIds.has(String(id)) ? ' · Ready' : ' · Needs recipe')));
+      const tool = (id,title,content) => '<details class="inventory-tool" id="' + id + '"' +
+        (openInventoryTools.has(id) ? ' open' : '') + '><summary>' + title + '</summary>' +
+        '<div class="inventory-tool-content">' + content + '</div></details>';
       panel.innerHTML = '<div class="inventory-heading inventory-heading-actions"><div><h2>Inventory</h2>' +
-        '<p>Check stock remaining, record adjustments, and set low-stock alerts.</p></div>' +
+        '<p>View stock levels, record movements, and manage menu recipes.</p></div>' +
         action('new-item','Add stock item') + '</div>' +
         '<dl class="inventory-metrics"><div><dt>Stock items</dt><dd>' + stock.length + '</dd></div>' +
-        '<div><dt>Running low</dt><dd>' + lowCount + '</dd></div><div><dt>Out of stock</dt><dd>' + outCount + '</dd></div></dl>' +
+        '<div data-alert="' + Boolean(lowCount) + '"><dt>Running low</dt><dd>' + lowCount +
+        '</dd></div><div data-alert="' + Boolean(outCount) + '"><dt>Out of stock</dt><dd>' + outCount + '</dd></div></dl>' +
         (lowCount + outCount ? '<aside class="inventory-alert"><div><strong>Stock needs attention</strong>' +
           '<p>Review the items at or below their threshold, including items with zero remaining.</p></div>' +
           action('filter-stock','Show affected items') + '</aside>' : '') +
-        '<div class="stock-summary"><h3>Stock remaining</h3><div class="inventory-filters">' +
+        '<section class="stock-summary" aria-labelledby="inventory-stock-title"><h3 id="inventory-stock-title">Stock on hand</h3><div class="inventory-filters">' +
         '<label>Find a stock item<input id="stock-search" type="search" placeholder="Search by item or unit" autocomplete="off"></label>' +
         '<label>Stock status<select id="inventory-filter">' + option('all','All items') + option('attention','Needs attention') +
           option('low','Running low') + option('out','Out of stock') + option('archived','Archived') + '</select></label></div>' +
         '<p id="inventory-filter-status" class="staff-search-status" role="status"></p>' +
-        '<div id="stock-results"></div></div><div class="stock-tools">' +
-        (stock.length ? '<section><h3>Adjust stock</h3>' + form('adjust-stock',
+        '<div id="stock-results"></div></section><section class="inventory-management" aria-labelledby="inventory-tools-title">' +
+        '<h3 id="inventory-tools-title">Stock tools</h3><div class="inventory-tool-grid">' +
+        (stock.length ? tool('inventory-adjust','Adjust stock',form('adjust-stock',
           dropdown('Item','item',stockOptions) +
           dropdown('Movement','direction',[option('in','Stock in'),option('out','Stock out')]) +
           input('Quantity','change','type="number" inputmode="decimal" min="0.001" max="999999999.999" step="0.001" required') +
-          input('Reason','note','maxlength="200" required'), 'Save adjustment') + '</section>' : '') +
-        '<section><h3 id="inventory-editor-title">Add a stock item</h3>' +
+          input('Reason','note','maxlength="200" required'), 'Save adjustment')) : '') +
+        tool('inventory-editor','<span id="inventory-editor-title">Add a stock item</span>',
           '<p id="inventory-auto-link-note">Use the same name as the menu item and a countable unit such as bottles or portions to link it to Sales automatically.</p>' +
           form('add-stock', nameField() +
           input('Unit', 'unit', 'placeholder="bottles, portions, kg" maxlength="30" required') +
@@ -1052,23 +1062,23 @@ async function staffDashboard() {
           input('Photo (optional)','photo','type="file" accept="image/jpeg,image/png,image/webp"') +
           '<p id="inventory-photo-note" hidden></p><label id="inventory-photo-remove" class="check" hidden>' +
           '<input name="remove_photo" type="checkbox"> Remove current photo</label>', 'Add stock item') +
-          action('new-item','Cancel edit','id="inventory-cancel-edit" hidden') + '</section></div>' +
-        (stock.length ? '<section class="stock-link-card"><h3>Low-stock thresholds</h3>' +
+          action('new-item','Cancel edit','id="inventory-cancel-edit" hidden')) +
+        (stock.length ? tool('inventory-thresholds','Low-stock thresholds',
           '<p>Set a threshold in the item’s stock unit. Leave it blank to alert only when stock reaches zero.</p>' +
           form('stock-threshold',dropdown('Stock item','threshold_item',stockOptions) +
-            input('Alert at or below','level','type="number" inputmode="decimal" min="0.001" max="999999999.999" step="0.001"'),'Save threshold') +
-          '</section>' : '') +
-        '<section class="stock-link-card"><h3>Menu stock recipes</h3>' +
+            input('Alert at or below','level','type="number" inputmode="decimal" min="0.001" max="999999999.999" step="0.001"'),'Save threshold')) : '') +
+        tool('inventory-recipes','Menu stock recipes',
         '<p>Set what one serving uses. A bottled drink can use 1 bottle. A plate of peppered meat can use 1 prepared portion, or separate measured ingredients from the kitchen.</p>' +
         (stock.length && menu.length ? form('menu-stock-link',
           dropdown('Menu item','menu_id',menuEntries) +
           dropdown('Stock item','stock_id',stockOptions) +
           input('Stock units used per serving','units','type="number" inputmode="decimal" min="0.001" max="999999999.999" step="0.001" value="1" required'),
           'Save ingredient') + '<div id="stock-recipe-results" aria-live="polite"></div>' :
-          '<p>Add a stock item and a menu item to create your first link.</p>') + '</section>' +
-        '<h3>Recent stock movements</h3>' + table(['Time','Item','Change','Balance','Reason'], movements.map((m) => [
+          '<p>Add a stock item and a menu item to create your first link.</p>')) + '</div></section>' +
+        '<section class="inventory-movements" aria-labelledby="inventory-movements-title"><h3 id="inventory-movements-title">Recent stock movements</h3>' +
+        table(['Time','Item','Change','Balance','Reason'], movements.map((m) => [
           moment.format(new Date(m.created_at)),text(m.inventory?.name),text(m.delta),text(m.balance),text(m.reason)
-        ]));
+        ])) + '</section>';
       const search = select('#stock-search');
       const filter = select('#inventory-filter');
       const results = select('#stock-results');
@@ -1079,6 +1089,7 @@ async function staffDashboard() {
       let selectedItem;
       let uploaded;
       function openItem(item) {
+        itemForm.closest('details').open = true;
         selectedItem = item;
         uploaded = undefined;
         itemForm.reset();
@@ -1107,13 +1118,13 @@ async function staffDashboard() {
         results.innerHTML = matches.length ? '<ul class="inventory-list">' + matches.map((item) => {
           const state = item.archived_at ? 'archived' : Number(item.quantity) === 0 ? 'out' : item.needs_restock ? 'low' : 'available';
           const photo = photos.get(item.photo_path);
-          return '<li class="inventory-item"><div><h4>' + text(item.name) + '</h4><span class="inventory-state" data-state="' +
+          return '<li class="inventory-item" data-state="' + state + '"><div class="inventory-item-heading"><h4>' + text(item.name) + '</h4><span class="inventory-state" data-state="' +
             state + '">' + { out:'Out of stock', low:'Running low', available:'In stock', archived:'Archived' }[state] + '</span></div>' +
             (photo ? '<img class="inventory-photo" src="' + text(photo) + '" loading="lazy" decoding="async" alt="">' : '') +
-            '<p class="inventory-quantity"><strong>' + text(quantityFormat.format(item.quantity)) + '</strong> ' + text(item.unit) +
-            ' remaining</p><p class="inventory-threshold">' +
+            '<div class="inventory-item-balance"><p class="inventory-quantity"><strong>' + text(quantityFormat.format(item.quantity)) + '</strong> <span>' + text(item.unit) +
+            ' remaining</span></p><p class="inventory-threshold">' +
             (item.reorder_level == null ? 'Alerts at zero' : 'Alerts at ' + text(quantityFormat.format(item.reorder_level)) + ' ' + text(item.unit)) +
-            '</p><div class="inventory-item-actions">' + (item.archived_at ? action('restore-item','Restore',record(item.id)) :
+            '</p></div><div class="inventory-item-actions">' + (item.archived_at ? action('restore-item','Restore',record(item.id)) :
             action('edit-item','Edit',record(item.id)) + action('adjust','Adjust',record(item.id)) +
             action('threshold','Set alert',record(item.id)) + action('delete-item','Delete',record(item.id))) + '</div></li>';
         }).join('') + '</ul>' : '<p>' + (items.length ? 'No stock items match these filters.' : 'No stock items yet.') + '</p>';
@@ -1159,12 +1170,14 @@ async function staffDashboard() {
           return;
         }
         if (operation === 'threshold') {
+          thresholdForm.closest('details').open = true;
           thresholdForm.elements.threshold_item.value = id;
           thresholdForm.elements.threshold_item.dispatchEvent(new Event('change'));
           thresholdForm.elements.level.focus();
           return;
         }
         const editor = select('#adjust-stock');
+        editor.closest('details').open = true;
         editor.elements.namedItem('item').value = id;
         editor.elements.direction.focus();
       });
@@ -1770,6 +1783,9 @@ async function staffDashboard() {
     }
   };
   async function show(view, message = '') {
+    if (current === 'Inventory') {
+      openInventoryTools = new Set(Array.from(panel.querySelectorAll('.inventory-tool[open]'),({ id }) => id));
+    }
     const request = ++generation;
     current = view;
     sectionPicker.value = view;
@@ -1783,7 +1799,7 @@ async function staffDashboard() {
       await views[view]();
       if (request === generation && session) {
         if (recordSearchLabels[view]) {
-          addTableSearch(panel.querySelector(':scope > .table-wrap, .payroll > .table-wrap, .staff-roster > .table-wrap'),recordSearchLabels[view]);
+          addTableSearch(panel.querySelector(':scope > .table-wrap, .payroll > .table-wrap, .staff-roster > .table-wrap, .inventory-movements > .table-wrap'),recordSearchLabels[view]);
         }
         const pickerSearch = {
           Sales:['#sale select[name="waitress_id"]','Find a server'],
@@ -1817,6 +1833,7 @@ async function staffDashboard() {
     lastSaleId = undefined;
     recipeMenuId = undefined;
     inventoryFilter = 'all';
+    openInventoryTools = new Set();
     login.reset();
     login.hidden = true;
     logout.hidden = false;
