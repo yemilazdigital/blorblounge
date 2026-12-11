@@ -1,3 +1,4 @@
+.brand-name-case { text-transform: none; }
 .customer-receipt-page {
   max-width: 39rem;
   margin: 0 auto;

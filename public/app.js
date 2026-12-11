@@ -327,7 +327,7 @@ async function loadWeeklyProgramme() {
     if (!events.length) return;
     const section = select('#weekly-programme');
     const today = new Intl.DateTimeFormat('en-GB',{ weekday:'long',timeZone:'Africa/Lagos' }).format(new Date());
-    section.innerHTML = '<div class="programme-intro"><h2 id="programme-title">The week <em>at BilorB.</em></h2>' +
+    section.innerHTML = '<div class="programme-intro"><h2 id="programme-title">The week <em>at BiLORB.</em></h2>' +
       '<a class="button bright" href="/#book">Book a table</a></div>' +
       '<ol class="programme-events">' + events.map((event) => {
         const day = weekdays[event.id - 1];
@@ -363,7 +363,7 @@ function setupGuestNavigation() {
   header.insertAdjacentHTML('beforeend','<button class="guest-menu-toggle" type="button" aria-haspopup="dialog" ' +
     'aria-controls="guest-navigation" aria-expanded="false"><span class="guest-menu-icon" aria-hidden="true"></span>Menu</button>');
   header.insertAdjacentHTML('afterend','<dialog id="guest-navigation" class="guest-drawer" aria-labelledby="guest-drawer-title">' +
-    '<div class="guest-drawer-top"><h2 id="guest-drawer-title">Explore BilorB</h2>' +
+    '<div class="guest-drawer-top"><h2 id="guest-drawer-title">Explore BiLORB</h2>' +
     '<form method="dialog"><button type="submit" aria-label="Close menu" autofocus>×</button></form></div>' +
     '<nav aria-label="Guest navigation">' + links.map(([label,href,activePage]) =>
       '<a href="' + href + '"' + (page === activePage ? ' aria-current="page"' : '') + '>' + text(label) + '</a>'
@@ -442,7 +442,7 @@ async function loadGuestMenu() {
     const listedCategories = categories.filter(({ id }) => itemsByCategory.has(id));
     if (!listedCategories.length) {
       menu.innerHTML = '<section class="menu-empty menu-awaiting"><div><h2>Ask us what’s on the menu.</h2>' +
-        '<p>Our online menu is being prepared. If you’re at BilorB, ask your server for today’s food, drinks, and prices.</p>' +
+        '<p>Our online menu is being prepared. If you’re at BiLORB, ask your server for today’s food, drinks, and prices.</p>' +
         '<a class="button" href="tel:+2347025479682">Call 0702 547 9682</a></div>' +
         '<img src="/menu-empty.jpg" alt="" width="1440" height="810" loading="lazy"></section>';
       return;
@@ -557,7 +557,7 @@ async function loadCustomerReceipt() {
     const receipt = receiptTokenPattern.test(token) ?
       await rpc('read_customer_receipt',{ receipt_token:token },{ token:null }) : null;
     if (!receipt) {
-      view.innerHTML = '<h1>Receipt unavailable</h1><p>Scan the QR code on your receipt or ask BilorB for help.</p>';
+      view.innerHTML = '<h1>Receipt unavailable</h1><p>Scan the QR code on your receipt or ask BiLORB for help.</p>';
       return;
     }
     const date = new Intl.DateTimeFormat('en-NG',{ dateStyle:'long',timeZone:'UTC' })
@@ -1213,7 +1213,7 @@ async function staffDashboard() {
           ['Payment',sale.payment]
         ];
         receipt.className = 'print-receipt';
-        receipt.innerHTML = '<header class="receipt-brand"><img src="/bilorb-wordmark.svg" width="132" height="53" alt="BilorB">' +
+        receipt.innerHTML = '<header class="receipt-brand"><img src="/bilorb-wordmark.svg" width="132" height="53" alt="BiLORB">' +
           '<h1>Lounge &amp; Restaurant</h1><p>Okeomi Junction, Olodo, Iwo Road</p><p>Ibadan, Oyo State · 0702 547 9682</p></header>' +
           '<h2>' + (sale.voided ? 'Voided receipt' : 'Sales receipt') + '</h2>' +
           '<p class="receipt-print-status"></p>' +
@@ -1226,7 +1226,7 @@ async function staffDashboard() {
           '<div class="receipt-summary">' + (items.length ? '<p>' + units + (units === 1 ? ' unit sold' : ' units sold') + '</p>' : '') +
           '<p class="receipt-total"><strong>' + (sale.voided ? 'Voided total' : 'Total paid') + '</strong><strong>' +
           text(money.format(sale.amount)) + '</strong></p></div>' +
-          '<footer class="receipt-footer"><p>' + (sale.voided ? 'This sale was voided.' : 'Thank you for visiting BilorB.') +
+          '<footer class="receipt-footer"><p>' + (sale.voided ? 'This sale was voided.' : 'Thank you for visiting BiLORB.') +
           '</p><div class="receipt-transaction-qr"><img width="96" height="96" alt="QR code for this transaction">' +
           '<p><strong>Scan to view this receipt</strong></p><p>bilorblounge.com</p></div></footer>';
         const { default:createQr } = await import('/receipt-qr.js');
@@ -1725,7 +1725,7 @@ async function staffDashboard() {
       }
       function businessExport(report,start,end) {
         download([
-          ['BilorB business report'],['From',start,'To',end,'Time zone','Africa/Lagos'],[],
+          ['BiLORB business report'],['From',start,'To',end,'Time zone','Africa/Lagos'],[],
           metricColumns,totals(report),[],
           ['Business date',...metricColumns],...report.daily.map((r) => [r.day,...totals(r)]),[],
           ['Server','Recorded sales','Net sales (NGN)'],...report.waitresses.map((r) => [r.name,r.sales,r.revenue]),[],
@@ -1759,7 +1759,7 @@ async function staffDashboard() {
         addTableSearch(dailyTable,'Search daily staff activity');
         addTableSearch(results.querySelector('.report-shifts .table-wrap'),'Search shifts');
         results.querySelector('#report-download').onclick = () => download([
-          ['BilorB individual staff report'],['Staff member',person.name,'Job role',jobWorkspaces[person.role]?.label || person.role],
+          ['BiLORB individual staff report'],['Staff member',person.name,'Job role',jobWorkspaces[person.role]?.label || person.role],
           ['From',start,'To',end,'Time zone','Africa/Lagos'],[],
           staffColumns,staffTotals(report),[],
           ['Business date',...staffColumns],...report.daily.map((entry) => [entry.day,...staffTotals(entry)]),[],
@@ -1831,7 +1831,7 @@ async function staffDashboard() {
 
       let entries = initial;
       let hasMore = initial.length === pageSize;
-      panel.innerHTML = '<div class="audit-heading"><h2>Audit trail</h2><p>Review recorded changes across BilorB operations. Times are shown in Ibadan.</p></div>' +
+      panel.innerHTML = '<div class="audit-heading"><h2>Audit trail</h2><p>Review recorded changes across BiLORB operations. Times are shown in Ibadan.</p></div>' +
         '<div class="audit-filters">' +
         '<label>Search activity<input id="audit-search" type="search" placeholder="Staff, record or action" autocomplete="off"></label>' +
         '<label>Record type<select id="audit-entity"></select></label>' +
