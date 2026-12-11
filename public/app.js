@@ -2342,31 +2342,45 @@ async function staffDashboard() {
         }
       });
     },
-    async Menu() {
+    async 'Menu Management'() {
+      const request = generation;
       const [categories, items] = await Promise.all([rows('menu_categories','order=id'),rows('menu_items','order=name')]);
+      if (request !== generation || !session) return;
       const categoryNames = new Map(categories.map(({ id, name }) => [id, name]));
-      panel.innerHTML = '<h2>Manage menu</h2><p><a href="/menu-qr.svg" download="bilorb-menu-qr.svg">Download table menu QR code</a></p>' + form('category',nameField(),'Add category') +
-        '<h3 id="menu-heading">Add a menu item</h3>' + form('item',
-          dropdown('Category','category_id',categories.map((category) => option(category.id,category.name))) +
+      panel.innerHTML = '<div class="staff-menu-heading"><div><h2>Menu management</h2>' +
+        '<p>Manage menu items, pricing, and what guests can see.</p></div><div class="staff-menu-links">' +
+        '<a class="button" href="/menu/" target="_blank" rel="noopener">View guest menu <span aria-hidden="true">↗</span></a>' +
+        '<a class="button" href="/menu-qr.svg" download="bilorb-menu-qr.svg">Download menu QR</a></div></div>' +
+        '<details class="staff-menu-section staff-menu-category"' + (categories.length ? '' : ' open') + '><summary>Add a category</summary>' +
+        form('category',nameField(),'Add category') + '</details>' +
+        '<section class="staff-menu-section" aria-labelledby="menu-heading"><h3 id="menu-heading">Add a menu item</h3>' + form('item',
+          '<div class="staff-menu-fields">' + dropdown('Category','category_id',categories.map((category) => option(category.id,category.name))) +
           nameField() + input('Description','description','maxlength="500"') +
-          input('Price (NGN)','price','type="number" min="0" max="9999999999.99" step="0.01" required') +
-          '<fieldset id="menu-opening-stock" class="sale-items"><legend>Opening stock</legend>' +
+          input('Price (NGN)','price','type="number" min="0" max="9999999999.99" step="0.01" required') + '</div>' +
+          '<fieldset id="menu-opening-stock" class="sale-items"><legend>Opening stock</legend><div class="staff-menu-fields">' +
           dropdown('Stock unit','stock_unit',['Units','Bottles','Cans','Packs','Pieces','Portions'].map((unit) => option(unit,unit))) +
-          input('Quantity on hand','opening_quantity','type="number" min="0" max="999999999.999" step="0.001" value="0" required') +
+          input('Quantity on hand','opening_quantity','type="number" inputmode="decimal" min="0" max="999999999.999" step="0.001" value="0" required') + '</div>' +
           '<p>Each sale deducts one stock unit per item sold. Use zero to keep the current unit and balance if matching inventory already exists.</p></fieldset>' +
           input('Item photo (optional)','photo','type="file" accept="image/jpeg,image/png,image/webp"') +
           '<p id="menu-photo-note" hidden></p><label id="menu-photo-remove" class="check" hidden><input name="remove_photo" type="checkbox"> Remove current photo</label>' +
           '<label class="check"><input name="available" type="checkbox" checked> Show on guest menu</label>', 'Save menu item') +
-        action('cancel','Cancel edit','id="menu-cancel" hidden') +
-        '<h3>Menu items</h3>' + (items.length ? '<ul class="menu-management-list">' + items.map((item) =>
-          '<li><div><strong>' + text(item.name) + '</strong><p>' +
-          text(categoryNames.get(item.category_id)) + ' · ' + money.format(item.price) + '</p></div>' +
+        action('cancel','Cancel edit','id="menu-cancel" hidden') + '</section>' +
+        '<section class="staff-menu-section" aria-labelledby="staff-menu-library-title"><h3 id="staff-menu-library-title">Menu items</h3>' +
+        (items.length ? '<ul class="menu-management-list staff-menu-items">' + items.map((item) => {
+          const photo = publishedImage('menu-media',item.photo_path);
+          const category = categoryNames.get(item.category_id) || '';
+          const state = item.available ? 'Visible' : 'Hidden';
+          return '<li data-search-text="' + text([item.name,category,item.description,money.format(item.price),state].join(' ')) +
+          '"><div class="staff-menu-item"><div class="staff-menu-item-info">' +
+          (photo ? '<img src="' + text(photo) + '" width="56" height="56" alt="" loading="lazy" decoding="async">' : '') +
+          '<div><strong>' + text(item.name) + '</strong><p>' + text(category) + '</p></div></div>' +
+          '<strong class="staff-menu-price">' + text(money.format(item.price)) + '</strong>' +
           '<span class="menu-item-visibility' + (item.available ? ' is-visible' : '') + '">' +
-          (item.available ? 'Visible' : 'Hidden') + '</span><div class="menu-item-actions">' +
+          state + '</span></div><div class="menu-item-actions">' +
           action('edit','Edit',record(item.id)) +
           action('visibility',item.available ? 'Hide' : 'Show',record(item.id)) +
-          action('delete','Delete',record(item.id)) + '</div></li>').join('') + '</ul>' :
-          '<p>No menu items yet.</p>');
+          action('delete','Delete',record(item.id)) + '</div></li>';
+        }).join('') + '</ul>' : '<p>No menu items yet.</p>') + '</section>';
       register('category',({ name }) => insert('menu_categories',{ name:name.trim() }),'Category added.');
       let selected;
       let upload;
@@ -2411,12 +2425,12 @@ async function staffDashboard() {
         if (change === 'delete') {
           if (!window.confirm('Permanently delete “' + item.name + '” from the menu?')) return;
           await api('/rest/v1/menu_items?id=eq.' + encodeURIComponent(id), { method:'DELETE' });
-          if (session && current === 'Menu') await show('Menu','Menu item deleted.');
+          if (request === generation && session) await show('Menu Management','Menu item deleted.');
           return;
         }
         if (change === 'visibility') {
           await update('menu_items',id,{ available:!item.available });
-          if (session && current === 'Menu') await show('Menu',item.available ? 'Item hidden from the guest menu.' : 'Item shown on the guest menu.');
+          if (request === generation && session) await show('Menu Management',item.available ? 'Item hidden from the guest menu.' : 'Item shown on the guest menu.');
           return;
         }
         selected = item;
@@ -2717,9 +2731,9 @@ async function staffDashboard() {
         }[view];
         if (pickerSearch) addPickerSearch(panel.querySelector(pickerSearch[0]),pickerSearch[1]);
         if (view === 'Sales' && message === 'Sale saved.') panel.querySelector('.sale-receipt-ready button')?.focus();
-        if (view === 'Menu' || view === 'Gallery') {
+        if (view === 'Menu Management' || view === 'Gallery') {
           const list = panel.querySelector('.menu-management-list, .gallery-admin-grid');
-          addListSearch(list,list?.children,view === 'Menu' ? 'Search menu items' : 'Search photo captions');
+          addListSearch(list,list?.children,view === 'Menu Management' ? 'Search menu items' : 'Search photo captions');
         }
       }
     }
@@ -2755,7 +2769,7 @@ async function staffDashboard() {
     if (job().entries) daily.push('Work Log');
     const groups = [['Daily work',daily]];
     if (manager()) groups.push(['Management',['Weekly Programme','Gallery','Team Updates','Waitstaff Roster','Stock Management','Business Reports','Audit Trail',...(!admin() ? ['Staff Accounts'] : [])]]);
-    if (admin()) groups.push(['Administration',['Menu','Homepage','Hero photos','Staff Accounts','Payroll']]);
+    if (admin()) groups.push(['Administration',['Menu Management','Homepage','Hero photos','Staff Accounts','Payroll']]);
     groups.push(['Account',admin() ? ['Change password'] : ['Payroll','Change password']]);
     tabs.innerHTML = groups.map(([label,views]) => '<div class="team-nav-group"><p>' + label + '</p>' +
       views.map((view) => '<button type="button" data-view="' + view + '">' + view + '</button>').join('') + '</div>').join('');
@@ -2770,7 +2784,7 @@ async function staffDashboard() {
       'Table Orders':'guest orders table QR code scan',
       'Weekly Programme':'events schedule', Gallery:'photos captions', 'Team Updates':'staff handovers activity work logs',
       'Waitstaff Roster':'register server waiter waitress table service', 'Stock Management':'inventory stock goods quantities', 'Business Reports':'revenue staff performance csv',
-      'Audit Trail':'changes history audit log', Menu:'food drinks prices', Homepage:'public display announcements',
+      'Audit Trail':'changes history audit log', 'Menu Management':'food drinks prices items categories qr', Homepage:'public display announcements',
       'Hero photos':'header slideshow pictures', 'Staff Accounts':'access team roster job roles permissions',
       Payroll:'my pay salary wages bonus debt payment', 'Change password':'account security'
     };
