@@ -7,19 +7,24 @@
   <title>BilorB Team Portal</title>
   <link rel="icon" type="image/svg+xml" href="/bilorb-mark.svg">
   <link rel="stylesheet" href="/style.css?v=20261210-brand">
-  <link rel="stylesheet" href="/staff.css?v=20261211-footer">
+  <link rel="stylesheet" href="/staff.css?v=20261211-header">
   <script type="module" src="/app.js?v=20261211-staff-session"></script>
 </head>
 <body data-page="staff">
   <a class="staff-skip" href="#main">Skip to content</a>
   <header class="staff-header">
-    <a class="brand wordmark" href="/"><img src="/bilorb-wordmark.svg" width="132" height="53" alt="BilorB"><small>LOUNGE &amp; RESTAURANT</small></a>
-    <nav aria-label="Staff navigation"><a href="/menu">Guest menu</a><button id="logout" class="button" hidden>Sign out</button></nav>
+    <div class="staff-header-inner">
+      <a class="brand wordmark" href="/"><img src="/bilorb-wordmark.svg" width="132" height="53" alt="BilorB"><small>Lounge &amp; Restaurant</small></a>
+      <nav aria-label="Staff navigation">
+        <a href="/menu/">Guest menu <span aria-hidden="true">↗</span></a>
+        <button id="logout" class="button" hidden>Sign out</button>
+      </nav>
+    </div>
   </header>
   <main id="main">
     <div class="page-heading staff-banner">
-      <div><p class="label">BILORB OPERATIONS</p><h1>Team Portal</h1><p id="identity"></p></div>
-      <img src="/bilorb-mark.svg" width="122" height="122" alt="">
+      <div><p class="label">BilorB Operations</p><h1>Team Portal</h1><p id="identity"></p></div>
+      <span class="staff-banner-mark"><img src="/bilorb-mark.svg" width="122" height="122" alt=""></span>
     </div>
     <div class="section staff-content">
       <p id="staff-status" class="status" role="status"></p>
