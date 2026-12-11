@@ -1661,3 +1661,17 @@
 @media(max-width: 450px) {
   .display-choices { grid-template-columns: minmax(0,1fr); }
 }
+
+@media screen and (min-width: 801px) {
+  .staff-content { max-width: 112rem; margin-inline: auto; padding-inline: clamp(1.25rem, 3.5vw, 4rem); }
+  .team-workspace { grid-template-columns: clamp(11.5rem, 18vw, 15rem) minmax(0, 1fr); }
+}
+@media screen and (min-width: 801px) and (max-width: 1150px) {
+  .staff-content #panel { padding: clamp(.85rem, 2vw, 1.45rem); }
+  .team-workspace:has(.team-overview) #panel, .staff-content #panel:has(> .inventory-heading) { padding: 0; }
+}
+@media screen and (pointer: coarse) {
+  .staff-content :is(.button,input:not([type="checkbox"]):not([type="radio"]),select,summary) { min-height: 48px; }
+  [data-page="staff"] .team-nav-group button { min-height: 48px; }
+  .staff-content :is(.check,.staff-message-recipients label) { min-height: 48px; }
+}

@@ -1,4 +1,20 @@
 .brand-name-case { text-transform: none; }
+@media screen {
+  :is(.guest,[data-page="staff"],[data-page="receipt"]) :focus-visible {
+    outline: 2px solid #69c9d8;
+    outline-offset: 3px;
+  }
+  body .record-pagination { border-color: var(--brand-line); }
+  body .record-pagination button { border-color: var(--brand-line); }
+  body .record-pagination button[aria-current="page"] { border-color: #69c9d8; }
+  body .customer-receipt-page { padding-top: clamp(1rem, 5vh, 3rem); }
+  .customer-receipt-brand { min-height: 48px; }
+  .customer-receipt-total strong { color: #b8f0f7; font-variant-numeric: tabular-nums; }
+}
+@media screen and (pointer: coarse) {
+  body .record-pagination :is(button,input) { min-height: 48px; }
+  body .record-page-numbers button { min-width: 44px; }
+}
 .customer-receipt-page {
   max-width: 39rem;
   margin: 0 auto;
