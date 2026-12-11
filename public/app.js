@@ -1023,8 +1023,12 @@ async function staffDashboard() {
           dropdown('Movement','direction',[option('in','Stock in'),option('out','Stock out')]) +
           input('Quantity','change','type="number" inputmode="decimal" min="0.001" max="999999999.999" step="0.001" required') +
           input('Reason','note','maxlength="200" required'), 'Save adjustment') + '</section>' : '') +
-        '<section><h3 id="inventory-editor-title">Add a stock item</h3>' + form('add-stock', nameField() +
-          input('Unit', 'unit', 'placeholder="bottles, kg, packs" maxlength="30" required') +
+        '<section><h3 id="inventory-editor-title">Add a stock item</h3>' +
+          '<p id="inventory-auto-link-note">Use the same name as the menu item and a countable unit such as bottles or portions to link it to Sales automatically.</p>' +
+          form('add-stock', nameField() +
+          input('Unit', 'unit', 'placeholder="bottles, portions, kg" maxlength="30" required') +
+          '<div id="inventory-opening-stock">' + input('Quantity available','opening_quantity',
+            'type="number" inputmode="decimal" min="0" max="999999999.999" step="0.001" value="0" required') + '</div>' +
           input('Photo (optional)','photo','type="file" accept="image/jpeg,image/png,image/webp"') +
           '<p id="inventory-photo-note" hidden></p><label id="inventory-photo-remove" class="check" hidden>' +
           '<input name="remove_photo" type="checkbox"> Remove current photo</label>', 'Add stock item') +
@@ -1060,6 +1064,9 @@ async function staffDashboard() {
         itemForm.reset();
         itemForm.elements.name.value = item?.name ?? '';
         itemForm.elements.unit.value = item?.unit ?? '';
+        itemForm.elements.opening_quantity.disabled = Boolean(item);
+        select('#inventory-opening-stock').hidden = Boolean(item);
+        select('#inventory-auto-link-note').hidden = Boolean(item);
         select('#inventory-editor-title').textContent = item ? 'Edit stock item' : 'Add a stock item';
         itemForm.querySelector('button[type="submit"]').textContent = item ? 'Save changes' : 'Add stock item';
         select('#inventory-cancel-edit').hidden = !item;
@@ -1141,19 +1148,24 @@ async function staffDashboard() {
         editor.elements.namedItem('item').value = id;
         editor.elements.direction.focus();
       });
-      register('add-stock', async ({ name,unit,remove_photo }) => {
+      register('add-stock', async ({ name,unit,opening_quantity,remove_photo }) => {
         const item = selectedItem;
         const file = itemForm.elements.photo.files[0];
         if (file && uploaded?.file !== file) {
           uploaded = { file, path:await uploadDisplayImage('inventory-media',await compressUploadPhoto(file)) };
         }
-        await rpc('save_inventory_item',{ item:item?.id ?? null, item_name:name, item_unit:unit,
-          image_path:file ? uploaded.path : null, remove_photo:remove_photo === 'on' });
+        const details = { item_name:name, item_unit:unit, image_path:file ? uploaded.path : null };
+        if (!item) {
+          const result = await rpc('create_inventory_stock',{ ...details, opening_quantity });
+          inventoryFilter = 'all';
+          return result.linked.length ? 'Stock added and linked to Sales for ' + result.linked.join(', ') + '.' :
+            'Stock added. Menu recipes can be managed below.';
+        }
+        await rpc('save_inventory_item',{ ...details, item:item.id, remove_photo:remove_photo === 'on' });
         if (item?.photo_path && (file || remove_photo === 'on')) {
           await api(featureMedia + '/inventory-media',{ method:'DELETE',body:{ prefixes:[item.photo_path] } }).catch(() => {});
         }
-        if (!item) inventoryFilter = 'all';
-        return item ? 'Stock item updated.' : 'Stock item created.';
+        return 'Stock item updated.';
       });
       const photoPaths = [...new Set(items.map((item) => item.photo_path).filter((path) => validImageName.test(path ?? '')))];
       if (photoPaths.length) {
