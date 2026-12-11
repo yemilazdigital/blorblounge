@@ -1,5 +1,5 @@
 const staffRoles = new Set([
-  'admin','manager','staff','snooker_attendant','cashier','waitress','cook',
+  'admin','manager','staff','snooker_attendant','cashier','server','cook',
   'driver','security','bartender','chef'
 ]);
 

@@ -474,7 +474,7 @@ const jobWorkspaces = {
     guidance:'Log snooker table use, equipment issues and handover notes.' },
   cashier: { label:'Cashier', title:'Cashier desk', entries:['Till handover','Payment issue','Handover'],
     guidance:'Record payments in Sales. Use your work log for till handovers and payment issues.' },
-  waitress: { label:'Waitress', title:'Table service', entries:['Table service','Guest request','Handover'],
+  server: { label:'Server', title:'Table service', entries:['Table service','Guest request','Handover'],
     guidance:'Record service updates and handover notes. The cashier records payments.' },
   cook: { label:'Cook', title:'Kitchen prep', entries:['Prep update','Ingredient shortage','Handover'],
     guidance:'Log prep updates and let the team know about ingredient shortages.' },
@@ -613,7 +613,7 @@ async function staffDashboard() {
     const records = Array.from(items, (item) => {
       const copy = item.cloneNode(true);
       copy.querySelectorAll('button, pre').forEach((element) => element.remove());
-      const value = Array.from(copy.children, ({ textContent }) => textContent).join(' ');
+      const value = item.dataset.searchText ?? Array.from(copy.children, ({ textContent }) => textContent).join(' ');
       return { item,value };
     });
     field.addEventListener('input', () => {
@@ -629,7 +629,7 @@ async function staffDashboard() {
 
   const recordSearchLabels = {
     'Work Log':'Search your work log', 'Team Activity':'Search team activity', Sales:'Search recent sales',
-    Attendance:'Search recent shifts', Reservations:'Search reservations', Waitresses:'Search waitresses',
+    Attendance:'Search recent shifts', Reservations:'Search reservations',
     Inventory:'Search stock movements', Salary:'Search payroll history',
     Access:'Search team roster'
   };
@@ -677,7 +677,7 @@ async function staffDashboard() {
     async Overview() {
       const shift = await getOpenShift();
       const shortcuts = [['Attendance','View shifts','Review check-in and check-out history.']];
-      if (handlesSales()) shortcuts.unshift(['Sales','Record a sale','Enter a payment under the registered waitress.']);
+      if (handlesSales()) shortcuts.unshift(['Sales','Record a sale','Enter a payment under the registered server.']);
       if (job().entries) shortcuts.unshift(['Work Log','Open work log',job().guidance || 'Record a shift update, issue, or handover.']);
       if (manager()) shortcuts.push(['Inventory','Manage stock','Check quantities and record stock movements.']);
       if (manager()) shortcuts.push(['Team Activity','Review team activity','See reports and handovers submitted by the team.']);
@@ -741,7 +741,7 @@ async function staffDashboard() {
     async 'Team Activity'() {
       const list = await rows('job_logs', 'select=*,staff_profiles(name)&' + recent('created_at.desc'));
       panel.innerHTML = '<h2>Team activity</h2>' + table(['Time','Staff member','Job role','Type','Update'],list.map((entry) => [
-        text(moment.format(new Date(entry.created_at))),text(entry.staff_profiles?.name),text(jobWorkspaces[entry.job_role]?.label),
+        text(moment.format(new Date(entry.created_at))),text(entry.staff_profiles?.name),text(jobWorkspaces[entry.job_role === 'waitress' ? 'server' : entry.job_role]?.label),
         text(entry.entry_type),text(entry.notes)
       ]));
     },
@@ -756,13 +756,13 @@ async function staffDashboard() {
         nameCounts.set(key,(nameCounts.get(key) || 0) + 1);
       }
       panel.innerHTML = '<h2>Record a sale</h2>' + (waitresses.length ? form('sale',
-        dropdown('Waitress', 'waitress_id', waitresses.map(({ id,name }) =>
+        dropdown('Server', 'waitress_id', waitresses.map(({ id,name }) =>
           option(id,nameCounts.get(name.trim().toLocaleLowerCase()) > 1 ? name + ' (#' + id + ')' : name))) +
         '<div class="form-row">' + input('Amount (NGN)', 'amount', 'type="number" inputmode="decimal" min="0.01" max="9999999999.99" step="0.01" required') +
         dropdown('Payment method', 'payment', ['Cash','Transfer','POS','Other'].map((p) => option(p,p))) +
         dateField('Sale date', 'sale_date') + '</div>' + notesField(), 'Save sale') :
-        '<p>An admin can assign the Waitress role in Staff Accounts and Roles to add someone to Sales.</p>') +
-        '<h3>Recent sales</h3>' + table(['Date','Waitress','Amount','Payment','Status'], sales.map((s) => [
+        '<p>An admin can assign the Server role in Staff Accounts and Roles to add someone to Sales.</p>') +
+        '<h3>Recent sales</h3>' + table(['Date','Server','Amount','Payment','Status'], sales.map((s) => [
           text(s.sale_date), text(s.waitresses?.name), money.format(s.amount), text(s.payment),
           s.voided ? 'Voided' : manager() ? action('void', 'Void sale', record(s.id)) : 'Recorded'
         ]));
@@ -812,25 +812,49 @@ async function staffDashboard() {
         await show(current, 'Reservation updated. Call the guest with the decision.');
       });
     },
-    async Waitresses() {
+    async 'Server Register'() {
       const list = await rows('waitresses', 'order=name');
-      panel.innerHTML = '<h2>Waitress register</h2><p>Staff with the Waitress role appear here and in the sales dropdown automatically.</p>' +
-        table(['Name','Status','Account','Actions'], list.map((w) => [
-          text(w.name), w.active ? 'Active' : 'Inactive', w.staff_id ? 'Linked staff account' : 'Manual entry',
-          w.staff_id ? (manager() ? action('staff-access','Manage staff roles') : '') :
-            action('rename','Rename',record(w.id)) + ' ' +
-            action(w.active ? 'deactivate' : 'activate', w.active ? 'Deactivate' : 'Activate', record(w.id))
-        ]));
+      const active = list.filter((entry) => entry.active).length;
+      panel.innerHTML = '<div class="server-heading"><h2>Server Register</h2>' +
+        '<p>Active entries appear in the Sales dropdown. Staff with the Server role are added automatically.</p></div>' +
+        '<dl class="server-totals"><div><dt>Active in Sales</dt><dd>' + active +
+        '</dd></div><div><dt>Inactive</dt><dd>' + (list.length - active) + '</dd></div></dl>' +
+        (list.length ? '<ul class="server-roster" aria-label="Server entries">' + list.map((entry) => {
+          const account = entry.staff_id ? 'Linked staff account' : 'Manual entry';
+          const state = entry.active ? 'Active' : 'Inactive';
+          return '<li class="server-card" data-search-text="' + text([entry.name,account,state].join(' ')) + '">' +
+            '<div class="server-card-main"><div><h3>' + text(entry.name) + '</h3><p>' + account + '</p></div>' +
+            '<span class="server-status' + (entry.active ? ' is-active' : '') + '">' + state + '</span></div>' +
+            '<div class="server-actions">' +
+            (entry.staff_id ? action('staff-access','Manage staff account') :
+              action('rename','Rename',record(entry.id)) +
+              action(entry.active ? 'deactivate' : 'activate',entry.active ? 'Deactivate' : 'Activate',record(entry.id))) +
+            '</div>' +
+            (!entry.staff_id ? '<div id="server-editor-' + text(entry.id) + '" class="server-editor" hidden>' +
+              form('server-rename-' + text(entry.id),input('New name','name','maxlength="100" required value="' +
+                text(entry.name) + '"'),'Save name') + action('cancel-rename','Cancel',record(entry.id)) + '</div>' : '') +
+            '</li>';
+        }).join('') + '</ul>' : '<p>No server entries yet. An admin can assign the Server role in Staff Accounts and Roles.</p>');
+      const roster = panel.querySelector('.server-roster');
+      addListSearch(roster,roster?.children,'Search servers');
+      for (const entry of list.filter(({ staff_id }) => !staff_id)) {
+        register('server-rename-' + entry.id, ({ name }) => update('waitresses',entry.id,{ name:name.trim() }), 'Server renamed.');
+      }
       onActions(async ({ action: change, id }) => {
         if (change === 'staff-access' && manager()) return navigate('Access');
         const entry = list.find((w) => String(w.id) === id);
         if (!entry || entry.staff_id) return;
-        if (change === 'rename') {
-          const name = window.prompt('Waitress name', entry.name);
-          if (!name?.trim()) return;
-          await update('waitresses', id, { name: name.trim() });
-        } else await update('waitresses', id, { active: change === 'activate' });
-        await show(current, 'Waitress updated.');
+        if (change === 'rename' || change === 'cancel-rename') {
+          const editor = document.getElementById('server-editor-' + id);
+          editor.hidden = change === 'cancel-rename';
+          if (editor.hidden) {
+            editor.querySelector('form').reset();
+            editor.closest('li').querySelector('[data-action="rename"]').focus();
+          } else editor.querySelector('input').focus();
+          return;
+        }
+        await update('waitresses', id, { active: change === 'activate' });
+        if (session && current === 'Server Register') await show('Server Register','Server updated.');
       });
     },
     async Inventory() {
@@ -948,7 +972,7 @@ async function staffDashboard() {
           ['BilorB business report'],['From',start,'To',end,'Time zone','Africa/Lagos'],[],
           metricColumns,totals(report),[],
           ['Business date',...metricColumns],...report.daily.map((r) => [r.day,...totals(r)]),[],
-          ['Waitress','Recorded sales','Net sales (NGN)'],...report.waitresses.map((r) => [r.name,r.sales,r.revenue]),[],
+          ['Server','Recorded sales','Net sales (NGN)'],...report.waitresses.map((r) => [r.name,r.sales,r.revenue]),[],
           ['Payment method','Recorded sales','Net sales (NGN)'],...report.payments.map((r) => [r.payment,r.sales,r.revenue])
         ];
         const url = URL.createObjectURL(new Blob(['\uFEFF' + lines.map((line) => line.map(csvCell).join(',')).join('\r\n')],
@@ -982,15 +1006,15 @@ async function staffDashboard() {
             breakdown('Daily activity',['Date',...metricColumns],report.daily.map((r) => [
               text(dateText(r.day)),money.format(r.revenue),...counts(r).map((value) => number.format(value))
             ])) + '<div class="report-breakdowns">' +
-            breakdown('Sales by waitress',['Waitress','Sales','Net sales'],report.waitresses.map((r) => [
+            breakdown('Sales by server',['Server','Sales','Net sales'],report.waitresses.map((r) => [
               text(r.name),number.format(r.sales),money.format(r.revenue)
             ])) +
             breakdown('Payment methods',['Method','Sales','Net sales'],report.payments.map((r) => [
               text(r.payment),number.format(r.sales),money.format(r.revenue)
             ])) + '</div>' : '<p class="report-note">No business activity was recorded in this date range.</p>');
-        const [dailyTable,waitressTable] = results.querySelectorAll('.table-wrap');
+        const [dailyTable,serverTable] = results.querySelectorAll('.table-wrap');
         addTableSearch(dailyTable,'Search daily activity');
-        if (report.waitresses.length) addTableSearch(waitressTable,'Search sales by waitress');
+        if (report.waitresses.length) addTableSearch(serverTable,'Search sales by server');
         results.querySelector('#report-download').onclick = () => download(report,start_day,end_day);
       });
     },
@@ -1006,7 +1030,7 @@ async function staffDashboard() {
       const names = new Map(people.map((person) => [person.id,person.name]));
       const entities = {
         staff_profiles:'Staff accounts', menu_categories:'Menu categories', menu_items:'Menu items',
-        reservations:'Reservations', waitresses:'Waitress register', sales:'Sales', shifts:'Attendance',
+        reservations:'Reservations', waitresses:'Server Register', sales:'Sales', shifts:'Attendance',
         inventory:'Inventory', stock_movements:'Stock movements', job_logs:'Work logs',
         homepage_display:'Homepage display', homepage_hero_slides:'Hero photos', weekly_programme:'Weekly programme'
       };
@@ -1417,7 +1441,7 @@ async function staffDashboard() {
           addTableSearch(panel.querySelector(':scope > .table-wrap, .payroll > .table-wrap, .staff-roster > .table-wrap'),recordSearchLabels[view]);
         }
         const pickerSearch = {
-          Sales:['#sale select[name="waitress_id"]','Find a waitress'],
+          Sales:['#sale select[name="waitress_id"]','Find a server'],
           Salary:['select[name="payroll-staff"]','Find a staff member'],
           Access:['#assign-job-role select[name="person_id"]','Find a staff member']
         }[view];
@@ -1454,7 +1478,7 @@ async function staffDashboard() {
     if (handlesSales()) daily.push('Sales','Reservations');
     if (job().entries) daily.push('Work Log');
     const groups = [['Daily work',daily]];
-    if (manager()) groups.push(['Management',['Weekly Programme','Gallery','Team Activity','Waitresses','Inventory','Reports','Audit',...(!admin() ? ['Access'] : [])]]);
+    if (manager()) groups.push(['Management',['Weekly Programme','Gallery','Team Activity','Server Register','Inventory','Reports','Audit',...(!admin() ? ['Access'] : [])]]);
     if (admin()) groups.push(['Administration',['Menu','Homepage','Hero photos','Access']]);
     groups.push(['Account',['Salary','Change password']]);
     tabs.innerHTML = groups.map(([label,views]) => '<div class="team-nav-group"><p>' + label + '</p>' +
@@ -1467,7 +1491,7 @@ async function staffDashboard() {
       Overview:'dashboard home quick actions', Attendance:'shift clock in clock out check in check out',
       Sales:'record payment till', Reservations:'booking table guest', 'Work Log':'handover shift notes',
       'Weekly Programme':'events schedule', Gallery:'photos captions', 'Team Activity':'staff handovers',
-      Waitresses:'servers register', Inventory:'stock goods quantities', Reports:'business revenue',
+      'Server Register':'waiter waitress table service', Inventory:'stock goods quantities', Reports:'business revenue',
       Audit:'changes history', Menu:'food drinks prices', Homepage:'public display announcements',
       'Hero photos':'header slideshow pictures', Access:'staff accounts job roles permissions',
       Salary:'payroll wages bonus debt', 'Change password':'account security'

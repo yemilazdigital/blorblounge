@@ -216,6 +216,44 @@
 }
 .staff-roster .staff-account-actions .button:hover { background: var(--brand-mist); }
 .staff-roster .staff-account-actions [data-action="archive"] { color: #8b2924; }
+.server-heading {
+  padding: clamp(1rem, 3vw, 1.55rem);
+  border-radius: .8rem;
+  background: linear-gradient(120deg, var(--brand-night), #0b5d6a);
+  color: var(--brand-cream);
+}
+.server-heading h2 { margin: 0 0 .35rem; font-size: clamp(1.8rem, 4vw, 3rem); }
+.server-heading p { margin: 0; color: #d6eaeb; }
+.server-totals, .server-roster { display: grid; gap: .65rem; }
+.server-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); margin: .85rem 0; }
+.server-totals > div { padding: .65rem .8rem; border: 1px solid var(--brand-line); border-radius: .65rem; background: var(--brand-mist); }
+.server-totals dt { font-size: .85rem; }
+.server-totals dd { margin: 0; font-size: 1.45rem; font-weight: 750; }
+.server-roster {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  align-items: start;
+  padding: 0;
+  margin: .65rem 0 0;
+  list-style: none;
+}
+.server-card { padding: .85rem; border: 1px solid var(--brand-line); border-radius: .7rem; background: #fffdf6; }
+.server-card-main { display: flex; align-items: flex-start; justify-content: space-between; gap: .6rem; }
+.server-card-main h3 { margin: 0 0 .28rem; font-size: 1.3rem; overflow-wrap: anywhere; }
+.server-card-main p { margin: 0; color: #365c65; font-size: .875rem; }
+.server-status { flex: none; padding: .2rem .5rem; border-radius: 2rem; background: #eee8dc; color: #524a3a; font-size: .8rem; font-weight: 700; }
+.server-status.is-active { background: var(--brand-mist); color: #165949; }
+.server-actions { display: flex; gap: .45rem; flex-wrap: wrap; margin-top: .8rem; }
+.server-actions .button, .server-editor > .button {
+  background: transparent;
+  color: var(--brand-deep);
+  border: 1px solid var(--brand-line);
+  padding: .45rem .65rem;
+  font-size: .875rem;
+}
+.server-actions [data-action="deactivate"] { color: #8b2924; }
+.server-actions .button:hover, .server-editor > .button:hover { background: var(--brand-mist); }
+.server-editor { margin-top: .65rem; padding-top: .65rem; border-top: 1px solid var(--brand-line); }
+.staff-content #panel .server-editor form { margin-bottom: .4rem; }
 .audit-heading {
   padding: clamp(1rem, 3vw, 1.55rem);
   border-radius: .8rem;

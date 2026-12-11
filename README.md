@@ -28,7 +28,7 @@ where lower(email) = lower('bilorblounge@gmail.com');
 
 Apply [the staff account provisioning migration](supabase/migrations/202612100009_staff_account_provisioning.sql) before enabling account creation. In **Administration → Access**, an admin sets a staff member’s email, name, role and initial password. The admin shares that password privately. Signed-in team members can update their password under **Account → Change password**. Use **Link existing account** to give an existing confirmed Supabase account a staff profile.
 
-The Waitresses register is separate from sign-in accounts. Sales staff choose a registered waitress when entering each sale.
+Apply the [Server role migration](supabase/migrations/202612110006_server_role.sql) after the earlier staff-management migrations. Assign the **Server** role to waiters and waitresses in Staff Accounts and Roles. Active servers appear automatically in the **Server Register** and the **Sales** dropdown. Existing sales keep their original register links.
 
 Bookings are manual requests. Staff call the guest and update the reservation. Opening hours and seating capacity are pending venue confirmation. Inventory changes are recorded manually and the daily report uses the Africa/Lagos business date.
 
@@ -56,9 +56,9 @@ Apply [the job roles migration](supabase/migrations/202612100004_job_roles.sql) 
 | Role | Workspace |
 | --- | --- |
 | Admin | Management tools, guest menu, homepage displays, and staff role assignment |
-| Manager | Sales, reservations, inventory, waitress register, reports, audit and team activity |
+| Manager | Sales, reservations, inventory, Server Register, reports, audit and team activity |
 | Cashier | Sales, reservations, and till handovers |
-| Waitress | Table service, guest requests and handovers |
+| Server | Table service, guest requests and handovers |
 | Snooker attendant | Game House table sessions, equipment issues and handovers |
 | Cook / Chef | Prep or kitchen updates, ingredient shortages and handovers |
 | Bartender | Bar service, stock shortages and handovers |
