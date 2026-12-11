@@ -1362,8 +1362,9 @@ async function staffDashboard() {
       const dateText = (day) => dateLabel.format(new Date(day + 'T00:00:00Z'));
       const timeText = (time) => timeLabel.format(new Date('2000-01-01T' + time.slice(0,5) + ':00Z'));
       panel.innerHTML = '<div class="reservation-heading"><div><h2>Table reservations</h2>' +
-        '<p>Review requests and plan upcoming visits. Times are local to Ibadan.</p></div>' +
-        action('refresh','Refresh bookings') + '</div>' +
+        '<p>Review booking requests, prepare for arrivals, and open Sales when a guest pays. Times are local to Ibadan.</p></div>' +
+        '<div class="reservation-heading-actions">' + action('today','Today’s bookings') +
+        action('refresh','Refresh bookings') + '</div></div>' +
         '<dl class="reservation-metrics" aria-label="Reservation summary"></dl>' +
         '<div class="reservation-filters">' +
         input('Search reservations','reservation_search','type="search" placeholder="Name, phone or notes" autocomplete="off"') +
@@ -1386,7 +1387,10 @@ async function staffDashboard() {
           const controls = entry.status === 'pending' ? action('confirmed','Confirm booking',record(entry.id)) +
             action('declined','Decline',record(entry.id)) : entry.status === 'confirmed' && entry.visit_date >= today ?
             action('cancelled','Cancel booking',record(entry.id)) : '';
-          return '<li class="reservation-card" data-reservation-id="' + text(entry.id) + '"><div class="reservation-card-top"><div><h3>' + text(entry.guest_name) +
+          const saleControl = entry.status === 'confirmed' && entry.visit_date <= today && handlesSales() ?
+            action('reservation-sale','Record a sale',record(entry.id)) : '';
+          return '<li class="reservation-card" data-reservation-status="' + text(entry.status) + '" data-reservation-id="' +
+            text(entry.id) + '"><div class="reservation-card-top"><div><h3>' + text(entry.guest_name) +
             '</h3><p><time datetime="' + text(entry.visit_date + 'T' + entry.visit_time.slice(0,5)) + '">' +
             text(dateText(entry.visit_date) + ' · ' + timeText(entry.visit_time)) + '</time></p></div>' +
             '<span class="reservation-state" data-state="' + text(entry.status) + '">' + text(names[entry.status]) + '</span></div>' +
@@ -1394,7 +1398,7 @@ async function staffDashboard() {
             '</dd></div><div><dt>Phone</dt><dd><a href="tel:' + text(phone) + '">' + text(entry.phone) + '</a></dd></div>' +
             (entry.notes ? '<div><dt>Notes</dt><dd>' + text(entry.notes) + '</dd></div>' : '') +
             '</dl><div class="reservation-actions"><a class="button reservation-call" href="tel:' + text(phone) +
-            '" aria-label="Call ' + text(entry.guest_name) + '">Call guest</a>' + controls + '</div></li>';
+            '" aria-label="Call ' + text(entry.guest_name) + '">Call guest</a>' + saleControl + controls + '</div></li>';
         }).join('') + '</ul>' : '<p class="reservation-empty">' + (list.length ?
           'No reservations match these filters.' : 'No reservations or pending requests in this period.') + '</p>';
       });
@@ -1421,6 +1425,14 @@ async function staffDashboard() {
       for (const control of [filter,day]) control.addEventListener('change',() => render());
       render();
       onActions(async ({ action:next,id }) => {
+        if (next === 'today') {
+          search.value = '';
+          filter.value = '';
+          day.value = today;
+          render();
+          day.focus();
+          return;
+        }
         if (next === 'refresh') {
           if (saving.size) return;
           refreshing = true;
@@ -1434,6 +1446,19 @@ async function staffDashboard() {
           return;
         }
         const entry = list.find((item) => String(item.id) === id);
+        if (next === 'reservation-sale') {
+          if (!handlesSales() || entry?.status !== 'confirmed' || entry.visit_date > today) return;
+          const navigation = navigate('Sales');
+          const salesRequest = generation;
+          await navigation;
+          if (!session || generation !== salesRequest || current !== 'Sales') return;
+          const notes = panel.querySelector('#sale textarea[name="notes"]');
+          if (notes) {
+            notes.value = 'Reservation #' + entry.id;
+            notes.closest('details').open = true;
+          }
+          return;
+        }
         const allowed = { pending:['confirmed','declined'],confirmed:['cancelled'] };
         if (!allowed[entry?.status]?.includes(next) || saving.has(id) || refreshing) return;
         if (next !== 'confirmed' && !window.confirm((next === 'declined' ? 'Decline' : 'Cancel') +
