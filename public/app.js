@@ -918,30 +918,43 @@ async function staffDashboard() {
       });
     },
     async 'Weekly Programme'() {
+      const request = generation;
       const events = await rows('weekly_programme','order=id');
+      if (request !== generation || !session) return;
       if (!events.length) throw new Error('The weekly programme has not been set up yet.');
-      const eventChoices = events.map((event) => option(event.id,
-        weekdays[event.id - 1] + (event.published ? ' · Published' : ' · Hidden')));
       const typeChoices = Object.entries(programmeTypes).map(([value,label]) => option(value,label));
-      panel.innerHTML = '<h2>Weekly programme</h2><p>Choose a day, enter the event details, and publish it to the homepage.</p>' +
+      panel.innerHTML = '<div class="staff-programme-heading"><div><h2>Weekly programme</h2>' +
+        '<p>Plan events and choose what guests see on the homepage.</p></div>' +
+        (handlesSales() ? action('programme-sales','Open Sales') : '') + '</div>' +
+        '<div class="staff-programme-days" role="group" aria-label="Choose an event day">' +
+        events.map((event) => '<button type="button" data-action="programme-day" ' + record(event.id) +
+          ' aria-pressed="false"><strong>' + text(weekdays[event.id - 1]) + '</strong><small>' +
+          (event.published ? 'Published' : 'Hidden') + '</small></button>').join('') + '</div>' +
+        '<section class="staff-programme-editor" aria-labelledby="programme-editor-heading"><h3 id="programme-editor-heading"></h3>' +
         form('programme-editor',
-          dropdown('Day','day',eventChoices) +
+          '<input type="hidden" name="day"><div class="staff-programme-fields">' +
           input('Event name','title','maxlength="90"') +
           input('Time (optional)','time_label','maxlength="50" placeholder="7 pm to 11 pm"') +
-          '<label>Event label<select name="event_type">' + typeChoices.join('') + '</select></label>' +
+          '<label>Event label<select name="event_type">' + typeChoices.join('') + '</select></label></div>' +
           '<label>Details (optional)<textarea name="description" maxlength="240" rows="3"></textarea></label>' +
-          '<label class="check"><input name="published" type="checkbox"> Show on homepage</label>',
-          'Save programme day');
+          '<label class="check staff-programme-publish"><input name="published" type="checkbox"> Show on homepage</label>',
+          'Save programme day') + '</section>';
       const editor = select('#programme-editor');
-      function populate() {
-        const event = events.find((entry) => String(entry.id) === editor.elements.day.value);
-        programmeDay = editor.elements.day.value;
+      function populate(event) {
+        programmeDay = editor.elements.day.value = String(event.id);
+        select('#programme-editor-heading').textContent = 'Edit ' + weekdays[event.id - 1];
+        for (const button of panel.querySelectorAll('[data-action="programme-day"]')) {
+          button.setAttribute('aria-pressed',String(button.dataset.id === programmeDay));
+        }
         for (const field of ['title','time_label','event_type','description']) editor.elements[field].value = event?.[field] || '';
         editor.elements.published.checked = Boolean(event?.published);
       }
-      editor.elements.day.value = programmeDay || String(events[0].id);
-      editor.elements.day.addEventListener('change',populate);
-      populate();
+      populate(events.find(({ id }) => String(id) === programmeDay) || events[0]);
+      onActions(({ action:operation,id }) => {
+        if (operation === 'programme-sales' && handlesSales()) return navigate('Sales');
+        const event = events.find((entry) => String(entry.id) === id);
+        if (operation === 'programme-day' && event) populate(event);
+      });
       register('programme-editor', ({ day,published,title,time_label,description,event_type }) => {
         if (published && !title.trim()) throw new Error('Add an event name before publishing this day.');
         return update('weekly_programme',day,{

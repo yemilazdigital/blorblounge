@@ -6,6 +6,54 @@
   flex-direction: column;
 }
 [data-page="staff"] main { flex: 1; }
+.staff-programme-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .85rem;
+  padding: clamp(1rem, 4vw, 2.2rem);
+  border: 1px solid var(--brand-line);
+  border-radius: .85rem;
+  background: radial-gradient(ellipse at top right, var(--brand-deep), transparent 80%), var(--brand-night);
+}
+.staff-programme-heading h2 { margin: 0 0 .4rem; }
+.staff-programme-heading p { margin: 0; }
+.staff-programme-heading .button { background: var(--brand-canvas); min-height: 44px; }
+.staff-programme-days {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
+  gap: .55rem;
+  margin-block: 1rem;
+}
+.staff-programme-days button {
+  display: grid;
+  gap: .15rem;
+  padding: .6rem;
+  border: 1px solid var(--brand-line);
+  border-radius: .65rem;
+  text-align: start;
+  background: var(--brand-canvas);
+  color: var(--brand-cream);
+}
+.staff-programme-days button small { color: var(--brand-muted); }
+.staff-programme-days button[aria-pressed="true"] { background: var(--brand-night); border-color: #a7e3ed; }
+.staff-programme-days button[aria-pressed="true"] small { color: #c4edf2; }
+.staff-programme-editor {
+  padding: clamp(.85rem, 3vw, 1.6rem);
+  border: 1px solid var(--brand-line);
+  border-radius: .8rem;
+  background: var(--brand-surface);
+}
+.staff-programme-editor h3 { margin: 0 0 .75rem; }
+.staff-content #panel .staff-programme-editor form { max-width: none; margin: 0; gap: .9rem; }
+.staff-programme-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: .65rem; }
+.staff-programme-editor :is(input:not([type="checkbox"]), select, .button) { min-height: 44px; }
+.staff-programme-publish { min-height: 44px; padding: .55rem .7rem; border: 1px solid var(--brand-line); border-radius: .55rem; background: var(--brand-mist); }
+.staff-programme-publish input { accent-color: #a7e3ed; }
+@media (max-width: 520px) {
+  .staff-programme-editor .button, .staff-programme-heading .button { width: 100%; }
+}
 .table-orders-heading {
   display: flex;
   align-items: center;
