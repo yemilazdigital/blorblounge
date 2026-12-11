@@ -554,8 +554,7 @@
   animation: announcement-travel 12s linear;
 }
 .home-announcements[data-direction="right"] .announcement-text { animation-direction: reverse; }
-.announcement-actions { display: flex; gap: .35rem; }
-.announcement-actions button {
+.home-announcements .ticker-next {
   min-height: 44px;
   padding-inline: .55rem;
   color: var(--brand-cream);
@@ -564,18 +563,10 @@
   border-radius: .35rem;
   font-weight: 700;
 }
-.announcement-actions button:hover { background: #fffdf560; }
+.home-announcements .ticker-next:hover { background: #fffdf560; }
 @keyframes announcement-travel {
   from { left: 100%; transform: translate(0,-50%); }
   to { left: 0; transform: translate(-100%,-50%); }
-}
-.ticker-paused .announcement-text {
-  position: static;
-  display: block;
-  padding-block: .35rem;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  animation: none;
 }
 @media (prefers-reduced-motion: reduce) {
   .announcement-text {

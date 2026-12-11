@@ -265,14 +265,10 @@ function featureMarkup(display) {
 function showAnnouncements(messages, direction) {
   const region = select('#home-announcements');
   region.dataset.direction = direction === 'right' ? 'right' : 'left';
-  region.innerHTML = '<div class="announcement-window"></div><div class="announcement-actions">' +
-    '<button type="button" class="ticker-pause">Pause</button>' +
-    (messages.length > 1 ? '<button type="button" class="ticker-next">Next</button>' : '') + '</div>';
+  region.innerHTML = '<div class="announcement-window"></div>' +
+    (messages.length > 1 ? '<button type="button" class="ticker-next">Next</button>' : '');
   const viewport = region.querySelector('.announcement-window');
-  const pause = region.querySelector('.ticker-pause');
-  const motion = matchMedia('(prefers-reduced-motion: reduce)');
   let index = 0;
-  let paused = false;
 
   function render() {
     const line = document.createElement('span');
@@ -285,15 +281,7 @@ function showAnnouncements(messages, direction) {
     index = (index + 1) % messages.length;
     render();
   }
-  function syncMotion() {
-    pause.hidden = motion.matches;
-    region.classList.toggle('ticker-paused', paused);
-    pause.textContent = paused ? 'Resume' : 'Pause';
-  }
   region.querySelector('.ticker-next')?.addEventListener('click', next);
-  pause.addEventListener('click', () => { paused = !paused; syncMotion(); });
-  motion.addEventListener('change', syncMotion);
-  syncMotion();
   region.hidden = false;
   render();
 }
