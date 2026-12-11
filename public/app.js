@@ -831,7 +831,7 @@ async function staffDashboard() {
   }
 
   const recordSearchLabels = {
-    'Work Log':'Search your work log', 'Team Activity':'Search team activity',
+    'Work Log':'Search your work log',
     Inventory:'Search stock movements'
   };
   const addTableSearch = (container,label) => addListSearch(container,container?.querySelectorAll('tbody tr'),label);
@@ -890,7 +890,7 @@ async function staffDashboard() {
       if (!admin()) shortcuts.push(['Payroll','My pay','View your pay, adjustments and payments.']);
       const management = manager() ? [
         ['Inventory','Manage stock','Check quantities and record stock movements.'],
-        ['Team Activity','Review team activity','See reports and handovers submitted by the team.'],
+        ['Team Updates','Review team updates','See reports and handovers submitted by the team.'],
         ['Reports','Business reports','Review sales and attendance totals.'],
         ['Staff Accounts','Staff accounts','Edit staff details and manage account access.']
       ] : [];
@@ -975,12 +975,51 @@ async function staffDashboard() {
         ]));
       register('job-log', ({ entry_type,notes }) => insert('job_logs',{ entry_type,notes:notes.trim() }), 'Work log saved.');
     },
-    async 'Team Activity'() {
+    async 'Team Updates'() {
+      const request = generation;
       const list = await rows('job_logs', 'select=*,staff_profiles(name)&' + recent('created_at.desc'));
-      panel.innerHTML = '<h2>Team activity</h2>' + table(['Time','Staff member','Job role','Type','Update'],list.map((entry) => [
-        text(moment.format(new Date(entry.created_at))),text(entry.staff_profiles?.name),text(jobWorkspaces[entry.job_role === 'waitress' ? 'server' : entry.job_role]?.label),
-        text(entry.entry_type),text(entry.notes)
-      ]));
+      if (request !== generation || !session) return;
+      const updates = list.map((entry) => ({
+        name:entry.staff_profiles?.name || 'Staff member',
+        role:jobWorkspaces[entry.job_role === 'waitress' ? 'server' : entry.job_role]?.label || entry.job_role,
+        type:entry.entry_type,
+        notes:entry.notes,
+        timestamp:entry.created_at,
+        date:moment.format(new Date(entry.created_at))
+      }));
+      const types = [...new Set(updates.map(({ type }) => type))].sort();
+      panel.innerHTML = '<div class="team-updates-heading"><div><h2>Team updates</h2>' +
+        '<p>Review shift handovers, incident reports, and other staff work logs.</p></div>' +
+        (handlesSales() ? action('updates-sales','Open Sales') : '') + '</div>' +
+        '<div class="team-updates-filters">' +
+        input('Search updates','update_search','type="search" placeholder="Staff name, date or note" autocomplete="off"') +
+        '<label>Update type<select id="update-type">' + option('','All types') +
+        types.map((type) => option(type,type)).join('') + '</select></label></div>' +
+        '<p class="team-updates-count" role="status"></p><ul class="team-updates-list" aria-label="Recent team updates"></ul>';
+      const search = panel.querySelector('[name="update_search"]');
+      const typeFilter = select('#update-type');
+      const count = panel.querySelector('.team-updates-count');
+      const feed = panel.querySelector('.team-updates-list');
+      const showPage = paginate(feed,'Team updates',(entries) => {
+        feed.innerHTML = entries.map(({ name,role,type,notes,timestamp,date }) => '<li><div class="team-update-header">' +
+          '<div><strong>' + text(name) + '</strong><div class="team-update-role">' + text(role) + '</div></div>' +
+          '<div class="team-update-meta"><span>' + text(type) + '</span><time datetime="' + text(timestamp) + '">' +
+          text(date) + '</time></div></div><p>' + text(notes) + '</p></li>').join('');
+      });
+      function filterUpdates() {
+        const matches = updates.filter(({ name,role,type,date,notes }) =>
+          (!typeFilter.value || typeFilter.value === type) &&
+          matchesSearch([name,role,type,date,notes].join(' '),search.value));
+        count.textContent = matches.length ? matches.length + (matches.length === 1 ? ' recent update' : ' recent updates') :
+          updates.length ? 'No updates match your filters.' : 'No work log entries yet.';
+        showPage(matches);
+      }
+      search.addEventListener('input',filterUpdates);
+      typeFilter.addEventListener('change',filterUpdates);
+      filterUpdates();
+      onActions(({ action:operation }) => {
+        if (operation === 'updates-sales' && handlesSales()) return navigate('Sales');
+      });
     },
     async 'Table Orders'() {
       const request = generation;
@@ -2662,7 +2701,7 @@ async function staffDashboard() {
     if (handlesSales()) daily.push('Sales','Reservations');
     if (job().entries) daily.push('Work Log');
     const groups = [['Daily work',daily]];
-    if (manager()) groups.push(['Management',['Weekly Programme','Gallery','Team Activity','Waitstaff Register','Inventory','Reports','Audit',...(!admin() ? ['Staff Accounts'] : [])]]);
+    if (manager()) groups.push(['Management',['Weekly Programme','Gallery','Team Updates','Waitstaff Register','Inventory','Reports','Audit',...(!admin() ? ['Staff Accounts'] : [])]]);
     if (admin()) groups.push(['Administration',['Menu','Homepage','Hero photos','Staff Accounts','Payroll']]);
     groups.push(['Account',admin() ? ['Change password'] : ['Payroll','Change password']]);
     tabs.innerHTML = groups.map(([label,views]) => '<div class="team-nav-group"><p>' + label + '</p>' +
@@ -2676,7 +2715,7 @@ async function staffDashboard() {
       Messages:'inbox send reply private team communication',
       Sales:'record payment till', Reservations:'booking table guest', 'Work Log':'handover shift notes',
       'Table Orders':'guest orders table QR code scan',
-      'Weekly Programme':'events schedule', Gallery:'photos captions', 'Team Activity':'staff handovers',
+      'Weekly Programme':'events schedule', Gallery:'photos captions', 'Team Updates':'staff handovers activity work logs',
       'Waitstaff Register':'server waiter waitress table service', Inventory:'stock goods quantities', Reports:'business revenue',
       Audit:'changes history', Menu:'food drinks prices', Homepage:'public display announcements',
       'Hero photos':'header slideshow pictures', 'Staff Accounts':'access team roster job roles permissions',
