@@ -982,12 +982,18 @@ async function staffDashboard() {
       const names = new Map(labels.map(({ id,label }) => [String(id),label]));
       const tablesById = new Map(tables.map((entry) => [String(entry.id),entry]));
       const orderCount = open.filter((order) => order.status === 'pending').length;
-      panel.innerHTML = '<div class="report-heading"><h2>Table orders</h2><p>' + orderCount +
-        (orderCount === 1 ? ' order awaiting confirmation' : ' orders awaiting confirmation') + '</p></div>' +
-        action('order-refresh','Refresh orders') + '<p>Confirm guest orders here. Record completed payments in Sales.</p>' +
-        '<h3>Open orders</h3>' + orderList(open,'No open table orders.') +
-        '<h3>Recent closed orders</h3>' + orderList(closed,'No served or cancelled orders.') +
-        (manager() ? '<section class="display-editor"><h3>Table QR codes</h3>' +
+      const queue = [...open].sort((first,second) => (first.status === 'accepted') - (second.status === 'accepted') ||
+        Date.parse(first.created_at) - Date.parse(second.created_at));
+      panel.innerHTML = '<div class="table-orders-heading"><div><h2>Table orders</h2>' +
+        '<p>Confirm and serve guest orders. Record completed payments in Sales.</p></div>' +
+        action('order-refresh','Refresh orders') + '</div>' +
+        '<dl class="table-order-counts" aria-label="Open order summary"><div><dt>New orders</dt><dd>' + orderCount +
+        '</dd></div><div><dt>Accepted</dt><dd>' + (open.length - orderCount) + '</dd></div></dl>' +
+        '<section class="table-order-section" aria-labelledby="open-orders-title"><h3 id="open-orders-title">Open orders</h3>' +
+        orderList(queue,'No open table orders.') + '</section>' +
+        '<details class="table-order-section table-order-history"><summary>Recent closed orders <span>' + closed.length + '</span></summary>' +
+        orderList(closed,'No served or cancelled orders.') + '</details>' +
+        (manager() ? '<section class="display-editor table-order-section"><h3>Table QR codes</h3>' +
           '<p>Add each table using the name or number guests see. Download and print its QR code for that table.</p>' +
           form('dining-table',input('Table name or number','label','maxlength="40" placeholder="e.g. Table 1" required'),'Add table') +
           (tables.length ? '<ul class="menu-management-list">' + tables.map((entry) =>
@@ -998,16 +1004,18 @@ async function staffDashboard() {
             '</div></li>').join('') + '</ul>' : '') + '</section>' : '');
 
       function orderList(orders,empty) {
-        if (!orders.length) return '<p>' + empty + '</p>';
-        return '<ul class="sales-list table-orders-list">' + orders.map((order) =>
-          '<li class="sales-record"><div class="sales-record-top"><div><strong>' +
-          text(names.get(String(order.table_id)) ?? 'Table') + ' · Order #' + text(order.id) +
-          '</strong><p>' + text(moment.format(new Date(order.created_at))) +
-          '</p></div><strong>' + text(money.format(order.total)) + '</strong></div>' +
-          '<ul>' + order.items.map((item) => '<li>' + text(item.quantity) + ' × ' + text(item.name) + '</li>').join('') +
-          '</ul><div class="sales-record-bottom"><span class="sales-state">' +
-          text({ pending:'Awaiting confirmation',accepted:'Accepted',served:'Served',cancelled:'Cancelled' }[order.status]) +
-          '</span>' + (order.status === 'pending' ? action('accept-order','Accept order',record(order.id)) :
+        if (!orders.length) return '<p class="table-order-empty">' + empty + '</p>';
+        return '<ul class="table-orders-list">' + orders.map((order) =>
+          '<li class="table-order-card" data-order-status="' + text(order.status) +
+          '"><div class="table-order-card-heading"><div><strong>' +
+          text(names.get(String(order.table_id)) ?? 'Table') + '</strong><p>Order #' + text(order.id) + ' · ' +
+          text(moment.format(new Date(order.created_at))) + '</p></div><div class="table-order-state"><span>' +
+          text({ pending:'New · Awaiting confirmation',accepted:'Accepted',served:'Served',cancelled:'Cancelled' }[order.status]) +
+          '</span><strong>' + text(money.format(order.total)) + '</strong></div></div>' +
+          '<ul class="table-order-items" aria-label="Items ordered">' + order.items.map((item) =>
+          '<li><span>' + text(item.quantity) + ' ×</span> ' + text(item.name) + '</li>').join('') +
+          '</ul><div class="table-order-actions">' +
+          (order.status === 'pending' ? action('accept-order','Accept order',record(order.id)) :
             order.status === 'accepted' ? action('serve-order','Mark served',record(order.id)) : '') +
           (['pending','accepted'].includes(order.status) ? action('cancel-order','Cancel order',record(order.id)) : '') +
           '</div></li>').join('') + '</ul>';
