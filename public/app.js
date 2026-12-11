@@ -1139,7 +1139,7 @@ async function staffDashboard() {
       const formatDay = new Intl.DateTimeFormat('en-NG',{dateStyle:'medium',timeZone:'UTC'});
       const receiptNumber = (id) => String(id).replaceAll('-','').slice(0,12).toUpperCase();
       const recordedBy = (sale) => sale.cashier?.name || (sale.recorded_by === profile.id ? profile.name : '—');
-      panel.innerHTML = '<div class="sale-heading"><div><h2>Record a sale</h2><p>Add the items sold, review the total, and save the payment.</p></div>' +
+      panel.innerHTML = '<div class="sale-heading" id="sale-start"><div><h2>Record a sale</h2><p>Add the items sold, review the total, and save the payment.</p></div>' +
         '<a class="button" href="#sales-history-heading">Recent sales</a></div>' +
         (latestSale && !latestSale.voided ? '<aside class="sale-receipt-ready" aria-label="Most recent saved sale"><div><strong>Receipt ready</strong><p>' + text(money.format(latestSale.amount)) +
           ' · ' + text(latestSale.payment) + ' · #' + text(receiptNumber(latestSale.id)) + '</p></div>' +
@@ -1163,19 +1163,28 @@ async function staffDashboard() {
         '<p class="sale-entry">' + (!servers.length ?
           'No active waitstaff are available. Assign the Waitstaff role in Staff Accounts to add someone to Sales.' :
           'No menu items are ready for sale. Ask a manager to set up recipes in Stock Management.') + '</p>') +
-        '<section class="sales-history" aria-labelledby="sales-history-heading"><h3 id="sales-history-heading">Recent sales</h3>' +
-        (sales.length ? '<ul class="sales-list">' + sales.map((sale) => {
+        '<section class="sales-history" aria-labelledby="sales-history-heading"><div class="sales-history-heading">' +
+        '<h3 id="sales-history-heading">Recent sales</h3><a href="#sale-start">Back to sale form ↑</a></div>' +
+        (sales.length ? '<div class="sales-history-filters">' +
+          input('Search recent sales','sales_history_search','type="search" placeholder="Receipt number, staff or item" autocomplete="off"') +
+          input('Business date','sales_history_date','type="date"') +
+          '<label>Sale status<select id="sales-history-status">' + option('','All statuses') +
+          option('recorded','Recorded') + option('voided','Voided') + '</select></label></div>' +
+          '<p id="sales-history-count" role="status"></p><ul class="sales-list">' + sales.map((sale) => {
           const date = formatDay.format(new Date(sale.sale_date + 'T00:00:00Z'));
           const server = sale.waitresses?.name || 'Waitstaff';
           const amount = money.format(sale.amount);
           const state = sale.voided ? 'Voided' : 'Recorded';
           const items = sale.sale_items || [];
-          return '<li class="sales-record" data-search-text="' +
+          return '<li class="sales-record" data-business-date="' + text(sale.sale_date) +
+            '" data-sale-status="' + state.toLowerCase() + '" data-search-text="' +
             text([date,sale.sale_date,server,recordedBy(sale),amount,sale.payment,state,sale.notes,receiptNumber(sale.id),
               ...items.map((item) => item.item_name)].join(' ')) + '">' +
-            '<div class="sales-record-top"><div><strong>' + text(server) + '</strong><p><time datetime="' +
-            text(sale.sale_date) + '">' + text(date) + '</time> · ' + text(sale.payment) + ' · #' + text(receiptNumber(sale.id)) +
+            '<div class="sales-record-top"><div><strong>Receipt #' + text(receiptNumber(sale.id)) + '</strong><p><time datetime="' +
+            text(sale.sale_date) + '">' + text(date) + '</time> · ' + text(sale.payment) +
             '</p></div><strong>' + text(amount) + '</strong></div>' +
+            '<dl class="sales-record-staff"><div><dt>Served by</dt><dd>' + text(server) +
+            '</dd></div><div><dt>Recorded by</dt><dd>' + text(recordedBy(sale)) + '</dd></div></dl>' +
             '<div class="sales-record-bottom"><span class="sales-state" data-voided="' + Boolean(sale.voided) + '">' + state + '</span>' +
             action('print-sale','Print receipt',record(sale.id)) +
             (manager() && !sale.voided ? action('void','Void sale',record(sale.id)) : '') + '</div>' +
@@ -1188,7 +1197,27 @@ async function staffDashboard() {
             (sale.notes ? '<details><summary>Receipt or notes</summary><p>' + text(sale.notes) + '</p></details>' : '') + '</li>';
         }).join('') + '</ul>' : '<p>No sales have been recorded yet.</p>') + '</section>';
       const list = panel.querySelector('.sales-list');
-      addListSearch(list,list?.children,'Search recent sales');
+      if (list) {
+        const search = panel.querySelector('[name="sales_history_search"]');
+        const date = panel.querySelector('[name="sales_history_date"]');
+        const state = select('#sales-history-status');
+        const count = select('#sales-history-count');
+        const cards = Array.from(list.children);
+        const updatePage = paginateElements(list,cards,'Recent sales');
+        function filterSales() {
+          const matches = cards.filter(({ dataset }) =>
+            (!date.value || dataset.businessDate === date.value) &&
+            (!state.value || dataset.saleStatus === state.value) &&
+            matchesSearch(dataset.searchText,search.value));
+          updatePage(matches);
+          count.textContent = matches.length ? matches.length + (matches.length === 1 ? ' recent sale' : ' recent sales') :
+            'No recent sales match your filters.';
+        }
+        search.addEventListener('input',filterSales);
+        date.addEventListener('change',filterSales);
+        state.addEventListener('change',filterSales);
+        filterSales();
+      }
       if (servers.length && sellable.length) {
         const lines = select('#sale-lines');
         const preview = select('#sale-preview');
