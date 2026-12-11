@@ -10,16 +10,20 @@ const text = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({
 }[c]));
 const notConfigured = 'Online services are being set up.';
 let session = null;
+let getStaffSession = async () => session;
 
-async function api(path, { method = 'GET', body, token = session?.access_token, signal } = {}) {
+async function api(path, { method = 'GET', body, token, signal } = {}) {
   if (!config.url || !config.key) throw new Error(notConfigured);
+  if (token === undefined) token = (await getStaffSession())?.access_token;
   const headers = { apikey: config.key };
   if (token) headers.Authorization = 'Bearer ' + token;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   const response = await fetch(config.url + path, { method, headers, body: JSON.stringify(body), signal });
   if (!response.ok) {
     const problem = await response.json().catch(() => ({}));
-    throw new Error(problem.msg || problem.message || problem.error_description || 'The request could not be completed.');
+    const error = new Error(problem.msg || problem.message || problem.error_description || 'The request could not be completed.');
+    error.status = response.status;
+    throw error;
   }
   const payload = await response.text();
   if (!payload.trim()) return;
@@ -118,9 +122,10 @@ async function uploadDisplayImage(bucket, file) {
   const extension = imageTypes[file.type];
   if (!extension || file.size > 3145728) throw new Error('Choose a JPEG, PNG or WebP image up to 3 MB.');
   const name = crypto.randomUUID() + '.' + extension;
+  const auth = await getStaffSession();
   const response = await fetch(config.url + featureMedia + '/' + bucket + '/' + name, {
     method:'POST', body:file,
-    headers:{ apikey:config.key, Authorization:'Bearer ' + session.access_token, 'Content-Type':file.type }
+    headers:{ apikey:config.key, Authorization:'Bearer ' + auth.access_token, 'Content-Type':file.type }
   });
   if (!response.ok) throw new Error('The picture could not be uploaded. Check the file and try again.');
   return name;
@@ -501,6 +506,63 @@ async function staffDashboard() {
   const sectionPicker = select('#team-section');
   const logout = select('#logout');
   const dashboard = select('#dashboard');
+  const storageKey = 'bilorb:staff-session:' + config.url;
+  const readSession = () => {
+    try { return JSON.parse(localStorage.getItem(storageKey)); }
+    catch { return null; }
+  };
+  const saveSession = (auth) => {
+    session = auth && {
+      access_token:auth.access_token, refresh_token:auth.refresh_token,
+      expires_at:auth.expires_at ?? Math.floor(Date.now() / 1000) + (auth.expires_in ?? 3600),
+      user:{ id:auth.user.id }
+    };
+    try {
+      if (session?.refresh_token) localStorage.setItem(storageKey, JSON.stringify(session));
+      else localStorage.removeItem(storageKey);
+    } catch { /* The current tab can still use its in-memory session. */ }
+  };
+  const withSessionLock = (work) => navigator.locks ? navigator.locks.request(storageKey,work) : work();
+
+  function showSignIn(message) {
+    session = null;
+    login.hidden = false;
+    dashboard.hidden = true;
+    logout.hidden = true;
+    panel.replaceChildren();
+    select('#identity').textContent = '';
+    status.textContent = message;
+  }
+
+  async function refreshSession() {
+    if (!session) throw new Error('Sign in to continue.');
+    const saved = readSession();
+    const auth = saved?.user?.id === session.user.id ? saved : session;
+    if (!auth.refresh_token || auth.expires_at > Date.now() / 1000 + 60) return auth;
+    try {
+      const renewed = await api('/auth/v1/token?grant_type=refresh_token',{
+        method:'POST', token:null, body:{ refresh_token:auth.refresh_token }
+      });
+      if (saved && readSession()?.refresh_token !== saved.refresh_token) {
+        const latest = readSession();
+        if (latest?.user?.id === auth.user.id) return latest;
+        throw new Error('Sign in to continue.');
+      }
+      saveSession(renewed);
+      return renewed;
+    } catch (error) {
+      if ([400,401,403].includes(error.status) && (!saved || readSession()?.refresh_token === saved.refresh_token)) {
+        saveSession(null);
+        showSignIn('Your session ended. Sign in again to continue.');
+      }
+      throw error;
+    }
+  }
+  getStaffSession = () => withSessionLock(refreshSession);
+  window.addEventListener('storage', (event) => {
+    if ((event.key === storageKey || event.key === null) && session &&
+        readSession()?.user?.id !== session.user.id) showSignIn('Signed out on this device.');
+  });
   let profile, current, generation = 0, programmeDay, payrollStaff;
   const manager = () => profile.role === 'manager' || profile.role === 'admin';
   const admin = () => profile.role === 'admin';
@@ -1035,9 +1097,10 @@ async function staffDashboard() {
           text(person.name) + (person.id === profile.id ? ' (you)' : ''),text(jobWorkspaces[person.role]?.label || person.role)
         ]));
       register('create-staff', async (data) => {
+        const auth = await getStaffSession();
         const response = await fetch('/api/staff-accounts', {
           method:'POST',
-          headers:{ Authorization:'Bearer ' + session.access_token, 'Content-Type':'application/json' },
+          headers:{ Authorization:'Bearer ' + auth.access_token, 'Content-Type':'application/json' },
           body:JSON.stringify(data)
         });
         if (response.status !== 201) {
@@ -1093,13 +1156,9 @@ async function staffDashboard() {
     if (session && current === view) panel.focus();
   }
 
-  submit(login,status,async ({ email,password }) => {
-    const auth = await api('/auth/v1/token?grant_type=password',{ method:'POST',body:{ email,password },token:null });
-    const [account] = await rows('staff_profiles','id=eq.' + auth.user.id,{ token:auth.access_token });
-    if (!account) throw new Error('This account needs a staff profile. Contact your administrator.');
+  async function openDashboard(account) {
     profile = account;
     payrollStaff = undefined;
-    session = auth;
     login.reset();
     login.hidden = true;
     logout.hidden = false;
@@ -1119,20 +1178,51 @@ async function staffDashboard() {
     sectionPicker.onchange = () => void navigate(sectionPicker.value);
     tabs.onclick = (event) => { if (event.target.dataset.view) void navigate(event.target.dataset.view); };
     await show('Overview');
+  }
+
+  async function getAccount(auth) {
+    const [account] = await rows('staff_profiles','id=eq.' + encodeURIComponent(auth.user.id),{ token:auth.access_token });
+    if (!account) throw new Error('This account needs a staff profile. Contact your administrator.');
+    return account;
+  }
+
+  submit(login,status,async ({ email,password }) => {
+    const auth = await api('/auth/v1/token?grant_type=password',{ method:'POST',body:{ email,password },token:null });
+    const account = await getAccount(auth);
+    await withSessionLock(() => saveSession(auth));
+    await openDashboard(account);
   });
   logout.addEventListener('click',async () => {
     logout.disabled = true;
-    const token = session?.access_token;
-    session = null;
-    login.hidden = false;
-    dashboard.hidden = true;
-    logout.hidden = true;
-    select('#identity').textContent = '';
-    status.textContent = 'Signed out.';
-    try { await api('/auth/v1/logout',{ method:'POST',token }); }
+    try {
+      const token = await withSessionLock(async () => {
+        let auth;
+        try { auth = await refreshSession(); }
+        finally {
+          saveSession(null);
+          showSignIn('Signed out.');
+        }
+        return auth?.access_token;
+      });
+      if (token) await api('/auth/v1/logout?scope=local',{ method:'POST',token });
+    }
     catch (error) { console.error(error); }
     finally { logout.disabled = false; }
   });
+
+  const saved = readSession();
+  if (saved?.refresh_token && saved.user?.id) {
+    session = saved;
+    login.hidden = true;
+    status.textContent = 'Restoring your session…';
+    try {
+      const auth = await getStaffSession();
+      const account = await getAccount(auth);
+      if (session) await openDashboard(account);
+    } catch (error) {
+      if (session) showSignIn('Could not restore your session. Refresh to try again, or sign in.');
+    }
+  }
 }
 
 if (page === 'menu') void loadGuestMenu();
