@@ -498,6 +498,7 @@ async function staffDashboard() {
   const status = select('#staff-status');
   const panel = select('#panel');
   const tabs = select('#tabs');
+  const sectionPicker = select('#team-section');
   const logout = select('#logout');
   const dashboard = select('#dashboard');
   let profile, current, generation = 0, programmeDay;
@@ -529,7 +530,7 @@ async function staffDashboard() {
     const [shift] = await rows('shifts', 'staff_id=eq.' + profile.id + '&clock_out=is.null&limit=1');
     return shift;
   };
-  const dutyCard = (shift) => '<div class="duty-card"><div><span class="duty-badge">' +
+  const dutyCard = (shift) => '<div class="duty-card"><div><span class="duty-badge' + (shift ? ' is-active' : '') + '">' +
     (shift ? 'On duty' : 'Off duty') + '</span><h3>Current shift</h3><p>' +
     (shift ? 'Checked in at ' + moment.format(new Date(shift.clock_in)) : 'Your shift starts when you check in.') +
     '</p></div>' + action(shift ? 'clock_out' : 'clock_in', shift ? 'Check out' : 'Check in') + '</div>';
@@ -546,11 +547,15 @@ async function staffDashboard() {
       if (job().entries) shortcuts.unshift(['Work Log','Open work log',job().guidance || 'Record a shift update, issue, or handover.']);
       if (manager()) shortcuts.push(['Inventory','Manage stock','Check quantities and record stock movements.']);
       if (manager()) shortcuts.push(['Team Activity','Review team activity','See reports and handovers submitted by the team.']);
-      if (admin()) shortcuts.push(['Access','Manage staff roles','Register staff accounts or assign a job role.']);
-      panel.innerHTML = '<h2>' + text(job().title) + '</h2>' + dutyCard(shift) + '<div class="team-shortcuts">' +
-        shortcuts.map(([view,title,description]) => '<div class="team-shortcut"><h3>' + text(title) + '</h3><p>' +
-          text(description) + '</p>' + action('open', title, 'data-view="' + view + '"') + '</div>').join('') + '</div>';
-      onActions((data) => data.action === 'open' ? show(data.view) : handleShift(data));
+      if (manager()) shortcuts.push(['Reports','Business reports','Review sales and attendance totals.']);
+      if (admin()) shortcuts.push(['Access','Staff accounts','Register staff accounts or assign a job role.']);
+      panel.innerHTML = '<div class="team-overview"><h2>' + text(job().title) + '</h2>' + dutyCard(shift) +
+        '<h3 class="team-shortcuts-title">Quick actions</h3><div class="team-shortcuts">' +
+        shortcuts.map(([view,title,description]) => '<button class="team-shortcut" type="button" data-action="open" data-view="' +
+          text(view) + '"><span class="team-shortcut-copy"><strong>' + text(title) + '</strong><span>' +
+          text(description) + '</span></span><span class="team-shortcut-arrow" aria-hidden="true">→</span></button>').join('') +
+        '</div></div>';
+      onActions((data) => data.action === 'open' ? navigate(data.view) : handleShift(data));
     },
     async 'Weekly Programme'() {
       const events = await rows('weekly_programme','order=id');
@@ -1012,6 +1017,8 @@ async function staffDashboard() {
   async function show(view, message = '') {
     const request = ++generation;
     current = view;
+    sectionPicker.value = view;
+    sectionPicker.disabled = true;
     for (const tab of tabs.querySelectorAll('[data-view]')) tab.setAttribute('aria-pressed',String(tab.dataset.view === view));
     tabs.inert = true;
     panel.onclick = null;
@@ -1019,7 +1026,17 @@ async function staffDashboard() {
     panel.textContent = 'Loading...';
     try { await views[view](); }
     catch (error) { panel.textContent = ''; status.textContent = error.message; }
-    finally { if (request === generation) tabs.inert = false; }
+    finally {
+      if (request === generation) {
+        tabs.inert = false;
+        sectionPicker.disabled = false;
+      }
+    }
+  }
+
+  async function navigate(view) {
+    await show(view);
+    if (session && current === view) panel.focus();
   }
 
   submit(login,status,async ({ email,password }) => {
@@ -1042,7 +1059,10 @@ async function staffDashboard() {
     groups.push(['Account',['Change password']]);
     tabs.innerHTML = groups.map(([label,views]) => '<div class="team-nav-group"><p>' + label + '</p>' +
       views.map((view) => '<button type="button" data-view="' + view + '">' + view + '</button>').join('') + '</div>').join('');
-    tabs.onclick = (event) => { if (event.target.dataset.view) void show(event.target.dataset.view); };
+    sectionPicker.innerHTML = groups.map(([label,sections]) => '<optgroup label="' + text(label) + '">' +
+      sections.map((view) => option(view,view)).join('') + '</optgroup>').join('');
+    sectionPicker.onchange = () => void navigate(sectionPicker.value);
+    tabs.onclick = (event) => { if (event.target.dataset.view) void navigate(event.target.dataset.view); };
     await show('Overview');
   });
   logout.addEventListener('click',async () => {

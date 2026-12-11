@@ -138,6 +138,14 @@
 }
 .team-nav-group button:hover { background: var(--brand-mist); }
 .staff-content #panel { min-width: 0; }
+.team-section-picker { display: none; }
+.team-workspace:has(.team-overview) #panel {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.team-overview > h2 { margin-bottom: .85rem; }
+.staff-content .team-shortcuts-title { margin: 1.6rem 0 .7rem; font-size: 1.35rem; }
 .staff-content #panel > h2 { font-size: clamp(1.9rem, 4vw, 3rem); }
 .staff-content #panel > h3 { margin-top: 1.6rem; }
 .duty-card {
@@ -157,22 +165,57 @@
   display: inline-block;
   padding: .18rem .56rem;
   border-radius: 99rem;
-  color: #16493c;
-  background: #cae9ec;
+  color: var(--brand-ink);
+  background: #ede8d9;
   font-weight: 750;
 }
+.duty-badge.is-active { background: #cae9ec; }
+.team-overview .duty-card {
+  background: var(--brand-night);
+  color: var(--brand-cream);
+  border-radius: .9rem;
+  padding: clamp(1rem, 3vw, 1.6rem);
+}
+.team-overview .duty-card p { color: #d5eaed; }
+.team-overview .duty-card .button { background: var(--brand-citrus); color: var(--brand-ink); }
 .team-shortcuts, .stock-tools {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: .85rem;
 }
-.team-shortcut, .stock-tools section {
+.stock-tools section {
   padding: 1rem;
   border: 1px solid var(--brand-line);
   border-radius: .55rem;
 }
-.team-shortcut h3, .stock-tools h3, .stock-summary h3 { margin-top: 0; }
-.team-shortcut p { color: #365c65; }
+.team-shortcut {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: .75rem;
+  padding: 1rem;
+  text-align: start;
+  color: var(--brand-ink);
+  background: #fffdf6;
+  border: 1px solid var(--brand-line);
+  border-radius: .75rem;
+  box-shadow: 0 .2rem .65rem #063b490d;
+}
+.team-shortcut:hover { background: var(--brand-mist); }
+.team-shortcut-copy { display: grid; gap: .25rem; }
+.team-shortcut-copy strong { font-size: 1.05rem; }
+.team-shortcut-copy > span { color: #365c65; font-size: .9rem; }
+.team-shortcut-arrow {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--brand-mist);
+  color: var(--brand-ink);
+}
+.stock-tools h3, .stock-summary h3 { margin-top: 0; }
 .stock-summary { margin-bottom: 1.25rem; }
 .stock-summary input { max-width: 25rem; margin-top: .35rem; }
 .stock-tools section form { margin-bottom: 0 !important; }
@@ -183,11 +226,9 @@
 [data-page="staff"] main:has(#dashboard:not([hidden])) .staff-banner img { width: clamp(3.25rem, 7vw, 5rem); height: auto; }
 @media(max-width:800px) {
   .team-workspace { grid-template-columns: minmax(0,1fr); }
-  [data-page="staff"] .team-workspace #tabs { display: flex; flex-wrap: nowrap; gap: .75rem; overflow-x: auto; }
-  .team-nav-group { display: flex; flex: 0 0 auto; align-items: center; gap: .25rem; flex-wrap: nowrap; }
-  .team-nav-group:not(:first-child) { padding-inline-start: .75rem; border-inline-start: 1px solid var(--brand-line); }
-  .team-nav-group p { margin-inline: .2rem; }
-  [data-page="staff"] .team-nav-group button { width: auto; padding-inline: .65rem; }
+  [data-page="staff"] .team-workspace #tabs { display: none; }
+  .team-section-picker { display: grid; color: var(--brand-ink); }
+  .team-section-picker select { min-height: 46px; border-color: var(--brand-line); color: inherit; }
 }
 @media(max-width:500px) {
   .team-shortcuts, .stock-tools { grid-template-columns: minmax(0,1fr); }
