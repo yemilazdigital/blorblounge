@@ -1060,7 +1060,14 @@ async function staffDashboard() {
         receipt.querySelector('.receipt-print-status').textContent = issue.original ? 'Original' : 'Copy';
         await Promise.all([qrImage.decode(),receipt.querySelector('.receipt-brand img').decode().catch(() => {})]);
         if (request !== generation || !session) return;
+        const receiptPage = Array.from(select('#staff-styles').sheet.cssRules)
+          .find((rule) => rule.selectorText === 'bilorb-receipt');
+        // Measure with the print typography and the 72 mm printable width.
+        receipt.classList.add('receipt-measuring');
         document.body.append(receipt);
+        const contentMillimetres = receipt.getBoundingClientRect().height * 25.4 / 96;
+        receipt.classList.remove('receipt-measuring');
+        receiptPage.style.setProperty('size','80mm ' + (Math.ceil(contentMillimetres) + 10) + 'mm');
         window.addEventListener('afterprint',() => receipt.remove(),{ once:true });
         window.print();
       }
