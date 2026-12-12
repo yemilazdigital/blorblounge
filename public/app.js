@@ -941,8 +941,7 @@ async function staffDashboard() {
       if (!events.length) throw new Error('The weekly programme has not been set up yet.');
       const typeChoices = Object.entries(programmeTypes).map(([value,label]) => option(value,label));
       panel.innerHTML = '<div class="staff-programme-heading"><div><h2>Weekly programme</h2>' +
-        '<p>Plan events and choose what guests see on the homepage.</p></div>' +
-        (handlesSales() ? action('programme-sales','Open Sales') : '') + '</div>' +
+        '<p>Plan events and choose what guests see on the homepage.</p></div></div>' +
         '<div class="staff-programme-days" role="group" aria-label="Choose an event day">' +
         events.map((event) => '<button type="button" data-action="programme-day" ' + record(event.id) +
           ' aria-pressed="false"><strong>' + text(weekdays[event.id - 1]) + '</strong><small>' +
@@ -968,7 +967,6 @@ async function staffDashboard() {
       }
       populate(events.find(({ id }) => String(id) === programmeDay) || events[0]);
       onActions(({ action:operation,id }) => {
-        if (operation === 'programme-sales' && handlesSales()) return navigate('Sales');
         const event = events.find((entry) => String(entry.id) === id);
         if (operation === 'programme-day' && event) populate(event);
       });
@@ -1006,8 +1004,7 @@ async function staffDashboard() {
       }));
       const types = [...new Set(updates.map(({ type }) => type))].sort();
       panel.innerHTML = '<div class="team-updates-heading"><div><h2>Team updates</h2>' +
-        '<p>Review shift handovers, incident reports, and other staff work logs.</p></div>' +
-        (handlesSales() ? action('updates-sales','Open Sales') : '') + '</div>' +
+        '<p>Review shift handovers, incident reports, and other staff work logs.</p></div></div>' +
         '<div class="team-updates-filters">' +
         input('Search updates','update_search','type="search" placeholder="Staff name, date or note" autocomplete="off"') +
         '<label>Update type<select id="update-type">' + option('','All types') +
@@ -1034,9 +1031,6 @@ async function staffDashboard() {
       search.addEventListener('input',filterUpdates);
       typeFilter.addEventListener('change',filterUpdates);
       filterUpdates();
-      onActions(({ action:operation }) => {
-        if (operation === 'updates-sales' && handlesSales()) return navigate('Sales');
-      });
     },
     async 'Table Orders'() {
       const request = generation;
@@ -1609,8 +1603,7 @@ async function staffDashboard() {
       if (request !== generation || !session) return;
       const active = list.filter((entry) => entry.active).length;
       panel.innerHTML = '<div class="server-heading"><div><h2>Waitstaff roster</h2>' +
-        '<p>See who’s available in Sales. Staff with the Waitstaff role are added automatically.</p></div>' +
-        (handlesSales() ? action('open-sales','Open Sales') : '') + '</div>' +
+        '<p>See who’s available in Sales. Staff with the Waitstaff role are added automatically.</p></div></div>' +
         '<dl class="server-totals"><div><dt>Active in Sales</dt><dd>' + active +
         '</dd></div><div><dt>Inactive</dt><dd>' + (list.length - active) + '</dd></div></dl>' +
         '<h3 class="server-roster-title">Team members</h3>' +
@@ -1638,7 +1631,6 @@ async function staffDashboard() {
         register('server-rename-' + entry.id, ({ name }) => update('waitresses',entry.id,{ name:name.trim() }), 'Waitstaff name updated.');
       }
       onActions(async ({ action: change, id }) => {
-        if (change === 'open-sales' && handlesSales()) return navigate('Sales');
         if (change === 'staff-access' && manager()) return navigate('Staff Accounts');
         const entry = list.find((w) => String(w.id) === id);
         if (change === 'waitstaff-sale') {
@@ -1708,8 +1700,7 @@ async function staffDashboard() {
         '<div class="inventory-tool-content">' + content + '</div></details>';
       panel.innerHTML = '<div class="inventory-heading"><div><h2>Stock management</h2>' +
         '<p>View stock levels, record movements, and manage menu recipes.</p></div>' +
-        '<div class="inventory-heading-actions">' + action('new-item','Add stock item') +
-        (handlesSales() ? action('stock-sales','Open Sales') : '') + '</div></div>' +
+        '<div class="inventory-heading-actions">' + action('new-item','Add stock item') + '</div></div>' +
         '<dl class="inventory-metrics"><div><dt>Stock items</dt><dd>' + stock.length + '</dd></div>' +
         '<div data-alert="' + Boolean(lowCount) + '"><dt>Running low</dt><dd>' + lowCount +
         '</dd></div><div data-alert="' + Boolean(outCount) + '"><dt>Out of stock</dt><dd>' + outCount + '</dd></div></dl>' +
@@ -1838,7 +1829,6 @@ async function staffDashboard() {
       });
       renderStock();
       onActions(async ({ action:operation,id }) => {
-        if (operation === 'stock-sales' && handlesSales()) return navigate('Sales');
         if (operation === 'remove-ingredient') {
           const menuId = select('#menu-stock-link')?.elements.menu_id.value;
           if (!menuId) return;
@@ -2082,8 +2072,7 @@ async function staffDashboard() {
         index === 1 || index === 3 ? money.format(value) : index === 6 ? hours.format(value) : number.format(value));
       const staffLabel = ({ name,role,status }) => name + ' · ' + (jobWorkspaces[role]?.label || role) +
         (status && status !== 'active' ? ' · ' + status : '');
-      panel.innerHTML = '<div class="report-heading"><div><h2>Business reports</h2><p>Review sales and attendance for the business or an individual staff member.</p></div>' +
-        (handlesSales() ? action('reports-sales','Open Sales') : '') + '</div>' +
+      panel.innerHTML = '<div class="report-heading"><div><h2>Business reports</h2><p>Review sales and attendance for the business or an individual staff member.</p></div></div>' +
         '<section class="report-setup" aria-labelledby="report-setup-title"><h3 id="report-setup-title">Build a report</h3>' +
         '<p>Choose who to report on and a date range. Dates use Ibadan time.</p>' +
         form('report', '<div class="field"><label for="report-staff">Report for</label><select id="report-staff" name="staff_id">' +
@@ -2095,9 +2084,6 @@ async function staffDashboard() {
           input('From','start_day','type="date" value="' + today.slice(0,8) + '01" required') +
           input('To','end_day','type="date" value="' + today + '" required') +
           '</div>','Run report') + '</section><div id="report-results"></div>';
-      onActions(({ action:operation }) => {
-        if (operation === 'reports-sales' && handlesSales()) return navigate('Sales');
-      });
       const editor = select('#report');
       const results = select('#report-results');
       addPickerSearch(editor.elements.staff_id,'Find a staff member');
@@ -2588,8 +2574,7 @@ async function staffDashboard() {
       if (request !== generation || !session) return;
       panel.innerHTML = '<div class="staff-gallery-heading"><div><h2>Gallery</h2>' +
         '<p>Manage the photos guests see on the public gallery.</p></div><div class="staff-gallery-actions">' +
-        '<a class="button" href="/gallery/" target="_blank" rel="noopener">View public gallery <span aria-hidden="true">↗</span></a>' +
-        (handlesSales() ? action('gallery-sales','Open Sales') : '') + '</div></div>' +
+        '<a class="button" href="/gallery/" target="_blank" rel="noopener">View public gallery <span aria-hidden="true">↗</span></a></div></div>' +
         '<section class="staff-gallery-upload" aria-labelledby="staff-gallery-upload-title">' +
         '<div class="staff-gallery-capacity"><div><h3 id="staff-gallery-upload-title">Add a photo</h3>' +
         '<p>' + photos.length + ' of ' + galleryLimit + ' photo spaces used</p></div><meter min="0" max="' + galleryLimit +
@@ -2620,7 +2605,6 @@ async function staffDashboard() {
         },'Photo added to the public gallery.');
       }
       onActions(async ({ action:operation,id }) => {
-        if (operation === 'gallery-sales' && handlesSales()) return navigate('Sales');
         if (operation !== 'remove-gallery-photo') return;
         const photo = photos.find(({ slot }) => String(slot) === id);
         if (!photo || !window.confirm('Remove this photo from the public gallery?')) return;

@@ -1235,7 +1235,6 @@
 .inventory-heading p { margin: 0; color: #d6eaeb; }
 .inventory-heading-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 .inventory-heading-actions .button { background: var(--brand-deep); color: var(--brand-cream); min-height: 44px; }
-.inventory-heading-actions [data-action="stock-sales"] { background: var(--brand-canvas); border-color: #7299a2; }
 .inventory-metrics, .inventory-filters, .inventory-list, .inventory-tool-grid { display: grid; gap: clamp(.55rem, 1.5vw, .95rem); }
 .inventory-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 1rem 0; }
 .inventory-metrics > div {
