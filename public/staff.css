@@ -1644,6 +1644,10 @@
   background: var(--brand-surface);
 }
 .payroll-section h3 { margin: 0 0 .6rem; }
+#payroll-stock-shortfall .sale-preview { margin-top: .2rem; }
+#payroll-stock-shortfall :is(input,select,.button) { min-height: 44px; }
+#payroll-stock-shortfall p { margin: 0; color: var(--brand-muted); }
+#shortfall-price-source:empty { display: none; }
 .payroll-context { margin: .45rem 0 0; color: var(--brand-muted); font-size: .875rem; }
 .payroll-filters { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: .65rem; }
 .payroll-balances, .payroll-editors {

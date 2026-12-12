@@ -2192,12 +2192,14 @@ async function staffDashboard() {
     },
     async Payroll() {
       const request = generation;
-      const people = admin() ? await rows('staff_profiles','select=id,name,role&order=name,id') : [profile];
+      const people = manager() ? await rows('staff_profiles','select=id,name,role,status&order=name,id') : [profile];
       if (request !== generation || !session) return;
-      const person = people.find(({ id }) => id === payrollStaff) || people[0];
-      const [summary, entries] = await Promise.all([
+      const person = admin() ? people.find(({ id }) => id === payrollStaff) || people[0] || profile : profile;
+      const [summary, entries, shortfallStock, shortfalls] = await Promise.all([
         rpc('payroll_summary',{ target:person.id }),
-        rows('payroll_entries','staff_id=eq.' + encodeURIComponent(person.id) + '&' + recent())
+        rows('payroll_entries','staff_id=eq.' + encodeURIComponent(person.id) + '&' + recent()),
+        manager() ? rpc('payroll_shortfall_stock',{}) : [],
+        manager() ? rpc('payroll_stock_shortfalls',{}) : []
       ]);
       if (request !== generation || !session) return;
       const entryLabels = { salary:'Base pay set', bonus:'Weekly bonus', debt:'Shortfall or missing goods',
@@ -2208,7 +2210,7 @@ async function staffDashboard() {
       const editors = [
         ['salary','Set monthly base pay',amount('Monthly base pay (₦)') + reason('Reason for changing base pay'),'Save base pay'],
         ['bonus','Award a weekly bonus',amount('Bonus (₦)') + dateField('Week ending','week') + period + reason('Reason for bonus'),'Save bonus'],
-        ['debt','Record a payroll shortfall','<p>For missing goods, record the incident in Stock Management to update stock and payroll together.</p>' +
+        ['debt','Record a non-stock shortfall','<p>Use the stock shortfall form above for missing goods.</p>' +
           amount('Outstanding amount (₦)') + reason('Incident details or reference'),'Record shortfall'],
         ['repayment','Record a debt repayment',amount('Amount repaid (₦)') + reason('Repayment reference or note'),'Record repayment'],
         ['payment','Record a salary payment',period + input('Approved deduction from outstanding balance (₦)','value',
@@ -2216,11 +2218,29 @@ async function staffDashboard() {
           reason('Payment reference') + '<p>Record a completed payment. The net amount uses the current monthly salary plus bonuses assigned to that month, less the deduction entered here.</p>',
         'Mark month paid']
       ];
+      const chargeable = people.filter(({ status,role }) => status === 'active' && (admin() || !['admin','manager'].includes(role)));
       panel.innerHTML = '<div class="payroll"><div class="payroll-heading"><h2>' + (admin() ? 'Staff payroll' : 'My pay') + '</h2>' +
         '<p>' + (admin() ? 'Manage base pay, bonuses, balances and payment records.' :
           'Review your base pay, adjustments and recorded payments.') + '</p></div>' +
         (admin() ? '<div class="payroll-person">' + dropdown('Staff member','payroll-staff',people.map(({ id,name,role }) =>
           option(id,name + ' · ' + (jobWorkspaces[role]?.label || role)))) + '</div>' : '') +
+        (manager() ? '<section class="payroll-section" aria-labelledby="payroll-shortfall-title"><h3 id="payroll-shortfall-title">Record a stock shortfall</h3>' +
+          (shortfallStock.length && chargeable.length ? form('payroll-stock-shortfall',
+            '<p>Choose an item and enter the missing quantity. A matching menu price fills in automatically. Review the total before saving.</p>' +
+            dropdown('Staff member','shortfall_staff',chargeable.map(({ id,name }) => option(id,name))) +
+            dropdown('Missing stock item','shortfall_item',shortfallStock.map(({ id,name,unit }) => option(id,name + ' (' + unit + ')'))) +
+            '<div class="display-choices">' +
+            input('Quantity missing','shortfall_quantity','type="number" inputmode="decimal" min="0.001" max="999999999.999" step="0.001" required') +
+            input('Unit price (₦)','shortfall_price','type="number" inputmode="decimal" min="0.01" max="9999999999.99" step="0.01" required') + '</div>' +
+            '<p id="shortfall-price-source"></p><label>Reason<textarea name="shortfall_note" maxlength="200" rows="2" required></textarea></label>' +
+            '<div class="sale-preview"><span>Shortfall amount</span><output id="shortfall-total" aria-live="polite">—</output></div>',
+            'Record stock shortfall') : '<p>No active stock items or eligible staff accounts are available.</p>') +
+          '<h3>Recent stock shortfalls</h3>' + (shortfalls.length ? '<ul class="payroll-history" id="stock-shortfall-history">' +
+            shortfalls.map((incident) => '<li><div class="payroll-entry-heading"><strong>' + text(incident.staff_name) +
+              ' · #' + text(incident.movement_id) + '</strong><strong>' + text(money.format(incident.amount)) +
+              '</strong></div><p>' + text(incident.note) + '</p><p>Recorded by ' + text(incident.recorded_by_name) +
+              ' · ' + text(moment.format(new Date(incident.created_at))) + '</p></li>').join('') + '</ul>' :
+            '<p>No stock shortfalls recorded yet.</p>') + '</section>' : '') +
         '<section class="payroll-section" aria-labelledby="payroll-summary-title"><h3 id="payroll-summary-title">Pay summary</h3>' +
         (admin() ? '<p class="payroll-context">' + text(person.name) + ' · ' +
           text(jobWorkspaces[person.role]?.label || person.role) + '</p>' : '') +
@@ -2247,7 +2267,38 @@ async function staffDashboard() {
             money.format(entry.bonus_total) + '</span><span>Deduction ' + money.format(entry.deducted) + '</span>' : '') +
           '</div>' + (entry.note ? '<p>' + text(entry.note) + '</p>' : '') + '</li>').join('') +
           '</ul>' : '<p class="payroll-empty">No payroll entries yet.</p>') + '</section></div>';
-      const history = panel.querySelector('.payroll-history');
+      const history = panel.querySelector('[aria-labelledby="payroll-history-title"] .payroll-history');
+      const shortfallHistory = select('#stock-shortfall-history');
+      addListSearch(shortfallHistory,shortfallHistory?.children,'Search stock shortfalls');
+      const shortfallForm = select('#payroll-stock-shortfall');
+      if (shortfallForm) {
+        const incidentId = crypto.randomUUID();
+        const { shortfall_staff,shortfall_item,shortfall_price,shortfall_quantity } = shortfallForm.elements;
+        if (chargeable.some(({ id }) => id === person.id)) shortfall_staff.value = person.id;
+        const stockById = new Map(shortfallStock.map((item) => [String(item.id),item]));
+        const total = select('#shortfall-total');
+        function showTotal() {
+          const amount = shortfall_price.valueAsNumber * shortfall_quantity.valueAsNumber;
+          total.textContent = amount > 0 ? money.format(amount) : '—';
+        }
+        shortfall_item.addEventListener('change',() => {
+          const item = stockById.get(shortfall_item.value);
+          shortfall_price.value = item?.unit_price ?? '';
+          shortfall_price.readOnly = item?.unit_price != null;
+          select('#shortfall-price-source').textContent = !item ? '' : item.unit_price != null ?
+            'Linked menu price per ' + item.unit + ' · ' + item.quantity + ' on hand' :
+            'No single linked menu price. Enter the approved price per ' + item.unit + '.';
+          showTotal();
+        });
+        shortfallForm.addEventListener('input',showTotal);
+        register(shortfallForm.id,async (data) => {
+          const reference = await rpc('record_payroll_stock_shortfall',{
+            incident_id:incidentId,stock_item:data.shortfall_item,missing_quantity:data.shortfall_quantity,
+            incident_note:data.shortfall_note,staff_account:data.shortfall_staff,quoted_unit_price:data.shortfall_price
+          });
+          return 'Stock shortfall #' + reference + ' recorded and linked to payroll.';
+        });
+      }
       if (history) {
         const search = panel.querySelector('[name="payroll_search"]');
         const kind = select('#payroll-kind-filter');
