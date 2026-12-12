@@ -3,9 +3,16 @@
   <url>
     <loc>https://bilorblounge.com/</loc>
     <image:image><image:loc>https://bilorblounge.com/bilorb-mural.jpg</image:loc></image:image>
+    <image:image><image:loc>https://bilorblounge.com/bilorb-outdoor-stage.jpg</image:loc></image:image>
   </url>
   <url><loc>https://bilorblounge.com/menu/</loc></url>
-  <url><loc>https://bilorblounge.com/games/</loc></url>
-  <url><loc>https://bilorblounge.com/gallery/</loc></url>
+  <url>
+    <loc>https://bilorblounge.com/games/</loc>
+    <image:image><image:loc>https://bilorblounge.com/bilorb-pool-table.jpg</image:loc></image:image>
+  </url>
+  <url>
+    <loc>https://bilorblounge.com/gallery/</loc>
+    <image:image><image:loc>https://bilorblounge.com/bilorb-indoor-bar.jpg</image:loc></image:image>
+  </url>
   <url><loc>https://bilorblounge.com/visit/</loc></url>
 </urlset>
