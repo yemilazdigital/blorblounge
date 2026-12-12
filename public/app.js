@@ -463,12 +463,15 @@ if (page === 'home') {
   form.elements.visit_date.min = localDay();
   submit(form, status, async (data) => {
     status.textContent = 'Sending request...';
-    await rpc('request_table', {
+    const reference = await rpc('request_table_with_reference', {
       guest: data.guest_name, contact: data.phone, day: data.visit_date,
       slot: data.visit_time, guests: Number(data.party_size), message: data.notes
     }, { token: null });
     form.reset();
-    status.textContent = 'Request received. Our team will call to confirm your table.';
+    const when = moment.format(new Date(data.visit_date + 'T' + data.visit_time + ':00+01:00'));
+    status.textContent = 'Awaiting confirmation · Booking BL-' + reference + ' · ' + when +
+      ' · ' + data.party_size + (Number(data.party_size) === 1 ? ' guest.' : ' guests.') +
+      ' Our team will call to confirm your table.';
   });
 }
 
@@ -584,7 +587,8 @@ async function loadGuestMenu() {
       return;
     }
     menu.innerHTML = (tableLabel ? '<div class="table-order-banner"><strong>' + text(tableLabel) +
-      '</strong><button type="button" class="button" id="view-table-order">View order</button></div>' :
+      '</strong><button type="button" class="button" id="view-table-order">View order</button></div>' +
+      '<section class="guest-order-tracker" aria-label="Your order updates" hidden></section>' :
       tableToken ? '<p role="status">This table code is unavailable. Ask a staff member for help ordering.</p>' : '') +
       '<div class="menu-controls">' +
       '<div class="menu-search-field"><label for="menu-search">Search food and drinks</label>' +
@@ -598,7 +602,8 @@ async function loadGuestMenu() {
           (count === 1 ? ' item' : ' items') + '">' + count + '</span></button>';
       }).join('') + '</nav></div><p class="menu-summary" role="status"></p><div class="menu-results" id="menu-results"></div>' +
       (tableLabel ? '<section class="guest-order" aria-labelledby="guest-order-title"><h2 id="guest-order-title" tabindex="-1">Your order</h2>' +
-        '<form id="guest-order-form"><ul class="guest-order-items"></ul><p class="guest-order-total"></p>' +
+      '<form id="guest-order-form"><p class="guest-order-table">Ordering for <strong>' + text(tableLabel) +
+        '</strong></p><ul class="guest-order-items"></ul><p class="guest-order-total"></p>' +
         '<button class="button bright" type="submit" disabled>Send order to staff</button></form></section>' : '') +
       (tableLabel ? '<p class="guest-order-status" role="status"></p>' : '');
 
@@ -607,7 +612,7 @@ async function loadGuestMenu() {
     const summary = select('.menu-summary');
     const filters = select('.menu-links');
     let active = 'all';
-    if (tableLabel) setupGuestOrder(menu,items,tableToken);
+    if (tableLabel) setupGuestOrder(menu,items,tableToken,tableLabel);
 
     function filterMenu() {
       const query = search.value.trim().toLocaleLowerCase();
@@ -718,13 +723,63 @@ async function loadCustomerReceipt() {
   }
 }
 
-function setupGuestOrder(menu,items,tableToken) {
+function setupGuestOrder(menu,items,tableToken,tableLabel) {
   const form = menu.querySelector('#guest-order-form');
   const list = form.querySelector('.guest-order-items');
   const total = form.querySelector('.guest-order-total');
   const send = form.querySelector('[type="submit"]');
   const status = menu.querySelector('.guest-order-status');
   const viewOrder = menu.querySelector('#view-table-order');
+  const tracker = menu.querySelector('.guest-order-tracker');
+  const trackingKey = 'bilorb-orders:' + tableToken;
+  const stateLabels = { pending:'Order sent', accepted:'Accepted', served:'Served', cancelled:'Cancelled' };
+  let orders = [];
+  try { orders = JSON.parse(sessionStorage.getItem(trackingKey) || '[]'); } catch {}
+  let trackingTimer;
+  let tracking = false;
+
+  function showOrderUpdates() {
+    tracker.hidden = !orders.length;
+    const active = orders.some(({ state }) => ['pending','accepted'].includes(state));
+    tracker.innerHTML = '<h2 tabindex="-1">Order updates · ' + text(tableLabel) +
+      '</h2><ul aria-live="polite">' + orders.map(({ id,state }) =>
+      '<li><span>Order #' + text(id) + '</span><strong>' + text(stateLabels[state]) + '</strong></li>'
+    ).join('') + '</ul><p>' + (active ?
+      'Keep this menu open for updates. Staff will confirm availability and payment at your table.' :
+      'Ask a member of staff if you need help with an order.') + '</p>';
+    try { sessionStorage.setItem(trackingKey,JSON.stringify(orders)); } catch {}
+  }
+
+  async function refreshOrders() {
+    clearTimeout(trackingTimer);
+    if (tracking || document.hidden) return;
+    const open = orders.filter(({ state }) => ['pending','accepted'].includes(state));
+    if (!open.length) return;
+    tracking = true;
+    try {
+      const states = await Promise.allSettled(open.map(({ key }) =>
+        rpc('read_guest_table_order',{ table_token:tableToken,order_key:key },{ token:null })));
+      let changed = false;
+      states.forEach(({ status:result,value },index) => {
+        if (result === 'fulfilled' && Object.hasOwn(stateLabels,value) && open[index].state !== value) {
+          open[index].state = value;
+          changed = true;
+        }
+      });
+      if (changed) showOrderUpdates();
+    } finally {
+      tracking = false;
+      if (!document.hidden && orders.some(({ state }) => ['pending','accepted'].includes(state))) {
+        trackingTimer = setTimeout(refreshOrders,12000);
+      }
+    }
+  }
+
+  showOrderUpdates();
+  if (orders.length) void refreshOrders();
+  document.addEventListener('visibilitychange',refreshOrders);
+  window.addEventListener('pageshow',refreshOrders);
+  window.addEventListener('pagehide',() => clearTimeout(trackingTimer));
   const byId = new Map(items.map((item) => [String(item.id),item]));
   const cart = new Map();
   let orderKey;
@@ -794,10 +849,15 @@ function setupGuestOrder(menu,items,tableToken) {
         order_items:Array.from(cart,([id,quantity]) => ({ id:Number(id),quantity,price:Number(byId.get(id).price) }))
       },{ token:null });
       if (!id) throw new Error('The order could not be confirmed. Try sending again.');
+      orders.unshift({ id,key:orderKey,state:'pending' });
+      orders = orders.filter(({ state },index) => index < 5 || ['pending','accepted'].includes(state));
       cart.clear();
       orderKey = undefined;
       render();
-      status.textContent = 'Order #' + id + ' sent. A staff member will confirm availability and payment at your table.';
+      status.textContent = 'Order #' + id + ' sent to staff at ' + tableLabel + '.';
+      showOrderUpdates();
+      tracker.querySelector('h2').focus();
+      void refreshOrders();
     } catch (error) {
       status.textContent = error.message;
     } finally {
@@ -1136,11 +1196,24 @@ async function staffDashboard() {
   const views = {
     async Dashboard() {
       const request = generation;
-      const [shift, restock] = await Promise.all([
+      const today = localDay();
+      const [shift, restock, newOrders, upcoming] = await Promise.all([
         getOpenShift(),
-        manager() ? rows('inventory','select=id&needs_restock=eq.true&archived_at=is.null&limit=1').catch(() => []) : []
+        manager() ? rows('inventory','select=id,name,quantity,unit&or=(needs_restock.eq.true,quantity.eq.0)&archived_at=is.null&order=quantity,id&limit=5').catch(() => []) : [],
+        handlesOrders() ? rows('table_orders','select=id,table_id&status=eq.pending&order=id&limit=5').catch(() => []) : [],
+        handlesSales() ? rows('reservations','select=id,guest_name,visit_date,visit_time,status&status=in.(pending,confirmed)&visit_date=gte.' +
+          today + '&order=visit_date,visit_time,id&limit=5').catch(() => []) : []
       ]);
+      const tables = newOrders.length ? await rpc('order_table_labels',{}).catch(() => []) : [];
       if (request !== generation || !session) return;
+      const tableNames = new Map(tables.map(({ id,label }) => [String(id),label]));
+      const attention = [
+        ...newOrders.map(({ id,table_id }) => ['Table Orders',id,tableNames.get(String(table_id)) ?? 'Table order','New order #' + id]),
+        ...upcoming.map(({ id,guest_name,visit_date,visit_time,status }) => ['Reservations',id,guest_name,
+          (status === 'pending' ? 'Awaiting confirmation · ' : 'Confirmed · ') +
+          moment.format(new Date(visit_date + 'T' + visit_time.slice(0,5) + ':00+01:00'))]),
+        ...restock.map(({ id,name,quantity,unit }) => ['Stock Management',id,name,quantity + ' ' + unit + ' remaining'])
+      ];
       const shortcuts = [['Attendance','View shifts','Review check-in and check-out history.']];
       if (handlesOrders()) shortcuts.push(['Table Orders','Table orders','Review orders sent from table QR codes.']);
       shortcuts.push(['Messages','Staff messages','Send private updates to selected coworkers.']);
@@ -1169,16 +1242,29 @@ async function staffDashboard() {
       const todayLabel = new Intl.DateTimeFormat('en-NG',{ dateStyle:'full',timeZone:'Africa/Lagos' }).format(new Date());
       panel.innerHTML = '<div class="team-overview"><div class="team-dashboard-heading"><div><h2>Dashboard</h2><p>' +
         text(job().title) + '</p></div><time datetime="' + text(localDay()) + '">' + text(todayLabel) + '</time></div>' + dutyCard(shift) +
-        (restock.length ? '<aside class="inventory-alert"><div><strong>Stock needs attention</strong>' +
-          '<p>At least one item is running low or out of stock.</p></div>' +
-          action('review-stock','Review stock') + '</aside>' : '') +
+        (attention.length ? '<section class="team-shortcut-group dashboard-attention"><h3 class="team-shortcuts-title">Needs attention</h3>' +
+          '<div class="team-shortcuts">' + attention.map(([view,id,title,description]) =>
+            '<button class="team-shortcut" type="button" data-action="attention" data-view="' + text(view) +
+            '" data-id="' + text(id) + '"><span class="team-shortcut-copy"><strong>' + text(title) + '</strong><span>' +
+            text(description) + '</span></span><span class="team-shortcut-arrow" aria-hidden="true">→</span></button>'
+          ).join('') + '</div></section>' : '') +
         shortcutGroup('Daily work',shortcuts,true) +
         (management.length ? shortcutGroup('Management',management) : '') +
         shortcutGroup('My account',account) + '</div>';
-      onActions((data) => {
-        if (data.action === 'review-stock') {
-          inventoryFilter = 'attention';
-          return navigate('Stock Management');
+      onActions(async (data) => {
+        if (data.action === 'attention') {
+          if (data.view === 'Stock Management') inventoryFilter = 'all';
+          if (data.view === 'Table Orders') orderQueueFilter = '';
+          await navigate(data.view);
+          if (current !== data.view) return;
+          const search = panel.querySelector({
+            'Table Orders':'[name="table_order_search"]',Reservations:'[name="reservation_search"]','Stock Management':'#stock-search'
+          }[data.view]);
+          if (!search) return;
+          search.value = '#' + data.id;
+          search.dispatchEvent(new Event('input'));
+          search.focus();
+          return;
         }
         return data.action === 'open' ? navigate(data.view) : handleShift(data);
       });
@@ -1321,7 +1407,7 @@ async function staffDashboard() {
       function orderList(orders,empty) {
         if (!orders.length) return '<p class="table-order-empty">' + empty + '</p>';
         return '<ul class="table-orders-list">' + orders.map((order) =>
-          '<li class="table-order-card" data-order-status="' + text(order.status) + '" data-search-text="' +
+          '<li class="table-order-card" data-order-id="' + text(order.id) + '" data-order-status="' + text(order.status) + '" data-search-text="' +
           text([names.get(String(order.table_id)) ?? 'Table','Order #' + order.id,String(order.id),
             ...order.items.map(({ name }) => name)].join(' ')) +
           '"><div class="table-order-card-heading"><div><strong>' +
@@ -1349,7 +1435,7 @@ async function staffDashboard() {
         }
         if (!updateQueue) return;
         const matches = cards.filter(({ dataset }) => (!orderQueueFilter || dataset.orderStatus === orderQueueFilter) &&
-          matchesSearch(dataset.searchText,search.value));
+          (/^#\d+$/.test(search.value) ? '#' + dataset.orderId === search.value : matchesSearch(dataset.searchText,search.value)));
         updateQueue(matches);
         queueResults.textContent = matches.length ? matches.length + (matches.length === 1 ? ' matching order' : ' matching orders') :
           'No open orders match this filter.';
@@ -1762,7 +1848,8 @@ async function staffDashboard() {
           return '<li class="reservation-card" data-reservation-status="' + text(entry.status) + '" data-reservation-id="' +
             text(entry.id) + '"><div class="reservation-card-top"><div><h3>' + text(entry.guest_name) +
             '</h3><p><time datetime="' + text(entry.visit_date + 'T' + entry.visit_time.slice(0,5)) + '">' +
-            text(dateText(entry.visit_date) + ' · ' + timeText(entry.visit_time)) + '</time></p></div>' +
+            text(dateText(entry.visit_date) + ' · ' + timeText(entry.visit_time)) + '</time></p><p>Booking BL-' +
+            text(entry.id) + '</p></div>' +
             '<span class="reservation-state" data-state="' + text(entry.status) + '">' + text(names[entry.status]) + '</span></div>' +
             '<dl class="reservation-details"><div><dt>Party</dt><dd>' + text(partySize + (partySize === 1 ? ' guest' : ' guests')) +
             '</dd></div><div><dt>Phone</dt><dd><a href="tel:' + text(phone) + '">' + text(entry.phone) + '</a></dd></div>' +
@@ -1780,9 +1867,10 @@ async function staffDashboard() {
         metrics.innerHTML = [['Pending requests',pending],['Confirmed today',todayConfirmed],['Upcoming confirmed',upcoming]]
           .map(([label,value]) => '<div><dt>' + text(label) + '</dt><dd>' + value + '</dd></div>').join('');
         const matches = list.filter((entry) => (!filter.value || entry.status === filter.value) &&
-          (!day.value || entry.visit_date === day.value) && matchesSearch([
+          (!day.value || entry.visit_date === day.value) && (/^(?:BL-|#)\d+$/i.test(search.value) ?
+            Number(search.value.replace(/\D/g,'')) === Number(entry.id) : matchesSearch([
             entry.guest_name,entry.phone,entry.phone.replace(/\D/g,''),entry.notes,entry.visit_date,dateText(entry.visit_date)
-          ].join(' '),search.value));
+          ].join(' '),search.value)));
         matches.sort((a,b) => Number(b.status === 'pending') - Number(a.status === 'pending') ||
           Number(a.visit_date < today) - Number(b.visit_date < today) ||
           (a.visit_date < today ? b.visit_date.localeCompare(a.visit_date) : a.visit_date.localeCompare(b.visit_date)) ||
@@ -2050,7 +2138,7 @@ async function staffDashboard() {
       function renderStock(reset = true) {
         const matches = (filter.value === 'archived' ? items.filter((item) => item.archived_at) : stock).filter((item) => {
           const out = Number(item.quantity) === 0;
-          return matchesSearch(item.name + ' ' + item.unit,search.value) &&
+          return (/^#\d+$/.test(search.value) ? '#' + item.id === search.value : matchesSearch(item.name + ' ' + item.unit,search.value)) &&
             ({ all:true, archived:true, attention:item.needs_restock || out, low:item.needs_restock && !out, out })[filter.value];
         });
         select('#inventory-filter-status').textContent = stock.length && (search.value.trim() || filter.value !== 'all') ?

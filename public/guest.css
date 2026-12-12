@@ -1318,6 +1318,28 @@
 }
 .home-visit-actions { display: flex; flex-wrap: wrap; gap: .6rem; }
 .home-visit-actions p { flex-basis: 100%; margin: 0; }
+.guest-order-tracker {
+  margin-block: .85rem 1.15rem;
+  padding: clamp(.85rem, 3vw, 1.35rem);
+  background: var(--brand-surface);
+  color: var(--brand-cream);
+  border: 1px solid var(--brand-line);
+  border-inline-start: 3px solid #65cedc;
+  border-radius: .85rem;
+}
+.guest-order-tracker h2 { margin: 0; font-size: clamp(1.2rem, 3vw, 1.6rem); }
+.guest-order-tracker p { margin: .5rem 0 0; }
+.guest-order-tracker ul { list-style: none; margin: .55rem 0 0; padding: 0; }
+.guest-order-tracker li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: .35rem .8rem;
+  padding-block: .45rem;
+  border-block-end: 1px solid var(--brand-line);
+}
+.guest-order-tracker strong { color: #a6e8ef; }
+.guest-order-table { margin: 0; }
 @media (max-width: 540px) {
   .programme-next .button, .home-section-heading .button, .home-visit-actions { width: 100%; }
   .home-visit-actions .button { flex: 1 1 9rem; }
