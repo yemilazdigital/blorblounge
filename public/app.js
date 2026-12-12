@@ -1371,7 +1371,7 @@ async function staffDashboard() {
         if (request !== generation || !session) return;
         const issue = await rpc('issue_sale_receipt',{ target_sale:sale.id });
         if (request !== generation || !session) return;
-        if (typeof issue?.original !== 'boolean' || !receiptTokenPattern.test(issue.token)) {
+        if (!Number.isInteger(issue?.print_number) || issue.print_number < 1 || !receiptTokenPattern.test(issue.token)) {
           throw new Error('The receipt could not be issued. Try printing again.');
         }
         const qr = createQr(0,'M');
@@ -1379,7 +1379,8 @@ async function staffDashboard() {
         qr.make();
         const qrImage = receipt.querySelector('.receipt-transaction-qr img');
         qrImage.src = qr.createDataURL(4,16);
-        receipt.querySelector('.receipt-print-status').textContent = issue.original ? 'Original' : 'Copy';
+        receipt.querySelector('.receipt-print-status').textContent = issue.print_number === 1 ?
+          'ORIGINAL' : 'COPY · PRINT ' + issue.print_number;
         await Promise.all([qrImage.decode(),receipt.querySelector('.receipt-brand img').decode().catch(() => {})]);
         if (request !== generation || !session) return;
         const receiptPage = Array.from(select('#staff-styles').sheet.cssRules)
