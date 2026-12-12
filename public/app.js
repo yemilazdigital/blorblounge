@@ -567,11 +567,13 @@ async function loadGuestMenu() {
     style: 'currency', currency: 'NGN', trailingZeroDisplay: 'stripIfInteger'
   });
   try {
-    const [categories, items, tableLabel] = await Promise.all([
+    const [categories, items, tableLabel, orderStates] = await Promise.all([
       rows('menu_categories', 'order=id'), rows('menu_items', 'available=eq.true&order=name'),
       receiptTokenPattern.test(tableToken ?? '') ?
-        rpc('read_order_table',{ table_token:tableToken },{ token:null }).catch(() => null) : null
+        rpc('read_order_table',{ table_token:tableToken },{ token:null }).catch(() => null) : null,
+      rpc('menu_order_states',{}, { token:null }).catch(() => [])
     ]);
+    const orderStateById = new Map(orderStates.map((state) => [String(state.id),state]));
     const itemsByCategory = new Map();
     for (const item of items) {
       const group = itemsByCategory.get(item.category_id);
@@ -579,7 +581,7 @@ async function loadGuestMenu() {
       else itemsByCategory.set(item.category_id, [item]);
     }
     const listedCategories = categories.filter(({ id }) => itemsByCategory.has(id));
-    if (!listedCategories.length) {
+    if (!listedCategories.length && !tableLabel) {
       menu.innerHTML = '<section class="menu-empty menu-awaiting"><div><h2>Ask us what’s on the menu.</h2>' +
         '<p>Our online menu is being prepared. If you’re at BiLORB, ask your server for today’s food, drinks, and prices.</p>' +
         '<a class="button" href="tel:+2347025479682">Call 0702 547 9682</a></div>' +
@@ -587,7 +589,9 @@ async function loadGuestMenu() {
       return;
     }
     menu.innerHTML = (tableLabel ? '<div class="table-order-banner"><strong>' + text(tableLabel) +
-      '</strong><button type="button" class="button" id="view-table-order">View order</button></div>' +
+      '</strong><div class="guest-table-actions"><button type="button" class="button" id="view-table-order">View order</button>' +
+      '<button type="button" class="button outline" id="request-table-bill">Request bill</button></div></div>' +
+      '<p class="guest-bill-status" role="status"></p>' +
       '<section class="guest-order-tracker" aria-label="Your order updates" hidden></section>' :
       tableToken ? '<p role="status">This table code is unavailable. Ask a staff member for help ordering.</p>' : '') +
       '<div class="menu-controls">' +
@@ -619,7 +623,7 @@ async function loadGuestMenu() {
       const matches = listedCategories
         .filter((category) => active === 'all' || String(category.id) === active)
         .flatMap(({ id,name }) => itemsByCategory.get(id)
-          .filter((item) => [item.name,item.description,name].join(' ').toLocaleLowerCase().includes(query))
+          .filter((item) => [item.name,item.description,item.spice_level,item.allergen_notes,name].join(' ').toLocaleLowerCase().includes(query))
           .map((item) => ({ category:name,item })));
       const count = matches.length;
       summary.textContent = query ? count + (count === 1 ? ' item found' : ' items found') : '';
@@ -645,14 +649,19 @@ async function loadGuestMenu() {
         '<section class="menu-category"><h2>' + text(category) + '</h2><ul class="menu-items">' +
         entries.map((item) => {
           const photo = publishedImage('menu-media', item.photo_path);
+          const stock = orderStateById.get(String(item.id));
+          const availability = stock?.sold_out ? 'Sold out' : stock?.ordering_paused ? 'Ordering paused' : '';
           return '<li class="menu-item">' +
             (photo ? '<img class="menu-item-photo" src="' + text(photo) + '" width="72" height="72" loading="lazy" decoding="async" alt="">' : '') +
             '<div><h3>' + text(item.name) + '</h3>' +
             (item.description ? '<p>' + text(item.description) + '</p>' : '') +
+            (item.spice_level ? '<p class="menu-item-detail"><strong>Spice</strong> ' + text(item.spice_level) + '</p>' : '') +
+            (item.allergen_notes ? '<p class="menu-item-detail"><strong>Allergens</strong> ' + text(item.allergen_notes) + '</p>' : '') +
+            (availability ? '<p class="menu-item-unavailable">' + availability + '</p>' : '') +
             '</div>' + (tableLabel ? '<div class="menu-item-order">' : '') +
             '<strong class="menu-price">' + guestPrice.format(item.price) + '</strong>' +
-            (tableLabel ? '<button class="button" type="button" data-order-add="' + text(item.id) +
-              '" aria-label="Add ' + text(item.name) + ' to order">Add</button></div>' : '') + '</li>';
+            (tableLabel ? (availability ? '' : '<button class="button" type="button" data-order-add="' + text(item.id) +
+              '" aria-label="Add ' + text(item.name) + ' to order">Add</button>') + '</div>' : '') + '</li>';
         }).join('') +
         '</ul></section>'
       ).join('');
@@ -730,6 +739,19 @@ function setupGuestOrder(menu,items,tableToken,tableLabel) {
   const send = form.querySelector('[type="submit"]');
   const status = menu.querySelector('.guest-order-status');
   const viewOrder = menu.querySelector('#view-table-order');
+  const requestBill = menu.querySelector('#request-table-bill');
+  const billStatus = menu.querySelector('.guest-bill-status');
+  requestBill.addEventListener('click',async () => {
+    requestBill.disabled = true;
+    billStatus.textContent = 'Sending your bill request…';
+    try {
+      await rpc('request_table_bill',{ table_token:tableToken },{ token:null });
+      billStatus.textContent = 'Bill requested for ' + tableLabel + '. A member of staff will bring it to your table.';
+    } catch (error) {
+      requestBill.disabled = false;
+      billStatus.textContent = error.message;
+    }
+  });
   const tracker = menu.querySelector('.guest-order-tracker');
   const trackingKey = 'bilorb-orders:' + tableToken;
   const stateLabels = { pending:'Order sent', accepted:'Accepted', served:'Served', cancelled:'Cancelled' };
@@ -1155,18 +1177,25 @@ async function staffDashboard() {
       }
       orderAlertSettings.hidden = !(shift && profile.role === 'cashier' && supportsOrderVoice);
       if (!shift) return;
-      const pending = await rows('table_orders','select=id,table_id&status=eq.pending&order=id.asc');
+      const [pending,bills] = await Promise.all([
+        rows('table_orders','select=id,table_id&status=eq.pending&order=id.asc'),
+        rows('table_bill_requests','select=id,table_id&handled_at=is.null&order=id.asc').catch(() => [])
+      ]);
       if (!session || run !== orderAlertRun) return;
-      const incoming = pending.filter(({ id }) => !seenOrders.has(id));
-      if (!incoming.length) return;
+      const incoming = pending.filter(({ id }) => !seenOrders.has('order:' + id));
+      const billRequests = bills.filter(({ id }) => !seenOrders.has('bill:' + id));
+      if (!incoming.length && !billRequests.length) return;
       const labels = await rpc('order_table_labels',{});
       if (!session || run !== orderAlertRun) return;
       const names = new Map(labels.map(({ id,label }) => [String(id),label]));
-      const tables = [...new Set(incoming.map(({ table_id }) => names.get(String(table_id)) || 'table ' + table_id))];
-      const tableList = new Intl.ListFormat('en',{ type:'conjunction' }).format(tables);
-      const message = incoming.length === 1 ? 'New order for ' + tableList + '.' :
-        incoming.length + ' new orders for ' + tableList + '.';
-      incoming.forEach(({ id }) => seenOrders.add(id));
+      const listTables = (entries) => new Intl.ListFormat('en',{ type:'conjunction' }).format(
+        [...new Set(entries.map(({ table_id }) => names.get(String(table_id)) || 'table ' + table_id))]);
+      const message = [
+        incoming.length ? (incoming.length === 1 ? 'New order for ' : incoming.length + ' new orders for ') + listTables(incoming) + '.' : '',
+        billRequests.length ? 'Bill requested for ' + listTables(billRequests) + '.' : ''
+      ].filter(Boolean).join(' ');
+      incoming.forEach(({ id }) => seenOrders.add('order:' + id));
+      billRequests.forEach(({ id }) => seenOrders.add('bill:' + id));
       orderAlert.hidden = false;
       orderAlert.querySelector('[role="status"]').textContent = message;
       if (profile.role === 'cashier' && orderVoiceEnabled) speakOrderAlert(message);
@@ -1370,11 +1399,13 @@ async function staffDashboard() {
     async 'Table Orders'() {
       const request = generation;
       const fields = 'select=id,table_id,items,total,status,created_at&order=id.desc';
-      const [open,closed,labels,tables] = await Promise.all([
+      const [open,closed,labels,tables,bills,menuStates] = await Promise.all([
         rows('table_orders',fields + '&status=in.(pending,accepted)'),
         rows('table_orders',fields + '&status=in.(served,cancelled)&limit=50'),
         rpc('order_table_labels',{}),
-        manager() ? rows('dining_tables','select=id,label,scan_token,active&order=label,id') : []
+        manager() ? rows('dining_tables','select=id,label,scan_token,active&order=label,id') : [],
+        rows('table_bill_requests','select=id,table_id,requested_at&handled_at=is.null&order=id.asc'),
+        manager() ? rpc('menu_order_states',{}) : []
       ]);
       if (request !== generation || !session) return;
       const names = new Map(labels.map(({ id,label }) => [String(id),label]));
@@ -1385,6 +1416,12 @@ async function staffDashboard() {
       panel.innerHTML = '<div class="table-orders-heading"><div><h2>Table orders</h2>' +
         '<p>Confirm and serve guest orders. Record completed payments in Sales.</p></div>' +
         action('order-refresh','Refresh orders') + '</div>' +
+        '<section class="table-order-section" id="bill-requests"><h3>Bill requests</h3>' +
+        (bills.length ? '<ul class="menu-management-list bill-request-list">' + bills.map((bill) =>
+          '<li><div><strong>' + text(names.get(String(bill.table_id)) ?? 'Table') + '</strong><p>Requested ' +
+          text(moment.format(new Date(bill.requested_at))) + '</p></div>' +
+          action('handle-bill','Mark handled',record(bill.id)) + '</li>').join('') + '</ul>' :
+          '<p>No outstanding bill requests.</p>') + '</section>' +
         '<div class="table-order-counts" role="group" aria-label="Filter open orders">' +
         [['','All open',open.length],['pending','New orders',orderCount],['accepted','Accepted',open.length - orderCount]]
           .map(([value,label,count]) => '<button type="button" data-queue-filter="' + value + '" aria-pressed="false">' +
@@ -1394,7 +1431,13 @@ async function staffDashboard() {
           '<p class="table-order-results" role="status"></p>' : '') + orderList(queue,'No open table orders.') + '</section>' +
         '<details class="table-order-section table-order-history"><summary>Recent closed orders <span>' + closed.length + '</span></summary>' +
         orderList(closed,'No served or cancelled orders.') + '</details>' +
-        (manager() ? '<section class="display-editor table-order-section"><h3>Table QR codes</h3>' +
+        (manager() ? '<details class="table-order-section"><summary>Menu availability</summary>' +
+          (menuStates.length ? '<ul class="menu-management-list order-menu-availability">' + menuStates.map((item) =>
+            '<li><div><strong>' + text(item.name) + '</strong><p>' +
+            (item.ordering_paused ? 'Ordering paused' : item.sold_out ? 'Sold out' : 'Ordering open for visible items') +
+            '</p></div>' + action('pause-menu-ordering',item.ordering_paused ? 'Resume ordering' : 'Pause ordering',record(item.id)) +
+            '</li>').join('') + '</ul>' : '<p>No items to manage.</p>') + '</details>' +
+          '<section class="display-editor table-order-section"><h3>Table QR codes</h3>' +
           '<p>Add each table using the name or number guests see. Download and print its QR code for that table.</p>' +
           form('dining-table',input('Table name or number','label','maxlength="40" placeholder="e.g. Table 1" required'),'Add table') +
           (tables.length ? '<ul class="menu-management-list">' + tables.map((entry) =>
@@ -1448,12 +1491,34 @@ async function staffDashboard() {
       filterQueue();
       const closedList = panel.querySelector('.table-order-history .table-orders-list');
       if (closedList) addListSearch(closedList,closedList.children,'Search closed orders');
-      const tableList = panel.querySelector('.menu-management-list');
+      const tableList = panel.querySelector('.display-editor .menu-management-list');
       if (tableList) addListSearch(tableList,tableList.children,'Search tables');
+      for (const [selector,label] of [['.bill-request-list','Bill requests'],['.order-menu-availability','Menu availability']]) {
+        const list = panel.querySelector(selector);
+        if (list) addListSearch(list,list.children,label);
+      }
       if (manager()) register('dining-table',({ label }) => insert('dining_tables',{ label:label.trim() }),'Table added.');
 
       onActions(async ({ action:operation,id }) => {
         if (operation === 'order-refresh') return show('Table Orders');
+        if (operation === 'handle-bill') {
+          await rpc('handle_table_bill',{ bill_id:Number(id) });
+          if (request === generation && session) await show('Table Orders','Bill request marked handled.');
+          return;
+        }
+        if (operation === 'pause-menu-ordering') {
+          const item = menuStates.find((entry) => String(entry.id) === id);
+          if (!item) return;
+          await rpc('set_menu_ordering_pause',{ menu_id:Number(id),paused:!item.ordering_paused });
+          if (request === generation && session) {
+            await show('Table Orders',item.ordering_paused ? 'Ordering resumed.' : 'Ordering paused.');
+            if (current === 'Table Orders') {
+              const section = panel.querySelector('.order-menu-availability')?.closest('details');
+              if (section) section.open = true;
+            }
+          }
+          return;
+        }
         if (operation === 'download-table-qr' || operation === 'toggle-table') {
           const entry = tablesById.get(id);
           if (!entry) return;
@@ -2462,6 +2527,10 @@ async function staffDashboard() {
       const staffLabel = ({ name,role,status }) => name + ' · ' + (jobWorkspaces[role]?.label || role) +
         (status && status !== 'active' ? ' · ' + status : '');
       panel.innerHTML = '<div class="report-heading"><div><h2>Business reports</h2><p>Review sales and attendance for the business or an individual staff member.</p></div></div>' +
+        '<section class="report-setup" aria-labelledby="shift-close-title"><h3 id="shift-close-title">Shift close</h3>' +
+        '<p>Sales and stock losses use the selected Ibadan business date. Open orders and bills show the current queue.</p>' +
+        form('shift-close',dateField('Business date','business_day'),'Refresh summary') +
+        '<div id="shift-close-results" aria-live="polite"></div></section>' +
         '<section class="report-setup" aria-labelledby="report-setup-title"><h3 id="report-setup-title">Build a report</h3>' +
         '<p>Choose who to report on and a date range. Dates use Ibadan time.</p>' +
         form('report', '<div class="field"><label for="report-staff">Report for</label><select id="report-staff" name="staff_id">' +
@@ -2475,6 +2544,37 @@ async function staffDashboard() {
           '</div>','Run report') + '</section><div id="report-results"></div>';
       const editor = select('#report');
       const results = select('#report-results');
+      const closeForm = select('#shift-close');
+      const closeResults = select('#shift-close-results');
+      async function showShiftClose(day) {
+        closeResults.textContent = 'Loading shift summary…';
+        try {
+          const summary = await rpc('shift_close_summary',{ business_day:day });
+          if (request !== generation || !session) return;
+          closeResults.innerHTML = '<dl class="shift-close-metrics">' +
+            ['Cash','Transfer','POS','Other'].map((payment) =>
+              '<div><dt>' + payment + '</dt><dd>' + text(money.format(summary.payments[payment] ?? 0)) + '</dd></div>'
+            ).join('') + [
+              ['Voided sales',summary.voids],['Stock loss incidents',summary.losses],
+              ['Open orders',summary.orders],['Unresolved bills',summary.bills]
+            ].map(([label,value]) => '<div><dt>' + label + '</dt><dd>' + text(value) + '</dd></div>').join('') + '</dl>' +
+            (summary.recent_losses?.length ? '<details><summary>Recent stock losses</summary><ul class="menu-management-list">' +
+              summary.recent_losses.map((loss) => '<li><div><strong>' + text(loss.name) + '</strong><p>' +
+                text(loss.quantity + ' ' + loss.unit + ' · ' + loss.reason) + '</p></div><time>' +
+                text(moment.format(new Date(loss.created_at))) + '</time></li>').join('') + '</ul></details>' : '') +
+            '<div class="table-order-actions">' + action('close-orders','Review orders and bills') +
+            action('close-stock','Review stock losses') + '</div>';
+        } catch (error) {
+          closeResults.textContent = error.message;
+        }
+      }
+      submit(closeForm,closeResults,({ business_day }) => showShiftClose(business_day));
+      closeResults.addEventListener('click',(event) => {
+        const target = event.target.closest('[data-action]')?.dataset.action;
+        if (target === 'close-orders') void navigate('Table Orders');
+        if (target === 'close-stock') void navigate('Stock Management');
+      });
+      void showShiftClose(today);
       addPickerSearch(editor.elements.staff_id,'Find a staff member');
       editor.querySelector('.report-presets').addEventListener('click',(event) => {
         const preset = event.target.closest('[data-period]')?.dataset.period;
@@ -2866,6 +2966,9 @@ async function staffDashboard() {
         '<section class="staff-menu-section" aria-labelledby="menu-heading"><h3 id="menu-heading">Add a menu item</h3>' + form('item',
           '<div class="staff-menu-fields">' + dropdown('Category','category_id',categories.map((category) => option(category.id,category.name))) +
           nameField() + input('Description','description','maxlength="500"') +
+          '<label>Spice level<select name="spice_level">' + option('','Unspecified') +
+          ['Mild','Medium','Hot','Extra hot'].map((level) => option(level,level)).join('') + '</select></label>' +
+          input('Verified allergen information','allergen_notes','maxlength="240"') +
           input('Price (NGN)','price','type="number" min="0" max="9999999999.99" step="0.01" required') + '</div>' +
           '<fieldset id="menu-opening-stock" class="sale-items"><legend>Opening stock</legend><div class="staff-menu-fields">' +
           dropdown('Stock unit','stock_unit',['Units','Bottles','Cans','Packs','Pieces','Portions'].map((unit) => option(unit,unit))) +
@@ -2873,13 +2976,14 @@ async function staffDashboard() {
           '<p>Each sale deducts one stock unit per item sold. Use zero to keep the current unit and balance if matching inventory already exists.</p></fieldset>' +
           input('Item photo (optional)','photo','type="file" accept="image/jpeg,image/png,image/webp"') +
           '<p id="menu-photo-note" hidden></p><label id="menu-photo-remove" class="check" hidden><input name="remove_photo" type="checkbox"> Remove current photo</label>' +
-          '<label class="check"><input name="available" type="checkbox" checked> Show on guest menu</label>', 'Save menu item') +
+          '<label class="check"><input name="available" type="checkbox" checked> Show on guest menu</label>' +
+          '<label class="check"><input name="ordering_paused" type="checkbox"> Pause table ordering for this item</label>', 'Save menu item') +
         action('cancel','Cancel edit','id="menu-cancel" hidden') + '</section>' +
         '<section class="staff-menu-section" aria-labelledby="staff-menu-library-title"><h3 id="staff-menu-library-title">Menu items</h3>' +
         (items.length ? '<ul class="menu-management-list staff-menu-items">' + items.map((item) => {
           const photo = publishedImage('menu-media',item.photo_path);
           const category = categoryNames.get(item.category_id) || '';
-          const state = item.available ? 'Visible' : 'Hidden';
+          const state = item.available ? (item.ordering_paused ? 'Ordering paused' : 'Visible') : 'Hidden';
           return '<li data-search-text="' + text([item.name,category,item.description,money.format(item.price),state].join(' ')) +
           '"><div class="staff-menu-item"><div class="staff-menu-item-info">' +
           (photo ? '<img src="' + text(photo) + '" width="56" height="56" alt="" loading="lazy" decoding="async">' : '') +
@@ -2895,7 +2999,8 @@ async function staffDashboard() {
       let selected;
       let upload;
       register('item',async ({ photo,remove_photo,stock_unit,opening_quantity,...data }) => {
-        const item = { ...data, name:data.name.trim(), available:data.available === 'on' };
+        const item = { ...data, name:data.name.trim(), available:data.available === 'on',
+          ordering_paused:data.ordering_paused === 'on', allergen_notes:data.allergen_notes.trim() };
         if (photo?.size) {
           if (!upload || photo.name !== upload.file.name || photo.size !== upload.file.size ||
               photo.lastModified !== upload.file.lastModified) {
@@ -2912,7 +3017,8 @@ async function staffDashboard() {
         await rpc('create_menu_item_with_stock',{
           category:Number(item.category_id), item_name:item.name, item_description:item.description,
           item_price:Number(item.price), visible:item.available, stock_unit,
-          opening_quantity:Number(opening_quantity), menu_photo:item.photo_path ?? null
+          opening_quantity:Number(opening_quantity), menu_photo:item.photo_path ?? null,
+          paused:item.ordering_paused, spice:item.spice_level, allergens:item.allergen_notes
         });
         return 'Menu item saved and linked to Stock Management.';
       },'Menu item saved.');
@@ -2946,8 +3052,11 @@ async function staffDashboard() {
         selected = item;
         stockFields.hidden = stockFields.disabled = true;
         upload = undefined;
-        for (const key of ['category_id','name','description','price']) editor.elements[key].value = item[key];
+        for (const key of ['category_id','name','description','price','spice_level','allergen_notes']) {
+          editor.elements[key].value = item[key] ?? '';
+        }
         editor.elements.available.checked = item.available;
+        editor.elements.ordering_paused.checked = item.ordering_paused;
         editor.elements.photo.value = '';
         editor.elements.remove_photo.checked = false;
         select('#menu-photo-note').textContent = item.photo_path ? 'A photo is attached. Choose a new file to replace it.' : '';

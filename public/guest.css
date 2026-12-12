@@ -1340,6 +1340,19 @@
 }
 .guest-order-tracker strong { color: #a6e8ef; }
 .guest-order-table { margin: 0; }
+.guest-table-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.guest-bill-status:empty { display: none; }
+.menu-item .menu-item-detail { margin-block: .2rem 0; font-size: .9em; }
+.menu-item .menu-item-unavailable {
+  display: inline-block;
+  border: 1px solid var(--brand-line);
+  background: var(--brand-surface);
+  color: var(--brand-cream);
+  font-size: .85em;
+  font-weight: 700;
+  padding: .2rem .55rem;
+  border-radius: 1rem;
+}
 @media (max-width: 540px) {
   .programme-next .button, .home-section-heading .button, .home-visit-actions { width: 100%; }
   .home-visit-actions .button { flex: 1 1 9rem; }

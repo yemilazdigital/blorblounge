@@ -1709,3 +1709,17 @@
   [data-page="staff"] .team-nav-group button { min-height: 48px; }
   .staff-content :is(.check,.staff-message-recipients label) { min-height: 48px; }
 }
+.shift-close-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: .65rem;
+  margin-block: 1rem;
+}
+.shift-close-metrics div {
+  border: 1px solid var(--brand-line);
+  background: var(--brand-surface);
+  padding: .75rem;
+  border-radius: .7rem;
+}
+.shift-close-metrics dt { font-size: .9rem; }
+.shift-close-metrics dd { margin: .25rem 0 0; font-weight: 700; font-variant-numeric: tabular-nums; }
