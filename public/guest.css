@@ -1099,7 +1099,6 @@
   background: var(--brand-night);
 }
 .guest[data-page="home"] .hero-photo { object-position: center; }
-.guest[data-page="home"] .hero-photo[src$="story-bilorb-exterior.jpg"] { object-position: center 16%; }
 .guest[data-page="home"] .hero-actions .bright { background: var(--brand-cream); color: var(--brand-ink); }
 .guest[data-page="home"] .hero-actions .bright:hover { background: white; }
 
@@ -1143,10 +1142,16 @@
   background: var(--brand-canvas);
   border-color: #74939b;
 }
+.guest[data-page="home"] .booking-photo {
+  display: block;
+  width: min(100%, 31rem);
+  height: auto;
+  aspect-ratio: 16 / 9;
+  object-position: center top;
+}
 @media (max-width: 740px) {
   .guest[data-page="home"] .guest-hero { grid-template-columns: minmax(0, 1fr); min-height: 0; }
   .guest[data-page="home"] .hero-visual { grid-row: 1; height: clamp(12rem, 55vw, 20rem); }
-  .guest[data-page="home"] .hero-photo[src$="story-bilorb-exterior.jpg"] { object-position: center 9%; }
   .guest[data-page="home"] .hero-copy { padding: 1.4rem var(--gutter) 1.65rem; }
   .guest[data-page="home"] .hero-copy h1 { font-size: clamp(2.65rem, 9.6vw, 4.35rem); }
   .guest[data-page="home"] .story-lounge { grid-template-areas: "heading" "copy"; }

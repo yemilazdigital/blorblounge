@@ -148,10 +148,12 @@ async function setupHeroSlideshow() {
   const visual = select('.hero-visual');
   if (!visual) return;
 
-  let photos = builtInHeroPhotos.map(heroPhotoUrl);
+  const bookingPhoto = select('.booking-photo')?.getAttribute('src');
+  let photos = builtInHeroPhotos.map(heroPhotoUrl).filter((url) => url !== bookingPhoto);
   try {
     const slides = await rows('homepage_hero_slides','published=eq.true&order=sort_order,id',{ token:null });
-    const published = slides.map(({ image_path }) => heroPhotoUrl(image_path)).filter(Boolean);
+    const published = slides.map(({ image_path }) => heroPhotoUrl(image_path))
+      .filter((url) => url && url !== bookingPhoto);
     photos = Array.from(new Set([photos[0],...published]));
   } catch (error) {
     console.warn('Using built-in homepage photos.', error.message);
