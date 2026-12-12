@@ -489,7 +489,7 @@ function setupWelcomeSpeech(button,status,getSettings,idleLabel,onPlayback = () 
     window.speechSynthesis.cancel();
     button.textContent = idleLabel;
   }
-  function play(automatic = false) {
+  function play() {
     if (current) return;
     const settings = getSettings();
     if (!settings) return;
@@ -506,7 +506,7 @@ function setupWelcomeSpeech(button,status,getSettings,idleLabel,onPlayback = () 
       if (current !== utterance) return;
       current = null;
       button.textContent = idleLabel;
-      if (error && !automatic) status.textContent = 'Audio is unavailable on this device.';
+      if (error) status.textContent = 'Audio is unavailable on this device.';
     }
     utterance.onstart = onPlayback;
     utterance.onend = () => finish(false);
@@ -542,21 +542,16 @@ async function loadMenuWelcome() {
     if (!settings.autoplay) return;
 
     const { signal } = autoplay;
-    function playOnArrival() {
-      if (document.hidden) return;
-      document.removeEventListener('visibilitychange',playOnArrival);
-      speech.play(true);
-    }
     function playAfterInteraction(event) {
       if (!event.isTrusted || button.contains(event.target) ||
+        (event.type === 'pointerup' && event.pointerType !== 'touch') ||
         (event.type === 'keydown' && !['Enter',' '].includes(event.key))) return;
       autoplay.abort();
-      speech.play(true);
+      speech.play();
     }
+    document.addEventListener('pointerup',playAfterInteraction,{ capture:true,signal });
     document.addEventListener('click',playAfterInteraction,{ capture:true,signal });
     document.addEventListener('keydown',playAfterInteraction,{ capture:true,signal });
-    document.addEventListener('visibilitychange',playOnArrival,{ signal });
-    playOnArrival();
   } catch (error) {
     console.warn('Menu welcome is unavailable.',error.message);
   }
@@ -2989,7 +2984,7 @@ async function staffDashboard() {
         '<p>Set the greeting guests can hear when they open the menu.</p></div></div>' +
         '<section class="display-editor staff-welcome-editor" aria-label="Greeting settings">' +
         form('menu-welcome-editor',toggle('enabled','Show the welcome on the menu') +
-          toggle('autoplay','Play automatically when guests open the menu') +
+          toggle('autoplay','Play the greeting on the guest’s first tap') +
           '<label>Greeting text<textarea name="message" maxlength="350" rows="4" required>' + text(settings.message) +
           '</textarea></label><label>Voice language<select name="language">' +
           Object.entries(welcomeLanguages).map(([value,label]) => '<option value="' + value + '"' +
