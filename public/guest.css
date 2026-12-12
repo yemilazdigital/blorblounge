@@ -215,13 +215,18 @@
 .footer-actions .button { min-height: 44px; }
 .guest .footer-actions .bright { background: var(--brand-cream); color: var(--brand-ink); }
 .guest .footer-actions .bright:hover { background: white; }
+.footer-socials {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  margin-block-start: .45rem;
+}
 .footer-group .footer-social-link {
   display: inline-flex;
   align-items: center;
   justify-self: start;
   gap: .55rem;
   min-height: 44px;
-  margin-top: .35rem;
   padding: .4rem .75rem;
   border: 1px solid #f7f3e780;
   border-radius: .5rem;
