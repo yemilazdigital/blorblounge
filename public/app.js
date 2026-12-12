@@ -477,7 +477,7 @@ const welcomeLanguages = {
   'yo-NG':'Yoruba', 'ig-NG':'Igbo', 'ha-NG':'Hausa'
 };
 
-function setupWelcomeSpeech(button,status,getSettings,idleLabel) {
+function setupWelcomeSpeech(button,status,getSettings,idleLabel,onPlayback = () => {}) {
   if (!window.speechSynthesis || typeof window.SpeechSynthesisUtterance !== 'function') {
     button.hidden = true;
     return;
@@ -490,6 +490,7 @@ function setupWelcomeSpeech(button,status,getSettings,idleLabel) {
     button.textContent = idleLabel;
   }
   function play(automatic = false) {
+    if (current) return;
     const settings = getSettings();
     if (!settings) return;
     status.textContent = '';
@@ -507,12 +508,17 @@ function setupWelcomeSpeech(button,status,getSettings,idleLabel) {
       button.textContent = idleLabel;
       if (error && !automatic) status.textContent = 'Audio is unavailable on this device.';
     }
+    utterance.onstart = onPlayback;
     utterance.onend = () => finish(false);
     utterance.onerror = () => finish(true);
     try { window.speechSynthesis.speak(utterance); }
     catch { finish(true); }
   }
-  button.addEventListener('click',() => current ? stop() : play());
+  button.addEventListener('click',() => {
+    onPlayback();
+    if (current) stop();
+    else play();
+  });
   return { play,stop };
 }
 
@@ -523,13 +529,34 @@ async function loadMenuWelcome() {
     if (!settings?.message) return;
     card.querySelector('.menu-welcome-message').textContent = settings.message;
     card.querySelector('.menu-welcome-message').lang = settings.language;
-    const speech = setupWelcomeSpeech(card.querySelector('button'),card.querySelector('[role="status"]'),
-      () => settings,'Listen to welcome');
-    if (speech) window.addEventListener('pagehide',speech.stop);
+    const button = card.querySelector('button');
+    const autoplay = new AbortController();
+    const speech = setupWelcomeSpeech(button,card.querySelector('[role="status"]'),
+      () => settings,'Listen to welcome',() => autoplay.abort());
     card.hidden = false;
-    const fromQr = new URLSearchParams(location.search).get('welcome') === '1' ||
-      receiptTokenPattern.test(new URLSearchParams(location.hash.slice(1)).get('table') ?? '');
-    if (fromQr && settings.autoplay && !document.hidden) speech?.play(true);
+    if (!speech) return;
+    window.addEventListener('pagehide',() => {
+      autoplay.abort();
+      speech.stop();
+    });
+    if (!settings.autoplay) return;
+
+    const { signal } = autoplay;
+    function playOnArrival() {
+      if (document.hidden) return;
+      document.removeEventListener('visibilitychange',playOnArrival);
+      speech.play(true);
+    }
+    function playAfterInteraction(event) {
+      if (!event.isTrusted || button.contains(event.target) ||
+        (event.type === 'keydown' && !['Enter',' '].includes(event.key))) return;
+      autoplay.abort();
+      speech.play(true);
+    }
+    document.addEventListener('click',playAfterInteraction,{ capture:true,signal });
+    document.addEventListener('keydown',playAfterInteraction,{ capture:true,signal });
+    document.addEventListener('visibilitychange',playOnArrival,{ signal });
+    playOnArrival();
   } catch (error) {
     console.warn('Menu welcome is unavailable.',error.message);
   }
@@ -2962,7 +2989,7 @@ async function staffDashboard() {
         '<p>Set the greeting guests can hear when they open the menu.</p></div></div>' +
         '<section class="display-editor staff-welcome-editor" aria-label="Greeting settings">' +
         form('menu-welcome-editor',toggle('enabled','Show the welcome on the menu') +
-          toggle('autoplay','Try to play automatically when a menu QR opens') +
+          toggle('autoplay','Play automatically when guests open the menu') +
           '<label>Greeting text<textarea name="message" maxlength="350" rows="4" required>' + text(settings.message) +
           '</textarea></label><label>Voice language<select name="language">' +
           Object.entries(welcomeLanguages).map(([value,label]) => '<option value="' + value + '"' +

@@ -1287,20 +1287,35 @@
 .home-visit { background: var(--brand-night); scroll-margin-top: var(--guest-header-height, 5rem); }
 .home-visit address { margin-top: .75rem; }
 .menu-welcome {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: .75rem 1.25rem;
-  margin: 1rem var(--gutter) 0;
-  padding: clamp(.85rem, 2.5vw, 1.4rem);
+  gap: .8rem clamp(1rem, 4vw, 3rem);
+  margin: clamp(.85rem, 2.5vw, 1.65rem) var(--gutter);
+  padding: clamp(1rem, 3vw, 1.85rem);
   border: 1px solid var(--brand-line);
-  border-radius: .75rem;
-  background: var(--brand-mist);
+  border-inline-start: 3px solid #65cedc;
+  border-radius: 1rem;
+  background: linear-gradient(115deg, var(--brand-mist), var(--brand-surface) 78%);
+  color: var(--brand-cream);
 }
-.menu-welcome-message { flex: 1 1 24rem; margin: 0; overflow-wrap: anywhere; }
-.menu-welcome .status { flex-basis: 100%; margin: 0; }
-@media (max-width: 520px) { .menu-welcome .button { width: 100%; } }
+.menu-welcome h2 { margin: 0 0 .35rem; font-size: clamp(1.4rem, 2.8vw, 2rem); line-height: 1.1; }
+.menu-welcome-message { max-width: 64ch; margin: 0; line-height: 1.55; overflow-wrap: anywhere; }
+.menu-welcome .button {
+  justify-self: start;
+  min-height: 44px;
+  padding: .55rem 1rem;
+  border-radius: 2rem;
+  background: var(--brand-cream);
+  color: #101719;
+}
+.menu-welcome .button:hover { background: #b7edf2; color: #101719; }
+.menu-welcome .button:focus-visible { outline: 2px solid #65cedc; outline-offset: 3px; }
+.menu-welcome .status { grid-column: 1 / -1; margin: 0; }
+.menu-welcome .status:empty { display: none; }
+@media (max-width: 640px) {
+  .menu-welcome { grid-template-columns: minmax(0, 1fr); }
+}
 .home-visit-actions { display: flex; flex-wrap: wrap; gap: .6rem; }
 .home-visit-actions p { flex-basis: 100%; margin: 0; }
 @media (max-width: 540px) {

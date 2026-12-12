@@ -10,8 +10,8 @@
   <link rel="canonical" href="https://bilorblounge.com/menu/">
   <link rel="icon" type="image/svg+xml" href="/bilorb-mark.svg">
   <link rel="stylesheet" href="/style.css?v=20261211-pos-laptop">
-  <link rel="stylesheet" href="/guest.css?v=20261212-menu-welcome">
-  <script type="module" src="/app.js?v=20261212-menu-welcome"></script>
+  <link rel="stylesheet" href="/guest.css?v=20261212-welcome-card">
+  <script type="module" src="/app.js?v=20261212-welcome-card"></script>
 </head>
 <body id="top" class="guest" data-page="menu">
 <a class="skip-link" href="#main">Skip to content</a>
@@ -34,8 +34,11 @@
     <div><p class="label">THE <span class="brand-name-case">BiLORB</span> MENU</p><h1>Food <em>&amp; drinks</em></h1></div>
     <img src="/menu-banner.jpg" width="1440" height="810" fetchpriority="high" alt="">
   </div>
-  <aside class="menu-welcome" id="menu-welcome" aria-label="BiLORB welcome" hidden>
-    <p class="menu-welcome-message"></p>
+  <aside class="menu-welcome" id="menu-welcome" aria-labelledby="menu-welcome-title" hidden>
+    <div class="menu-welcome-copy">
+      <h2 id="menu-welcome-title">Welcome to BiLORB</h2>
+      <p class="menu-welcome-message"></p>
+    </div>
     <button class="button" type="button">Listen to welcome</button>
     <p class="status" role="status"></p>
   </aside>
