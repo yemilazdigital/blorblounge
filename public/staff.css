@@ -6,6 +6,33 @@
   flex-direction: column;
 }
 [data-page="staff"] main { flex: 1; }
+.order-alert-settings {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .45rem .8rem;
+  margin-bottom: .85rem;
+  color: var(--brand-muted);
+}
+.order-alert-settings .button { min-height: 44px; }
+.order-alert-settings .status { flex-basis: 100%; margin: 0; }
+.incoming-order-alert {
+  position: fixed;
+  z-index: 8;
+  inset: auto max(1rem, env(safe-area-inset-right)) max(1rem, env(safe-area-inset-bottom)) auto;
+  width: min(25rem, calc(100% - 2rem));
+  padding: .9rem 1rem;
+  border: 1px solid #69c9d8;
+  border-radius: .75rem;
+  background: var(--brand-canvas);
+  color: var(--brand-cream);
+  box-shadow: 0 .65rem 1.75rem #0008;
+  overflow-wrap: anywhere;
+}
+.incoming-order-alert [role="status"] { font-weight: 750; color: #b8f0f7; }
+.incoming-order-actions { display: flex; flex-wrap: wrap; gap: .45rem; margin-top: .65rem; }
+.incoming-order-actions .button { min-height: 44px; }
+.incoming-order-actions [data-order-alert-dismiss] { background: transparent; border-color: var(--brand-line); }
 .team-updates-heading {
   display: flex;
   justify-content: space-between;

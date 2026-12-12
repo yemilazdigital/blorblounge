@@ -872,6 +872,7 @@ async function staffDashboard() {
   const withSessionLock = (work) => navigator.locks ? navigator.locks.request(storageKey,work) : work();
 
   function showSignIn(message) {
+    stopOrderAlerts();
     session = null;
     login.hidden = false;
     dashboard.hidden = true;
@@ -1008,6 +1009,91 @@ async function staffDashboard() {
     const [shift] = await rows('shifts', 'staff_id=eq.' + profile.id + '&clock_out=is.null&limit=1');
     return shift;
   };
+  const orderAlert = select('#incoming-order-alert');
+  const orderAlertSettings = select('#order-alert-settings');
+  const orderAudioButton = orderAlertSettings.querySelector('button');
+  const orderAudioStatus = orderAlertSettings.querySelector('[role="status"]');
+  const supportsOrderVoice = Boolean(window.speechSynthesis && window.SpeechSynthesisUtterance);
+  let orderAlertTimer;
+  let orderAlertRun = 0;
+  let orderAlertShift;
+  let orderVoiceEnabled = false;
+  const seenOrders = new Set();
+
+  function speakOrderAlert(message) {
+    const utterance = new SpeechSynthesisUtterance(message);
+    utterance.lang = 'en-NG';
+    utterance.rate = .95;
+    utterance.onerror = ({ error }) => {
+      if (error === 'canceled' || error === 'interrupted' || !orderVoiceEnabled) return;
+      orderVoiceEnabled = false;
+      orderAudioButton.textContent = 'Enable voice alerts';
+      orderAudioStatus.textContent = 'Voice playback is unavailable. Visual alerts are still on.';
+    };
+    window.speechSynthesis.speak(utterance);
+  }
+
+  orderAudioButton.addEventListener('click',() => {
+    orderVoiceEnabled = !orderVoiceEnabled;
+    orderAudioButton.textContent = orderVoiceEnabled ? 'Mute voice alerts' : 'Enable voice alerts';
+    orderAudioStatus.textContent = '';
+    if (orderVoiceEnabled) speakOrderAlert('BiLORB cashier order alerts are ready.');
+    else window.speechSynthesis.cancel();
+  });
+  orderAlert.querySelector('[data-order-alert-open]').addEventListener('click',() => {
+    orderAlert.hidden = true;
+    if (session && handlesOrders()) void navigate('Table Orders');
+  });
+  orderAlert.querySelector('[data-order-alert-dismiss]').addEventListener('click',() => {
+    orderAlert.hidden = true;
+  });
+
+  function stopOrderAlerts() {
+    orderAlertRun++;
+    clearTimeout(orderAlertTimer);
+    seenOrders.clear();
+    orderAlertShift = undefined;
+    if (orderVoiceEnabled) window.speechSynthesis.cancel();
+    orderVoiceEnabled = false;
+    orderAudioButton.textContent = 'Enable voice alerts';
+    orderAudioStatus.textContent = '';
+    orderAlertSettings.hidden = orderAlert.hidden = true;
+    orderAlert.querySelector('[role="status"]').textContent = '';
+  }
+
+  async function checkOrderAlerts(run) {
+    if (!session || run !== orderAlertRun) return;
+    try {
+      const shift = await getOpenShift();
+      if (!session || run !== orderAlertRun) return;
+      if (shift?.id !== orderAlertShift) {
+        orderAlertShift = shift?.id;
+        seenOrders.clear();
+        orderAlert.hidden = true;
+      }
+      orderAlertSettings.hidden = !(shift && profile.role === 'cashier' && supportsOrderVoice);
+      if (!shift) return;
+      const pending = await rows('table_orders','select=id,table_id&status=eq.pending&order=id.asc');
+      if (!session || run !== orderAlertRun) return;
+      const incoming = pending.filter(({ id }) => !seenOrders.has(id));
+      if (!incoming.length) return;
+      const labels = await rpc('order_table_labels',{});
+      if (!session || run !== orderAlertRun) return;
+      const names = new Map(labels.map(({ id,label }) => [String(id),label]));
+      const tables = [...new Set(incoming.map(({ table_id }) => names.get(String(table_id)) || 'table ' + table_id))];
+      const tableList = new Intl.ListFormat('en',{ type:'conjunction' }).format(tables);
+      const message = incoming.length === 1 ? 'New order for ' + tableList + '.' :
+        incoming.length + ' new orders for ' + tableList + '.';
+      incoming.forEach(({ id }) => seenOrders.add(id));
+      orderAlert.hidden = false;
+      orderAlert.querySelector('[role="status"]').textContent = message;
+      if (profile.role === 'cashier' && orderVoiceEnabled) speakOrderAlert(message);
+    } catch (error) {
+      if (session && run === orderAlertRun) console.warn('Table order alerts are temporarily unavailable.',error.message);
+    } finally {
+      if (session && run === orderAlertRun) orderAlertTimer = setTimeout(() => checkOrderAlerts(run),8000);
+    }
+  }
   const dutyCard = (shift) => '<div class="duty-card"><div><span class="duty-badge' + (shift ? ' is-active' : '') + '">' +
     (shift ? 'On duty' : 'Off duty') + '</span><h3>Current shift</h3><p>' +
     (shift ? 'Checked in at ' + moment.format(new Date(shift.clock_in)) : 'Your shift starts when you check in.') +
@@ -1015,6 +1101,14 @@ async function staffDashboard() {
   const handleShift = async ({ action: name }) => {
     const view = current;
     await rpc(name, {});
+    if (session && ['cashier','server'].includes(profile.role)) {
+      clearTimeout(orderAlertTimer);
+      if (name === 'clock_out') {
+        orderAlert.hidden = orderAlertSettings.hidden = true;
+        if (orderVoiceEnabled) window.speechSynthesis.cancel();
+      }
+      void checkOrderAlerts(++orderAlertRun);
+    }
     if (current === view && session) await show(view, name === 'clock_in' ? 'You are checked in.' : 'You are checked out.');
   };
   const views = {
@@ -3108,6 +3202,7 @@ async function staffDashboard() {
   }
 
   async function openDashboard(account) {
+    stopOrderAlerts();
     profile = account;
     payrollStaff = undefined;
     lastSaleId = undefined;
@@ -3171,6 +3266,7 @@ async function staffDashboard() {
       else matches[0]?.focus();
     };
     filterSections();
+    if (['cashier','server'].includes(profile.role)) void checkOrderAlerts(orderAlertRun);
     await show('Dashboard');
   }
 

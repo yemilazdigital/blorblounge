@@ -7,8 +7,8 @@
   <title>BiLORB Team Portal</title>
   <link rel="icon" type="image/svg+xml" href="/bilorb-mark.svg">
   <link rel="stylesheet" href="/style.css?v=20261211-pos-laptop">
-  <link rel="stylesheet" id="staff-styles" href="/staff.css?v=20261212-menu-welcome">
-  <script type="module" src="/app.js?v=20261212-menu-welcome"></script>
+  <link rel="stylesheet" id="staff-styles" href="/staff.css?v=20261212-order-alerts">
+  <script type="module" src="/app.js?v=20261212-order-alerts"></script>
 </head>
 <body data-page="staff">
   <a class="staff-skip" href="#main">Skip to content</a>
@@ -28,6 +28,17 @@
     </div>
     <div class="section staff-content">
       <p id="staff-status" class="status" role="status"></p>
+      <aside id="order-alert-settings" class="order-alert-settings" aria-label="Table order alerts" hidden>
+        <span>Cashier order alerts</span><button type="button" class="button">Enable voice alerts</button>
+        <p class="status" role="status"></p>
+      </aside>
+      <aside id="incoming-order-alert" class="incoming-order-alert" aria-label="Incoming table orders" hidden>
+        <div role="status" aria-live="polite" aria-atomic="true"></div>
+        <div class="incoming-order-actions">
+          <button type="button" class="button" data-order-alert-open>View table orders</button>
+          <button type="button" class="button" data-order-alert-dismiss>Dismiss</button>
+        </div>
+      </aside>
       <form id="login" class="login">
         <div class="staff-login-heading"><h2>Team sign-in</h2><p>Use your BiLORB staff account to continue.</p></div>
         <label>Work email<input name="email" type="email" autocomplete="username" required></label>
