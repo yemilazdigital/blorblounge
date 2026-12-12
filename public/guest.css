@@ -185,21 +185,10 @@
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  padding-block: 0;
+  padding-block: clamp(1.25rem, 4vw, 3rem) 0;
   color: var(--ivory);
-  background: radial-gradient(ellipse at 100% 0%, #006e82, transparent 65%), var(--night);
-  border-top: 3px solid var(--brand-trim);
-}
-.guest-footer::before {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  inset: -9rem -5rem auto auto;
-  width: clamp(19rem, 43vw, 38rem);
-  aspect-ratio: 1;
-  background: url("/bilorb-mark.svg") center / contain no-repeat;
-  opacity: .13;
-  pointer-events: none;
+  background: var(--brand-canvas);
+  border-top: 1px solid var(--brand-line);
 }
 .footer-invite, .footer-details {
   display: grid;
@@ -208,12 +197,15 @@
 }
 .footer-invite {
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: 1.7rem;
-  padding-block: clamp(2.4rem, 6vw, 5rem);
+  gap: 1rem 1.7rem;
+  padding: clamp(1rem, 3.5vw, 2.5rem);
+  border: 1px solid #7299a2;
+  border-radius: .85rem;
+  background: radial-gradient(ellipse at top right, var(--brand-deep), transparent 80%), #064553;
 }
 .footer-invite h2 {
   color: var(--ivory);
-  font-size: clamp(2.6rem, 6vw, 6.5rem);
+  font-size: clamp(2.2rem, 4.5vw, 4.75rem);
   letter-spacing: -.055em;
   line-height: .98;
   margin: 0;
@@ -221,6 +213,8 @@
 .footer-invite h2 em { color: var(--accent); }
 .footer-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .7rem; }
 .footer-actions .button { min-height: 44px; }
+.guest .footer-actions .bright { background: var(--brand-cream); color: var(--brand-ink); }
+.guest .footer-actions .bright:hover { background: white; }
 .footer-group .footer-social-link {
   display: inline-flex;
   align-items: center;
@@ -240,8 +234,8 @@
 .footer-details {
   align-items: start;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr) minmax(0, 1fr);
-  padding-block: clamp(1.5rem, 4vw, 3rem);
-  gap: clamp(1.25rem, 4vw, 3rem);
+  padding-block: clamp(1.25rem, 3.6vw, 2.6rem);
+  gap: clamp(1rem, 3vw, 2.5rem);
 }
 .guest-footer .brand { justify-self: start; font-size: 1.75rem; min-height: 44px; }
 .guest-footer .wordmark img { filter: brightness(0) saturate(100%) invert(96%) sepia(8%) saturate(200%); }
@@ -254,7 +248,7 @@
 }
 .footer-group { display: grid; min-width: 0; justify-items: start; }
 .footer-group h3 {
-  color: var(--accent);
+  color: #a7e3ed;
   font: 700 .84rem Lato, system-ui, sans-serif;
   letter-spacing: .09em;
   text-transform: uppercase;
@@ -276,9 +270,16 @@
   flex-wrap: wrap;
   gap: .25rem 1rem;
   padding-block: .65rem;
+  color: var(--brand-muted);
 }
 .footer-bottom a { gap: .45rem; }
 .footer-bottom a span { color: var(--accent); }
+.footer-details > .footer-group {
+  padding: .8rem 1rem;
+  border: 1px solid var(--brand-line);
+  border-radius: .65rem;
+  background: var(--brand-surface);
+}
 .programme-fallback { display: none; }
 #whats-on:target > #weekly-programme[hidden] + .programme-fallback { display: block; }
 @media (max-width: 940px) {
@@ -291,6 +292,8 @@
   .footer-brand { grid-column: auto; }
   .footer-links { border-block: 1px solid #86a49a4d; padding-block: 1rem; }
   .footer-actions .bright { flex-basis: 100%; }
+  .footer-actions .outline { flex: 1 1 8rem; }
+  .footer-links { gap: .65rem; }
 }
 
 .guest-header {
