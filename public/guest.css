@@ -1192,6 +1192,45 @@
 .game-console-media figcaption { margin-top: .45rem; color: var(--brand-muted); font-size: .875rem; }
 .home-header .header-book { background: var(--brand-cream); color: var(--brand-ink); }
 .home-header .header-book:hover { background: white; color: var(--brand-ink); }
+@media screen and (min-width: 901px) {
+  .guest-header {
+    gap: clamp(.7rem, 1.6vw, 1.75rem);
+    padding-block: clamp(.6rem, 1vw, .95rem);
+    padding-inline: clamp(1.25rem, 3.8vw, 5rem);
+    background: linear-gradient(115deg, var(--brand-deep), #064553);
+    border-bottom: 1px solid #83b1bb70;
+    box-shadow: 0 .35rem 1.25rem #0004;
+  }
+  .guest-header .guest-brand-tile { width: clamp(2.65rem, 3.4vw, 3.25rem); background: var(--brand-cream); }
+  .guest-header .guest-primary-nav {
+    justify-self: center;
+    gap: clamp(.15rem, .45vw, .55rem);
+    padding: .2rem;
+    border: 1px solid #83b1bb65;
+    border-radius: .65rem;
+    background: #0d141744;
+  }
+  .guest-header .guest-primary-nav a {
+    justify-content: center;
+    padding-inline: clamp(.5rem, 1.15vw, 1.15rem);
+    border: 1px solid transparent;
+    border-radius: .45rem;
+    font-size: clamp(.875rem, 1.05vw, 1rem);
+  }
+  .guest-header .guest-primary-nav a:hover { background: #ffffff12; color: var(--brand-cream); }
+  .guest-header .guest-primary-nav a[aria-current="page"] {
+    border-color: #a7e3ed66;
+    background: var(--brand-night);
+    color: var(--brand-cream);
+  }
+  .guest .guest-header .header-book {
+    padding-inline: clamp(.85rem, 1.5vw, 1.4rem);
+    border-radius: .5rem;
+    background: var(--brand-cream);
+    color: var(--brand-ink);
+  }
+  .guest .guest-header .header-book:hover { background: white; }
+}
 .programme-next, .home-section-heading, .home-visit {
   display: flex;
   flex-wrap: wrap;
