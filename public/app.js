@@ -1438,12 +1438,13 @@ async function staffDashboard() {
             '</p></div>' + action('pause-menu-ordering',item.ordering_paused ? 'Resume ordering' : 'Pause ordering',record(item.id)) +
             '</li>').join('') + '</ul>' : '<p>No items to manage.</p>') + '</details>' +
           '<section class="display-editor table-order-section"><h3>Table QR codes</h3>' +
-          '<p>Add each table using the name or number guests see. Download and print its QR code for that table.</p>' +
+          '<p>Print a branded A5 card for each table. Choose Save as PDF in the print dialog to save a PDF copy.</p>' +
           form('dining-table',input('Table name or number','label','maxlength="40" placeholder="e.g. Table 1" required'),'Add table') +
           (tables.length ? '<ul class="menu-management-list">' + tables.map((entry) =>
             '<li><div><strong>' + text(entry.label) + '</strong><p>' +
             (entry.active ? 'Ordering enabled' : 'Ordering paused') + '</p></div><div class="menu-item-actions">' +
-            action('download-table-qr','Download QR',record(entry.id)) +
+            action('print-table-qr','Print QR card',record(entry.id)) +
+            action('download-table-qr','Download SVG',record(entry.id)) +
             action('toggle-table',entry.active ? 'Pause orders' : 'Enable orders',record(entry.id)) +
             '</div></li>').join('') + '</ul>' : '') + '</section>' : '');
 
@@ -1519,21 +1520,32 @@ async function staffDashboard() {
           }
           return;
         }
-        if (operation === 'download-table-qr' || operation === 'toggle-table') {
+        if (['print-table-qr','download-table-qr','toggle-table'].includes(operation)) {
           const entry = tablesById.get(id);
           if (!entry) return;
           if (operation === 'toggle-table') {
             await update('dining_tables',id,{ active:!entry.active });
             if (request === generation && session) await show('Table Orders',entry.active ? 'Ordering paused.' : 'Ordering enabled.');
           } else {
-            const { default:createQr } = await import('/receipt-qr.js');
-            const qr = createQr(0,'M');
-            qr.addData('https://bilorblounge.com/menu/#table=' + entry.scan_token);
-            qr.make();
-            const url = URL.createObjectURL(new Blob([qr.createSvgTag(8,32)],{ type:'image/svg+xml' }));
+            const { createTableQrCard } = await import('/table-qr-card.js');
+            const destination = 'https://bilorblounge.com/menu/#table=' + entry.scan_token;
+            const card = await createTableQrCard(entry.label,destination);
+            if (request !== generation || !session) return;
+            if (operation === 'print-table-qr') {
+              select('.print-table-qr')?.remove();
+              const printCard = document.createElement('section');
+              printCard.className = 'print-table-qr';
+              printCard.innerHTML = card;
+              document.body.append(printCard);
+              window.addEventListener('afterprint',() => printCard.remove(),{ once:true });
+              window.print();
+              return;
+            }
+            const url = URL.createObjectURL(new Blob([card],{ type:'image/svg+xml' }));
             const link = document.createElement('a');
             link.href = url;
-            link.download = 'bilorb-' + entry.label.toLowerCase().replace(/[^a-z0-9]+/g,'-') + '-qr.svg';
+            const slug = entry.label.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+            link.download = 'bilorb-table-' + entry.id + (slug ? '-' + slug : '') + '-qr.svg';
             link.click();
             setTimeout(() => URL.revokeObjectURL(url),1000);
           }

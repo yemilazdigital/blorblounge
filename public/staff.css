@@ -878,7 +878,21 @@
 }
 .sale-receipt-ready p { margin: .2rem 0 0; color: var(--brand-muted); }
 @page bilorb-receipt { size: 80mm 150mm; margin: 4mm; }
+@page bilorb-table-qr { size: A5 portrait; margin: 0; }
+@media screen {
+  .print-table-qr { display: none; }
+}
 @media print {
+  body:has(> .print-table-qr) > :not(.print-table-qr) { display: none !important; }
+  body:has(> .print-table-qr) {
+    page: bilorb-table-qr;
+    display: block;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    background: #fff;
+  }
+  .print-table-qr svg { display: block; max-width: 100%; print-color-adjust: exact; }
   body:has(> .print-receipt) > :not(.print-receipt) { display: none !important; }
   body:has(> .print-receipt) { page: bilorb-receipt; display: block; min-height: 0; margin: 0; padding: 0; background: #fff; color: #000; }
 }
