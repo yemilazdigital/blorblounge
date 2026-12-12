@@ -1559,6 +1559,10 @@
 }
 .display-editor h3 { margin-top: 0; }
 .display-editor label span { color: var(--brand-muted); font-size: .9rem; }
+.staff-welcome-editor { margin-top: 1rem; background: var(--brand-canvas); }
+.staff-content #panel .staff-welcome-editor form { margin: 0; }
+.staff-welcome-editor :is(button,select,input:not([type="checkbox"])) { min-height: 44px; }
+#welcome-preview-status:empty { display: none; }
 .homepage-editor-heading, .homepage-editor-section-heading {
   display: flex;
   align-items: center;

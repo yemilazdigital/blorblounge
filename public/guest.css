@@ -1286,6 +1286,21 @@
 }
 .home-visit { background: var(--brand-night); scroll-margin-top: var(--guest-header-height, 5rem); }
 .home-visit address { margin-top: .75rem; }
+.menu-welcome {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .75rem 1.25rem;
+  margin: 1rem var(--gutter) 0;
+  padding: clamp(.85rem, 2.5vw, 1.4rem);
+  border: 1px solid var(--brand-line);
+  border-radius: .75rem;
+  background: var(--brand-mist);
+}
+.menu-welcome-message { flex: 1 1 24rem; margin: 0; overflow-wrap: anywhere; }
+.menu-welcome .status { flex-basis: 100%; margin: 0; }
+@media (max-width: 520px) { .menu-welcome .button { width: 100%; } }
 .home-visit-actions { display: flex; flex-wrap: wrap; gap: .6rem; }
 .home-visit-actions p { flex-basis: 100%; margin: 0; }
 @media (max-width: 540px) {

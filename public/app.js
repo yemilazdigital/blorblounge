@@ -472,6 +472,69 @@ if (page === 'home') {
   });
 }
 
+const welcomeLanguages = {
+  'en-NG':'English (Nigeria)', 'en-GB':'English (UK)', 'en-US':'English (US)',
+  'yo-NG':'Yoruba', 'ig-NG':'Igbo', 'ha-NG':'Hausa'
+};
+
+function setupWelcomeSpeech(button,status,getSettings,idleLabel) {
+  if (!window.speechSynthesis || typeof window.SpeechSynthesisUtterance !== 'function') {
+    button.hidden = true;
+    return;
+  }
+  let current;
+  function stop() {
+    if (!current) return;
+    current = null;
+    window.speechSynthesis.cancel();
+    button.textContent = idleLabel;
+  }
+  function play(automatic = false) {
+    const settings = getSettings();
+    if (!settings) return;
+    status.textContent = '';
+    const utterance = new SpeechSynthesisUtterance(settings.message);
+    utterance.lang = settings.language;
+    utterance.rate = Number(settings.rate);
+    utterance.volume = Number(settings.volume);
+    const voice = window.speechSynthesis.getVoices().find(({ lang }) => lang.toLowerCase() === settings.language.toLowerCase());
+    if (voice) utterance.voice = voice;
+    current = utterance;
+    button.textContent = 'Stop greeting';
+    function finish(error) {
+      if (current !== utterance) return;
+      current = null;
+      button.textContent = idleLabel;
+      if (error && !automatic) status.textContent = 'Audio is unavailable on this device.';
+    }
+    utterance.onend = () => finish(false);
+    utterance.onerror = () => finish(true);
+    try { window.speechSynthesis.speak(utterance); }
+    catch { finish(true); }
+  }
+  button.addEventListener('click',() => current ? stop() : play());
+  return { play,stop };
+}
+
+async function loadMenuWelcome() {
+  const card = select('#menu-welcome');
+  try {
+    const settings = await rpc('read_menu_welcome',{}, { token:null });
+    if (!settings?.message) return;
+    card.querySelector('.menu-welcome-message').textContent = settings.message;
+    card.querySelector('.menu-welcome-message').lang = settings.language;
+    const speech = setupWelcomeSpeech(card.querySelector('button'),card.querySelector('[role="status"]'),
+      () => settings,'Listen to welcome');
+    if (speech) window.addEventListener('pagehide',speech.stop);
+    card.hidden = false;
+    const fromQr = new URLSearchParams(location.search).get('welcome') === '1' ||
+      receiptTokenPattern.test(new URLSearchParams(location.hash.slice(1)).get('table') ?? '');
+    if (fromQr && settings.autoplay && !document.hidden) speech?.play(true);
+  } catch (error) {
+    console.warn('Menu welcome is unavailable.',error.message);
+  }
+}
+
 async function loadGuestMenu() {
   const menu = select('#menu');
   const tableToken = new URLSearchParams(location.hash.slice(1)).get('table');
@@ -849,6 +912,7 @@ async function staffDashboard() {
   });
   let profile, current, generation = 0, programmeDay, payrollStaff, lastSaleId, recipeMenuId, inventoryFilter = 'all';
   let orderQueueFilter = '';
+  let welcomePreview;
   let openInventoryTools = new Set();
   const manager = () => profile.role === 'manager' || profile.role === 'admin';
   const admin = () => profile.role === 'admin';
@@ -2277,7 +2341,8 @@ async function staffDashboard() {
         staff_profiles:'Staff accounts', menu_categories:'Menu categories', menu_items:'Menu items',
         reservations:'Reservations', waitresses:'Waitstaff Roster', sales:'Sales', shifts:'Attendance',
         inventory:'Stock Management', stock_movements:'Stock movements', job_logs:'Work logs',
-        homepage_display:'Homepage display', homepage_hero_slides:'Homepage slideshow', weekly_programme:'Weekly programme'
+        homepage_display:'Homepage display', homepage_hero_slides:'Homepage slideshow', weekly_programme:'Weekly programme',
+        menu_welcome:'Menu welcome'
       };
       const actions = { INSERT:'Created', UPDATE:'Updated', DELETE:'Deleted' };
       const humanize = (value) => String(value).replaceAll('_',' ').replace(/^./, (letter) => letter.toUpperCase());
@@ -2741,6 +2806,35 @@ async function staffDashboard() {
       register('hero-add',saveSlide(),'Hero photo added.');
       slides.forEach(({ id }) => register('hero-slide-' + id,saveSlide(id),'Hero photo saved.'));
     },
+    async 'Menu Welcome'() {
+      const request = generation;
+      const [settings] = await rows('menu_welcome','id=eq.1');
+      if (request !== generation || !session) return;
+      if (!settings) throw new Error('Menu welcome settings are unavailable.');
+      const toggle = (name,label) => '<label class="check"><input type="checkbox" name="' + name + '"' +
+        (settings[name] ? ' checked' : '') + '> ' + label + '</label>';
+      panel.innerHTML = '<div class="homepage-editor-heading"><div><h2>Menu welcome</h2>' +
+        '<p>Set the greeting guests can hear when they open the menu.</p></div></div>' +
+        '<section class="display-editor staff-welcome-editor" aria-label="Greeting settings">' +
+        form('menu-welcome-editor',toggle('enabled','Show the welcome on the menu') +
+          toggle('autoplay','Try to play automatically when a menu QR opens') +
+          '<label>Greeting text<textarea name="message" maxlength="350" rows="4" required>' + text(settings.message) +
+          '</textarea></label><label>Voice language<select name="language">' +
+          Object.entries(welcomeLanguages).map(([value,label]) => '<option value="' + value + '"' +
+            (value === settings.language ? ' selected' : '') + '>' + label + '</option>').join('') + '</select></label>' +
+          '<div class="display-choices">' + input('Speaking speed','rate','type="number" min="0.7" max="1.3" step="0.01" required value="' + text(settings.rate) + '"') +
+          input('Volume','volume','type="number" min="0.1" max="1" step="0.01" required value="' + text(settings.volume) + '"') +
+          '</div><div><button type="button" class="button" id="menu-welcome-preview">Preview greeting</button>' +
+          '<p id="welcome-preview-status" role="status"></p></div>', 'Save greeting') + '</section>';
+      const editor = select('#menu-welcome-editor');
+      welcomePreview = setupWelcomeSpeech(select('#menu-welcome-preview'),select('#welcome-preview-status'),
+        () => editor.reportValidity() ? Object.fromEntries(new FormData(editor)) : null,'Preview greeting');
+      register(editor.id,({ message,language,rate,volume,enabled,autoplay }) => {
+        welcomePreview?.stop();
+        return update('menu_welcome',1,{ message:message.trim(),language,rate:Number(rate),volume:Number(volume),
+          enabled:enabled === 'on',autoplay:autoplay === 'on' });
+      },'Menu greeting saved.');
+    },
     async 'Homepage Editor'() {
       const request = generation;
       const [display] = await rows('homepage_display', 'id=eq.1');
@@ -2965,6 +3059,8 @@ async function staffDashboard() {
     }
   };
   async function show(view, message = '') {
+    welcomePreview?.stop();
+    welcomePreview = undefined;
     if (current === 'Stock Management') {
       openInventoryTools = new Set(Array.from(panel.querySelectorAll('.inventory-tool[open]'),({ id }) => id));
     }
@@ -3031,7 +3127,7 @@ async function staffDashboard() {
     if (job().entries) daily.push('Work Log');
     const groups = [['Daily work',daily]];
     if (manager()) groups.push(['Management',['Weekly Programme','Gallery','Team Updates','Waitstaff Roster','Stock Management','Business Reports','Audit Trail',...(!admin() ? ['Staff Accounts'] : [])]]);
-    if (admin()) groups.push(['Administration',['Menu Management','Homepage Editor','Homepage Slideshow','Staff Accounts','Payroll']]);
+    if (admin()) groups.push(['Administration',['Menu Management','Menu Welcome','Homepage Editor','Homepage Slideshow','Staff Accounts','Payroll']]);
     groups.push(['Account',admin() ? ['Change password'] : ['Payroll','Change password']]);
     tabs.innerHTML = groups.map(([label,views]) => '<div class="team-nav-group"><p>' + label + '</p>' +
       views.map((view) => '<button type="button" data-view="' + view + '">' + view + '</button>').join('') + '</div>').join('');
@@ -3046,7 +3142,8 @@ async function staffDashboard() {
       'Table Orders':'guest orders table QR code scan',
       'Weekly Programme':'events schedule', Gallery:'photos captions', 'Team Updates':'staff handovers activity work logs',
       'Waitstaff Roster':'register server waiter waitress table service', 'Stock Management':'inventory stock goods quantities', 'Business Reports':'revenue staff performance csv',
-      'Audit Trail':'changes history audit log', 'Menu Management':'food drinks prices items categories qr', 'Homepage Editor':'public display featured content announcements',
+      'Audit Trail':'changes history audit log', 'Menu Management':'food drinks prices items categories qr',
+      'Menu Welcome':'audio spoken greeting voice qr', 'Homepage Editor':'public display featured content announcements',
       'Homepage Slideshow':'hero header slideshow pictures', 'Staff Accounts':'access team roster job roles permissions',
       Payroll:'my pay salary wages bonus debt payment', 'Change password':'account security'
     };
@@ -3130,7 +3227,10 @@ async function staffDashboard() {
   }
 }
 
-if (page === 'menu') void loadGuestMenu();
+if (page === 'menu') {
+  void loadGuestMenu();
+  void loadMenuWelcome();
+}
 if (page === 'gallery') void loadGuestGallery();
 if (page === 'receipt') void loadCustomerReceipt();
 if (page === 'staff') void staffDashboard();
