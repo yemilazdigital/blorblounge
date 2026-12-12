@@ -1162,3 +1162,76 @@
   .guest :is(.guest-primary-nav,.guest-drawer nav) a { display: flex; align-items: center; min-height: 48px; }
   .guest :is(.booking-form,.menu-controls) :is(input,select,textarea) { min-height: 48px; }
 }
+
+.programme-venue-photo, .gallery-venue-photo {
+  margin: 0;
+  padding: clamp(1rem, 3vw, 2rem) var(--gutter);
+  background: var(--brand-canvas);
+}
+.programme-venue-photo img, .gallery-venue-photo img {
+  display: block;
+  width: 100%;
+  max-width: 78rem;
+  margin-inline: auto;
+  aspect-ratio: 2 / 1;
+  object-fit: cover;
+  border-radius: .65rem;
+}
+.programme-venue-photo img { object-position: center 53%; }
+.gallery-venue-photo img { object-position: center 55%; }
+.gallery-venue-photo figcaption { max-width: 78rem; margin: .55rem auto 0; color: var(--brand-muted); }
+.game-hero > .game-venue-photo { object-position: 64% center; }
+.game-console { background: var(--brand-surface); }
+.game-console-media { min-width: 0; margin: 0; }
+.game-console-media img { display: block; width: 100%; height: auto; border-radius: .65rem; }
+.game-console-media figcaption { margin-top: .45rem; color: var(--brand-muted); font-size: .875rem; }
+.home-header .header-book { background: var(--brand-cream); color: var(--brand-ink); }
+.home-header .header-book:hover { background: white; color: var(--brand-ink); }
+.programme-next, .home-section-heading, .home-visit {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem 2rem;
+}
+.programme-next {
+  margin-block: 1.25rem;
+  padding: clamp(1rem, 4vw, 2rem);
+  border-radius: .8rem;
+  background: var(--brand-night);
+  color: var(--brand-cream);
+}
+.programme-next h3, .programme-next p { margin: 0 0 .45rem; }
+.programme-next .label { color: #a7e3ed; }
+.home-menu-preview { background: var(--brand-surface); border-block: 1px solid var(--brand-line); }
+.home-section-heading h2, .home-visit h2 { margin: 0; }
+.home-menu-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 1rem;
+  list-style: none;
+  padding: 0;
+  margin: 1.25rem 0 0;
+}
+.home-menu-cards li { border: 1px solid var(--brand-line); border-radius: .75rem; overflow: hidden; background: var(--brand-canvas); }
+.home-menu-cards a { display: block; height: 100%; text-decoration: none; }
+.home-menu-cards a:hover h3 { text-decoration: underline; }
+.home-menu-cards a:focus-visible { outline-offset: -3px; }
+.home-menu-cards img { display: block; width: 100%; height: auto; aspect-ratio: 4 / 3; object-fit: cover; }
+.home-menu-cards li div { padding: .85rem 1rem; }
+.home-menu-cards :is(h3,p) { margin: 0; }
+.home-menu-cards p { margin-top: .35rem; color: #b8f0f7; font-weight: 700; }
+.home-visit { background: var(--brand-night); scroll-margin-top: var(--guest-header-height, 5rem); }
+.home-visit address { margin-top: .75rem; }
+.home-visit-actions { display: flex; flex-wrap: wrap; gap: .6rem; }
+.home-visit-actions p { flex-basis: 100%; margin: 0; }
+@media (max-width: 540px) {
+  .programme-next .button, .home-section-heading .button, .home-visit-actions { width: 100%; }
+  .home-visit-actions .button { flex: 1 1 9rem; }
+}
+.guest[data-page="home"] .hero-photo[src$="bilorb-mural.jpg"] { object-position: center 44%; }
+@media (max-width: 740px) {
+  .programme-venue-photo img, .gallery-venue-photo img { aspect-ratio: 4 / 3; }
+  .guest[data-page="home"] .hero-photo[src$="bilorb-mural.jpg"] { object-position: center 40%; }
+  .game-hero > .game-venue-photo { aspect-ratio: 4 / 3; }
+}

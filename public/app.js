@@ -139,7 +139,7 @@ const receiptTokenPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const publishedImage = (bucket,name) => validImageName.test(name ?? '') ?
   config.url + featureMedia + '/public/' + bucket + '/' + name : '';
 const builtInHeroPhotos = [
-  'story-bilorb-exterior.jpg','cocktail.webp','table-spread.webp','lounge-evening.webp','snooker-room.webp',
+  'bilorb-mural.jpg','story-bilorb-exterior.jpg','cocktail.webp','table-spread.webp','lounge-evening.webp','snooker-room.webp',
   'hero-suya.jpg','hero-mocktail.jpg'
 ];
 const heroPhotoUrl = (name) => builtInHeroPhotos.includes(name) ? '/' + name : publishedImage('homepage-media',name);
@@ -312,9 +312,15 @@ async function loadWeeklyProgramme() {
     if (!events.length) return;
     const section = select('#weekly-programme');
     const today = new Intl.DateTimeFormat('en-GB',{ weekday:'long',timeZone:'Africa/Lagos' }).format(new Date());
+    const daysUntil = (event) => (Number(event.id) - 1 - weekdays.indexOf(today) + 7) % 7;
+    const [nextEvent,...laterEvents] = [...events].sort((first,second) => daysUntil(first) - daysUntil(second));
     section.innerHTML = '<div class="programme-intro"><h2 id="programme-title">The week <em>at BiLORB.</em></h2>' +
-      '<a class="button bright" href="/#book">Book a table</a></div>' +
-      '<ol class="programme-events">' + events.map((event) => {
+      '</div><article class="programme-next"><div><p class="label">Next scheduled event</p><h3>' +
+      text(nextEvent.title) + '</h3><p>' + text(daysUntil(nextEvent) === 0 ? 'Today' : weekdays[nextEvent.id - 1]) +
+      (nextEvent.time_label ? ' · ' + text(nextEvent.time_label) : '') + '</p>' +
+      (nextEvent.description ? '<p>' + text(nextEvent.description) + '</p>' : '') +
+      '</div><a class="button bright" href="#book">Book a table</a></article>' +
+      (laterEvents.length ? '<ol class="programme-events">' + laterEvents.map((event) => {
         const day = weekdays[event.id - 1];
         const isToday = day === today;
         const type = event.event_type && Object.hasOwn(programmeTypes,event.event_type) ? programmeTypes[event.event_type] : '';
@@ -325,10 +331,33 @@ async function loadWeeklyProgramme() {
           (event.time_label ? '<p class="programme-time">' + text(event.time_label) + '</p>' : '') +
           (event.description ? '<p class="programme-description">' + text(event.description) + '</p>' : '') +
           (type ? '<p class="programme-type">' + text(type) + '</p>' : '') + '</li>';
-      }).join('') + '</ol>';
+      }).join('') + '</ol>' : '');
     section.hidden = false;
   } catch (error) {
     console.warn('Weekly programme is unavailable.',error.message);
+  }
+}
+
+async function loadFeaturedMenu() {
+  const section = select('#featured-menu');
+  try {
+    const items = await rows('menu_items','select=name,price,photo_path,category_id&available=eq.true&photo_path=not.is.null&order=name,id',{ token:null });
+    const seen = new Set();
+    const cards = [];
+    for (const item of items) {
+      const photo = publishedImage('menu-media',item.photo_path);
+      if (!photo || seen.has(photo)) continue;
+      seen.add(photo);
+      cards.push('<li><a href="/menu/?category=' + encodeURIComponent(item.category_id) + '">' +
+        '<img src="' + text(photo) + '" width="400" height="300" alt="" loading="lazy" decoding="async">' +
+        '<div><h3>' + text(item.name) + '</h3><p>' + text(money.format(item.price)) + '</p></div></a></li>');
+      if (cards.length === 3) break;
+    }
+    if (!cards.length) return;
+    section.querySelector('.home-menu-cards').innerHTML = cards.join('');
+    section.hidden = false;
+  } catch (error) {
+    console.warn('Featured menu is unavailable.',error.message);
   }
 }
 
@@ -392,6 +421,7 @@ if (page === 'home') {
   void setupHeroSlideshow();
   void loadHomepageDisplay();
   void loadWeeklyProgramme();
+  void loadFeaturedMenu();
   const form = select('#reservation');
   const status = form.querySelector('.status');
   form.elements.visit_date.min = localDay();
@@ -526,7 +556,10 @@ async function loadGuestMenu() {
       search.focus();
     });
     search.addEventListener('input', refreshResults);
-    filterMenu();
+    const linkedCategory = new URLSearchParams(location.search).get('category');
+    const linkedFilter = Array.from(filters.children).find((control) => control.dataset.category === linkedCategory);
+    if (linkedFilter) chooseCategory(linkedFilter);
+    else filterMenu();
   } catch (error) {
     console.error(error);
     menu.innerHTML = '<div class="menu-empty" role="status"><h2>The online menu is temporarily unavailable.</h2>' +
