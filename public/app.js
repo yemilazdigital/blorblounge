@@ -352,12 +352,46 @@ async function loadFeaturedMenu() {
       seen.add(photo);
       cards.push('<li><a href="/menu/?category=' + encodeURIComponent(item.category_id) + '">' +
         '<img src="' + text(photo) + '" width="400" height="300" alt="" loading="lazy" decoding="async">' +
-        '<div><h3>' + text(item.name) + '</h3><p>' + text(money.format(item.price)) + '</p></div></a></li>');
-      if (cards.length === 3) break;
+        '<div><h3>' + text(item.name) + '</h3><p>' + text(money.format(item.price)) +
+        ' <span aria-hidden="true">↗</span></p></div></a></li>');
     }
     if (!cards.length) return;
-    section.querySelector('.home-menu-cards').innerHTML = cards.join('');
+    const grid = section.querySelector('.home-menu-cards');
+    const motion = matchMedia('(prefers-reduced-motion: reduce)');
+    const hover = matchMedia('(hover: hover)');
+    const cardCount = Math.min(3,cards.length);
+    let start = 0;
+    let timer;
+    let inView = false;
+    function render() {
+      grid.innerHTML = Array.from({ length:cardCount },(_,index) =>
+        cards[(start + index) % cards.length]).join('');
+    }
+    function advance() {
+      start = (start + cardCount) % cards.length;
+      render();
+    }
+    function schedule() {
+      clearTimeout(timer);
+      if (motion.matches || document.hidden || !inView || section.contains(document.activeElement) ||
+        (hover.matches && section.matches(':hover'))) return;
+      timer = setTimeout(() => {
+        advance();
+        schedule();
+      },9000);
+    }
+    render();
     section.hidden = false;
+    if (cards.length <= cardCount) return;
+    for (const event of ['pointerenter','pointerleave','focusin','focusout']) {
+      section.addEventListener(event,() => setTimeout(schedule,0));
+    }
+    document.addEventListener('visibilitychange',schedule);
+    motion.addEventListener('change',schedule);
+    new IntersectionObserver(([entry]) => {
+      inView = entry.isIntersecting;
+      schedule();
+    },{ threshold:.35 }).observe(grid);
   } catch (error) {
     console.warn('Featured menu is unavailable.',error.message);
   }
