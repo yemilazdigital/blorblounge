@@ -1030,7 +1030,8 @@ async function staffDashboard() {
   let orderQueueFilter = '';
   let welcomePreview;
   let openInventoryTools = new Set();
-  const manager = () => profile.role === 'manager' || profile.role === 'admin';
+  const manager = () => profile.role === 'admin' ||
+    (profile.role === 'manager' && profile.manager_access_enabled !== false);
   const admin = () => profile.role === 'admin';
   const job = () => jobWorkspaces[profile.role] || jobWorkspaces.staff;
   const handlesSales = () => manager() || ['cashier','staff'].includes(profile.role);
@@ -2730,7 +2731,8 @@ async function staffDashboard() {
       };
       const actions = { INSERT:'Created', UPDATE:'Updated', DELETE:'Deleted' };
       const humanize = (value) => String(value).replaceAll('_',' ').replace(/^./, (letter) => letter.toUpperCase());
-      const fieldNames = { staff_id:'Staff account ID', recorded_by:'Recorded by', clock_in:'Checked in', clock_out:'Checked out' };
+      const fieldNames = { staff_id:'Staff account ID', recorded_by:'Recorded by', clock_in:'Checked in', clock_out:'Checked out',
+        manager_access_enabled:'Manager access enabled' };
       const dateFields = new Set(['clock_in','clock_out','created_at','updated_at']);
       const auditDay = new Intl.DateTimeFormat('en-CA',{ timeZone:'Africa/Lagos' });
       function displayValue(key,value) {
@@ -3342,9 +3344,14 @@ async function staffDashboard() {
           (person.id === profile.id ? ' <span class="staff-roster-self">(you)</span>' : '') +
           '<div class="staff-account-tags"><span class="staff-role-tag">' + text(jobWorkspaces[person.role]?.label || person.role) + '</span>' +
           '<span class="staff-account-status" data-status="' + text(person.status) + '">' +
-          text(statusLabels[person.status] || person.status) + '</span></div></div>' +
+          text(statusLabels[person.status] || person.status) + '</span>' +
+          (person.role === 'manager' ? '<span class="staff-role-tag">' +
+            (person.manager_access_enabled === false ? 'Manager access paused' : 'Manager access granted') + '</span>' : '') +
+          '</div></div>' +
           (canManage(person) ? '<div class="staff-account-actions">' +
             (person.status === 'archived' ? '' : action('edit-staff','Edit',record(person.id))) +
+            (admin() && person.role === 'manager' && person.status !== 'archived' ?
+              action('manager-access',person.manager_access_enabled === false ? 'Grant manager access' : 'Revoke manager access',record(person.id)) : '') +
             (person.status === 'active' ? action('suspend','Suspend',record(person.id)) : action('reinstate','Reinstate',record(person.id))) +
             (person.status === 'archived' ? '' : action('archive','Archive',record(person.id))) + '</div>' : '') +
           '</li>').join('') + '</ul>' : '<p>No staff accounts found.</p>') + '</section>' +
@@ -3407,6 +3414,14 @@ async function staffDashboard() {
       onActions(async ({ action: operation,id }) => {
         const person = people.find((entry) => entry.id === id);
         if (!person || !canManage(person)) return;
+        if (operation === 'manager-access' && admin() && person.role === 'manager') {
+          const enabled = person.manager_access_enabled === false;
+          await rpc('set_manager_access',{ target:id,enabled });
+          if (session && current === 'Staff Accounts') {
+            await show('Staff Accounts',enabled ? 'Manager access granted.' : 'Manager access revoked.');
+          }
+          return;
+        }
         if (operation === 'edit-staff' && assignment) {
           assignment.elements.person_id.value = id;
           assignment.elements.person_id.dispatchEvent(new Event('change'));
@@ -3498,6 +3513,8 @@ async function staffDashboard() {
 
   async function navigate(view) {
     menuToggle.setAttribute('aria-expanded','false');
+    if (await refreshManagerAccess()) return;
+    if (!session || !Array.from(tabs.querySelectorAll('[data-view]')).some((tab) => tab.dataset.view === view)) return;
     await show(view);
     if (session && current === view) panel.focus();
   }
@@ -3570,6 +3587,27 @@ async function staffDashboard() {
     if (['cashier','server'].includes(profile.role)) void checkOrderAlerts(orderAlertRun);
     await show('Dashboard');
   }
+
+  async function refreshManagerAccess() {
+    if (!session || profile?.role !== 'manager') return false;
+    const account = profile;
+    try {
+      const [updated] = await rows('staff_profiles','id=eq.' + encodeURIComponent(account.id));
+      if (!session || profile !== account) return true;
+      if (updated && updated.manager_access_enabled !== account.manager_access_enabled) {
+        await openDashboard(updated);
+        status.textContent = updated.manager_access_enabled === false ? 'Your manager access has been revoked.' :
+          'Your manager access has been granted.';
+        return true;
+      }
+    } catch (error) {
+      console.warn('Could not refresh manager access.',error.message);
+    }
+    return false;
+  }
+  document.addEventListener('visibilitychange',() => {
+    if (!document.hidden) void refreshManagerAccess();
+  });
 
   async function getAccount(auth) {
     const [account] = await rows('staff_profiles','id=eq.' + encodeURIComponent(auth.user.id),{ token:auth.access_token });
