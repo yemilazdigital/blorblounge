@@ -1136,6 +1136,178 @@ const jobWorkspaces = {
     guidance:'Record kitchen updates, ingredient shortages and shift handovers.' }
 };
 
+function createStaffNotificationBell(openDestination) {
+  const bell = select('#staff-notification-bell');
+  const badge = select('#staff-notification-count');
+  const dialog = select('#staff-notification-dialog');
+  const list = select('#staff-notification-list');
+  const status = select('#staff-notification-status');
+  const markAll = dialog.querySelector('[data-notice-command="read-all"]');
+  const newer = dialog.querySelector('[data-notice-command="newer"]');
+  const older = dialog.querySelector('[data-notice-command="older"]');
+  const dateFormat = new Intl.DateTimeFormat('en-NG',{ dateStyle:'medium',timeStyle:'short',timeZone:'Africa/Lagos' });
+  let accountId;
+  let timer;
+  let request = 0;
+  let items = [];
+  let cursors = [null];
+  let lastRender = '';
+  let busy = false;
+
+  function updateBadge(unread) {
+    badge.hidden = unread < 1;
+    badge.textContent = unread > 99 ? '99+' : String(unread);
+    bell.setAttribute('aria-label',unread ? 'Notifications, ' + unread + ' unread' : 'Notifications');
+    markAll.disabled = busy || unread < 1;
+  }
+
+  async function refresh() {
+    clearTimeout(timer);
+    if (!accountId || document.hidden) return;
+    const load = ++request;
+    const open = dialog.open;
+    const cursor = cursors.at(-1);
+    try {
+      const result = await rpc('staff_notification_inbox',{
+        before_time:cursor?.updated_at ?? null,before_id:cursor?.id ?? null,summary_only:!open
+      });
+      if (load !== request || !accountId || accountId !== session?.user.id) return;
+      updateBadge(result.unread);
+      if (!open) return;
+      items = result.items.slice(0,20);
+      newer.hidden = cursors.length === 1;
+      older.hidden = result.items.length <= 20;
+      const message = items.length ? result.unread + (result.unread === 1 ? ' unread notification' : ' unread notifications') :
+        'No notifications on this page.';
+      if (status.textContent !== message) status.textContent = message;
+      const signature = JSON.stringify(items);
+      if (lastRender === signature) return;
+      lastRender = signature;
+      const focused = document.activeElement?.closest('[data-notice-id]');
+      const focusedId = focused?.dataset.noticeId;
+      const focusedCommand = document.activeElement?.dataset?.noticeCommand;
+      list.innerHTML = items.map(notice => '<li class="staff-notification-item" data-notice-id="' + text(notice.id) +
+        '" data-unread="' + !notice.read_at + '" data-urgent="' + notice.urgent + '"><div>' +
+        (notice.urgent ? '<span class="staff-notification-priority">Priority</span>' : '') +
+        '<strong>' + text(notice.title) + '</strong>' +
+        (!notice.read_at ? '<span class="staff-notification-unread">Unread</span>' : '') +
+        '</div><time datetime="' + text(notice.updated_at) + '">' + text(dateFormat.format(new Date(notice.updated_at))) +
+        '</time><p>' + (notice.event_count > 1 ? text(notice.event_count + ' updates · Latest: ') : '') +
+        text(notice.detail) + '</p><div>' +
+        '<button type="button" class="button" data-notice-command="open">Open section</button>' +
+        (!notice.read_at ? '<button type="button" class="button" data-notice-command="read">Mark read</button>' : '') +
+        '</div></li>').join('');
+      if (focusedId && focusedCommand) {
+        const row = Array.from(list.children).find(element => element.dataset.noticeId === focusedId);
+        const controls = row && Array.from(row.querySelectorAll('[data-notice-command]'));
+        (controls?.find(control => control.dataset.noticeCommand === focusedCommand) || controls?.[0])?.focus({ preventScroll:true });
+      }
+    } catch {
+      if (load !== request || !accountId) return;
+      updateBadge(0);
+      if (dialog.open) {
+        items = [];
+        lastRender = '';
+        list.replaceChildren();
+        newer.hidden = older.hidden = true;
+        status.textContent = 'Notifications are temporarily unavailable.';
+      }
+    } finally {
+      if (load === request && accountId && !document.hidden) timer = setTimeout(refresh,12000);
+    }
+  }
+
+  function stop() {
+    request++;
+    accountId = undefined;
+    busy = false;
+    clearTimeout(timer);
+    bell.hidden = true;
+    updateBadge(0);
+    cursors = [null];
+    items = [];
+    lastRender = '';
+    list.replaceChildren();
+    status.textContent = '';
+    if (dialog.open) dialog.close();
+  }
+
+  bell.addEventListener('click',() => {
+    if (!accountId || dialog.open) return;
+    cursors = [null];
+    status.textContent = 'Loading notifications…';
+    dialog.showModal();
+    bell.setAttribute('aria-expanded','true');
+    void refresh();
+  });
+  dialog.addEventListener('close',() => {
+    bell.setAttribute('aria-expanded','false');
+    items = [];
+    lastRender = '';
+    list.replaceChildren();
+    if (accountId && !dialog.open) void refresh();
+  });
+  dialog.addEventListener('click',async event => {
+    const control = event.target.closest('[data-notice-command]');
+    if (!control || !accountId) return;
+    const command = control.dataset.noticeCommand;
+    if (command === 'close') { dialog.close(); return; }
+    if (busy) return;
+    if (command === 'older' || command === 'newer') {
+      if (command === 'older' && items.length) cursors.push(items.at(-1));
+      else if (cursors.length > 1) cursors.pop();
+      void refresh();
+      dialog.scrollTop = 0;
+      return;
+    }
+    const notice = items.find(item => String(item.id) === control.closest('[data-notice-id]')?.dataset.noticeId);
+    if (!notice && command !== 'read-all') return;
+    const owner = accountId;
+    busy = true;
+    markAll.disabled = true;
+    control.disabled = true;
+    try {
+      const updated = notice
+        ? await rpc('read_staff_notification',{ notice_id:notice.id,seen_events:notice.event_count })
+        : await rpc('read_all_staff_notifications',{});
+      if (owner !== accountId || !dialog.open) return;
+      if (notice && !updated) {
+        await refresh();
+        status.textContent = 'This notification changed or is no longer available.';
+        return;
+      }
+      if (command === 'open') {
+        dialog.close();
+        await openDestination(notice);
+      }
+    } catch {
+      if (owner === accountId && dialog.open) status.textContent = 'Could not update notifications. Try again.';
+    } finally {
+      if (owner === accountId) {
+        busy = false;
+        if (control !== markAll) control.disabled = false;
+        if (dialog.open) void refresh();
+      }
+    }
+  });
+  document.addEventListener('visibilitychange',() => {
+    if (document.hidden) {
+      clearTimeout(timer);
+      request++;
+    } else if (accountId) void refresh();
+  });
+
+  return {
+    start(id) {
+      stop();
+      accountId = id;
+      bell.hidden = false;
+      void refresh();
+    },
+    stop
+  };
+}
+
 async function staffDashboard() {
   const login = select('#login');
   const passwordInput = select('#team-password');
@@ -1172,6 +1344,51 @@ async function staffDashboard() {
   const shortcuts = select('#staff-shortcuts');
   let navigationRequest = 0;
   const confirmation = select('#staff-confirmation');
+  const notificationBell = createStaffNotificationBell(async notice => {
+    if (notice.destination === 'orders' || notice.destination === 'bills') orderQueueFilter = '';
+    const destination = {
+      payroll:['Payroll'], menu:[admin() || managerCan('menu') ? 'Menu Management' :
+        handlesSales() ? 'Sales' : handlesOrders() ? 'Table Orders' : 'Dashboard'],
+      stock:['Stock Management'], orders:['Table Orders'], bills:['Table Orders','bill-requests'],
+      access:[admin() || managerCan('accounts') ? 'Staff Accounts' : 'Dashboard'],
+      reservations:['Reservations'], messages:['Messages'], attendance:['Attendance'],
+      'stock-losses':['Business Reports','stock_losses-heading'], 'stock-counts':['Business Reports','stock-count-heading'],
+      cash:['Business Reports','cash-reconciliation-heading'], corrections:['Business Reports','purchase-corrections-heading'],
+      'day-close':['Business Reports','business-day-close-heading']
+    }[notice.destination];
+    if (!destination || !session) return;
+    const [view,anchor] = destination;
+    await navigate(view);
+    if (!session || current !== view) return;
+    if (notice.destination === 'orders') {
+      const search = panel.querySelector('[name="table_order_search"]');
+      if (search && /^\d+$/.test(notice.reference)) {
+        search.value = '#' + notice.reference;
+        search.dispatchEvent(new Event('input'));
+      }
+    }
+    if (notice.destination === 'payroll' && admin()) {
+      const picker = panel.querySelector('[name="payroll-staff"]');
+      if (picker && Array.from(picker.options).some(option => option.value === notice.reference)) {
+        picker.value = notice.reference;
+        picker.dispatchEvent(new Event('change'));
+      }
+    }
+    if (['cash','day-close'].includes(notice.destination) && /^\d{4}-\d{2}-\d{2}$/.test(notice.reference)) {
+      const date = panel.querySelector(notice.destination === 'cash' ?
+        '#cash-reconcile [name="day_to_check"]' : '#business-day-close-form [name="day_to_check"]');
+      if (date) {
+        date.value = notice.reference;
+        date.dispatchEvent(new Event('change'));
+      }
+    }
+    const target = anchor && document.getElementById(anchor);
+    if (target && panel.contains(target)) {
+      target.tabIndex = -1;
+      target.focus({ preventScroll:true });
+      target.scrollIntoView({ block:'start' });
+    }
+  });
   const storageKey = 'bilorb:staff-session:' + config.url;
   const readSession = () => {
     try { return JSON.parse(localStorage.getItem(storageKey)); }
@@ -1194,6 +1411,7 @@ async function staffDashboard() {
     clearTimeout(orderQueueTimer);
     if (confirmation.open) confirmation.close('cancel');
     stopOrderAlerts();
+    notificationBell.stop();
     navigationRequest++;
     if (history.state?.staffSection) history.replaceState(null,'');
     session = null;
@@ -4606,6 +4824,7 @@ async function staffDashboard() {
       else matches[0]?.focus();
     };
     filterSections();
+    notificationBell.start(account.id);
     if (['cashier','server'].includes(profile.role)) void checkOrderAlerts(orderAlertRun);
     const view = savedSection(history.state);
     history.replaceState(sectionState(view),'');

@@ -7,8 +7,8 @@
   <title>BiLORB Team Portal</title>
   <link rel="icon" type="image/svg+xml" href="/bilorb-mark.svg">
   <link rel="stylesheet" href="/style.css?v=20261211-pos-laptop">
-  <link rel="stylesheet" id="staff-styles" href="/staff.css?v=20261213-stock-cash-controls">
-  <script type="module" src="/app.js?v=20261213-business-day-controls"></script>
+  <link rel="stylesheet" id="staff-styles" href="/staff.css?v=20261213-staff-notifications">
+  <script type="module" src="/app.js?v=20261213-staff-notifications"></script>
 </head>
 <body data-page="staff">
   <a class="staff-skip" href="#main">Skip to content</a>
@@ -17,6 +17,14 @@
       <a class="brand wordmark" href="/"><img src="/bilorb-wordmark.svg" width="132" height="53" alt="BiLORB"><small>Lounge &amp; Restaurant</small></a>
       <nav aria-label="Staff navigation">
         <a href="/menu/">Guest menu <span aria-hidden="true">↗</span></a>
+        <button id="staff-notification-bell" class="button staff-notification-bell" type="button" aria-label="Notifications"
+          aria-haspopup="dialog" aria-controls="staff-notification-dialog" aria-expanded="false" hidden>
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+            <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12a2 2 0 0 0 4 0"/>
+          </svg>
+          <span id="staff-notification-count" aria-hidden="true" hidden></span>
+        </button>
         <button id="logout" class="button" hidden>Sign out</button>
       </nav>
     </div>
@@ -100,6 +108,23 @@
       <a href="/visit/#contact">Olodo, Ibadan</a>
     </div>
   </footer>
+  <dialog id="staff-notification-dialog" class="staff-notification-dialog" aria-labelledby="staff-notification-title">
+    <div class="staff-notification-panel">
+      <header class="staff-notification-header">
+        <h2 id="staff-notification-title">Notifications</h2>
+        <button type="button" class="button" data-notice-command="close" autofocus>Close</button>
+      </header>
+      <div class="staff-notification-toolbar">
+        <p id="staff-notification-status" role="status"></p>
+        <button type="button" class="button" data-notice-command="read-all" disabled>Mark all read</button>
+      </div>
+      <ol id="staff-notification-list" class="staff-notification-list" aria-label="Staff notifications"></ol>
+      <div class="staff-notification-pagination" aria-label="Notification pages">
+        <button type="button" class="button" data-notice-command="newer" hidden>Newer</button>
+        <button type="button" class="button" data-notice-command="older" hidden>Older</button>
+      </div>
+    </div>
+  </dialog>
   <dialog id="staff-confirmation" class="staff-confirmation" aria-labelledby="confirmation-title" aria-describedby="confirmation-detail">
     <form method="dialog">
       <div class="confirmation-brand"><img src="/bilorb-mark.svg" width="40" height="40" alt=""><span>BiLORB Team Portal</span></div>
