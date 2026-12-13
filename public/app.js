@@ -3491,10 +3491,11 @@ async function staffDashboard() {
           headers:{ Authorization:'Bearer ' + auth.access_token, 'Content-Type':'application/json' },
           body:JSON.stringify(data)
         });
+        const result = await response.json().catch(() => ({}));
         if (response.status !== 201) {
-          const result = await response.json().catch(() => ({}));
           throw new Error(result.message || 'Staff account creation is unavailable on this deployment.');
         }
+        return result.message;
       }, 'Staff account created. They can sign in with their work email and initial password.');
       if (admin()) register('staff-profile', (data) => rpc('register_staff',data), 'Staff account linked.');
       const assignment = select('#assign-job-role');

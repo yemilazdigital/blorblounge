@@ -7,6 +7,37 @@ const reply = (status, message) => Response.json({ message }, {
   status, headers:{ 'Cache-Control':'no-store' }
 });
 
+async function notifyStaffAccountCreated(apiKey, { email, name, role }) {
+  const signIn = 'Sign in at https://bilorblounge.com/staff/ with your registered email and the initial password provided by your administrator.';
+  if (!apiKey) return 'Staff account created. Email notifications are unavailable. ' + signIn;
+
+  const notifications = [
+    {
+      label:'staff', to:email, subject:'Welcome to the BiLORB Team Portal',
+      text:`Hello ${name},\n\nYour BiLORB Team Portal account is ready. ${signIn}\n\nBiLORB Lounge & Restaurant`
+    },
+    {
+      label:'company', to:'bilorblounge@gmail.com', subject:'New BiLORB Team Portal account',
+      text:`A staff account was created in the BiLORB Team Portal.\n\nName: ${name}\nRegistered email: ${email}\nRole: ${role.replaceAll('_', ' ')}`
+    }
+  ];
+  const results = await Promise.allSettled(notifications.map(async ({ label, ...message }) => {
+    const response = await fetch('https://api.resend.com/emails', {
+      method:'POST',
+      headers:{ Authorization:'Bearer ' + apiKey, 'Content-Type':'application/json' },
+      body:JSON.stringify({ from:'BiLORB Team Portal <notifications@notify.bilorblounge.com>', ...message }),
+      signal:AbortSignal.timeout(5000)
+    });
+    if (!response.ok) console.warn(`Staff account ${label} email rejected by Resend (${response.status}).`);
+    return response.ok;
+  }));
+  const unconfirmed = results.flatMap((result, index) =>
+    result.status === 'fulfilled' && result.value ? [] : [notifications[index].label]);
+  return unconfirmed.length
+    ? `Staff account created. Could not confirm submission of the ${unconfirmed.join(' and ')} notification email. ${signIn}`
+    : 'Staff account created. Staff and company emails submitted for delivery.';
+}
+
 export async function onRequestPost({ request, env }) {
   const authorization = request.headers.get('Authorization');
   if (!authorization?.startsWith('Bearer ')) return reply(401,'Sign in as an admin to create staff accounts.');
@@ -46,7 +77,7 @@ export async function onRequestPost({ request, env }) {
         app_metadata:{ bilorb_staff_setup:{ name, role, created_by:user.id } }
       })
     });
-    if (created.ok) return reply(201,'Staff account created.');
+    if (created.ok) return reply(201, await notifyStaffAccountCreated(env.RESEND_API_KEY, { email, name, role }));
     const problem = await created.json().catch(() => ({}));
     const code = problem.error_code || problem.code;
     if (code === 'email_exists' || code === 'user_already_exists') {
