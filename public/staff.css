@@ -135,6 +135,9 @@
 .table-orders-heading h2 { margin: 0 0 .4rem; }
 .table-orders-heading p { margin: 0; }
 .table-orders-heading .button { background: var(--brand-canvas); min-height: 44px; }
+.table-orders-heading .table-queue-update { color: #a7e3ed; }
+#bill-requests h3 span { padding: .15em .55em; border-radius: .5em; background: var(--brand-mist); font-size: .8em; }
+.bill-request-list .button { min-height: 44px; }
 .table-order-counts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .55rem; margin: 1rem 0; }
 .table-order-counts > button {
   display: grid;

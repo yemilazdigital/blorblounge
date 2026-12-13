@@ -588,9 +588,17 @@ async function loadGuestMenu() {
       rows('menu_categories', 'order=id'), rows('menu_items', 'available=eq.true&order=name'),
       receiptTokenPattern.test(tableToken ?? '') ?
         rpc('read_order_table',{ table_token:tableToken },{ token:null }).catch(() => null) : null,
-      rpc('menu_order_states',{}, { token:null }).catch(() => [])
+      rpc('menu_order_states',{}, { token:null }).catch(() => null)
     ]);
-    const orderStateById = new Map(orderStates.map((state) => [String(state.id),state]));
+    const orderStateById = new Map((orderStates ?? []).map((state) => [String(state.id),state]));
+    let hasOrderStates = orderStates !== null;
+    const availabilityOf = (item) => {
+      const state = orderStateById.get(String(item.id));
+      if (hasOrderStates && !state) return 'Unavailable';
+      if (state?.sold_out) return 'Sold out';
+      if (state?.ordering_paused ?? item.ordering_paused) return 'Ordering paused';
+      return '';
+    };
     const itemsByCategory = new Map();
     for (const item of items) {
       const group = itemsByCategory.get(item.category_id);
@@ -605,11 +613,15 @@ async function loadGuestMenu() {
         '<img src="/menu-empty.jpg" alt="" width="1440" height="810" loading="lazy"></section>';
       return;
     }
-    menu.innerHTML = (tableLabel ? '<div class="table-order-banner"><strong>' + text(tableLabel) +
-      '</strong><div class="guest-table-actions"><button type="button" class="button" id="view-table-order">View order</button>' +
+    menu.classList.toggle('table-menu',Boolean(tableLabel));
+    menu.innerHTML = (tableLabel ? '<div class="table-order-banner"><div class="guest-table-identity"><span>Ordering for</span><strong>' + text(tableLabel) +
+      '</strong></div>' +
+      '<div class="guest-table-actions"><button type="button" class="button" id="view-table-order">View order</button>' +
       '<button type="button" class="button outline" id="request-table-bill">Request bill</button></div></div>' +
       '<p class="guest-bill-status" role="status"></p>' +
-      '<section class="guest-order-tracker" aria-label="Your order updates" hidden></section>' :
+      '<section class="guest-order-tracker" aria-labelledby="guest-tracker-title" hidden>' +
+      '<h2 id="guest-tracker-title" tabindex="-1">Order updates · ' + text(tableLabel) +
+      '</h2><ul aria-live="polite"></ul><p></p></section>' :
       tableToken ? '<p role="status">This table code is unavailable. Ask a staff member for help ordering.</p>' : '') +
       '<div class="menu-controls">' +
       '<div class="menu-search-field"><label for="menu-search">Search food and drinks</label>' +
@@ -624,7 +636,7 @@ async function loadGuestMenu() {
       }).join('') + '</nav></div><p class="menu-summary" role="status"></p><div class="menu-results" id="menu-results"></div>' +
       (tableLabel ? '<section class="guest-order" aria-labelledby="guest-order-title"><h2 id="guest-order-title" tabindex="-1">Your order</h2>' +
       '<form id="guest-order-form"><p class="guest-order-table">Ordering for <strong>' + text(tableLabel) +
-        '</strong></p><ul class="guest-order-items"></ul><p class="guest-order-total"></p>' +
+        '</strong></p><ul class="guest-order-items"></ul><p class="guest-order-total"></p><p class="guest-order-unavailable" role="status"></p>' +
         '<button class="button bright" type="submit" disabled>Send order to staff</button></form></section>' : '') +
       (tableLabel ? '<p class="guest-order-status" role="status"></p>' : '');
 
@@ -633,7 +645,7 @@ async function loadGuestMenu() {
     const summary = select('.menu-summary');
     const filters = select('.menu-links');
     let active = 'all';
-    if (tableLabel) setupGuestOrder(menu,items,tableToken,tableLabel);
+    const refreshCart = tableLabel ? setupGuestOrder(menu,items,tableToken,tableLabel,availabilityOf) : null;
 
     function filterMenu() {
       const query = search.value.trim().toLocaleLowerCase();
@@ -666,19 +678,19 @@ async function loadGuestMenu() {
         '<section class="menu-category"><h2>' + text(category) + '</h2><ul class="menu-items">' +
         entries.map((item) => {
           const photo = publishedImage('menu-media', item.photo_path) || menuArtwork(category);
-          const stock = orderStateById.get(String(item.id));
-          const availability = stock?.sold_out ? 'Sold out' : stock?.ordering_paused ? 'Ordering paused' : '';
-          return '<li class="menu-item">' +
+          const availability = availabilityOf(item);
+          return '<li class="menu-item" data-menu-item="' + text(item.id) + '">' +
             '<img class="menu-item-photo" src="' + text(photo) + '" width="72" height="72" loading="lazy" decoding="async" alt="">' +
             '<div><h3>' + text(item.name) + '</h3>' +
             (item.description ? '<p>' + text(item.description) + '</p>' : '') +
             (item.spice_level ? '<p class="menu-item-detail"><strong>Spice</strong> ' + text(item.spice_level) + '</p>' : '') +
             (item.allergen_notes ? '<p class="menu-item-detail"><strong>Allergens</strong> ' + text(item.allergen_notes) + '</p>' : '') +
-            (availability ? '<p class="menu-item-unavailable">' + availability + '</p>' : '') +
+            '<p class="menu-item-unavailable"' + (availability ? '' : ' hidden') + '>' + availability + '</p>' +
             '</div>' + (tableLabel ? '<div class="menu-item-order">' : '') +
             '<strong class="menu-price">' + guestPrice.format(item.price) + '</strong>' +
-            (tableLabel ? (availability ? '' : '<button class="button" type="button" data-order-add="' + text(item.id) +
-              '" aria-label="Add ' + text(item.name) + ' to order">Add</button>') + '</div>' : '') + '</li>';
+            (tableLabel ? '<button class="button" type="button" data-order-add="' + text(item.id) +
+              '" aria-label="Add ' + text(item.name) + ' to order"' + (availability ? ' disabled' : '') +
+              '>Add</button></div>' : '') + '</li>';
         }).join('') +
         '</ul></section>'
       ).join('');
@@ -712,6 +724,39 @@ async function loadGuestMenu() {
     const linkedFilter = Array.from(filters.children).find((control) => control.dataset.category === linkedCategory);
     if (linkedFilter) chooseCategory(linkedFilter);
     else filterMenu();
+
+    let availabilityTimer;
+    let checkingAvailability = false;
+    const itemById = new Map(items.map(item => [String(item.id),item]));
+    async function refreshAvailability() {
+      clearTimeout(availabilityTimer);
+      if (document.hidden || checkingAvailability) return;
+      checkingAvailability = true;
+      try {
+        const states = await rpc('menu_order_states',{}, { token:null });
+        orderStateById.clear();
+        for (const state of states) orderStateById.set(String(state.id),state);
+        hasOrderStates = true;
+        for (const card of results.querySelectorAll('[data-menu-item]')) {
+          const availability = availabilityOf(itemById.get(card.dataset.menuItem));
+          const badge = card.querySelector('.menu-item-unavailable');
+          badge.textContent = availability;
+          badge.hidden = !availability;
+          const add = card.querySelector('[data-order-add]');
+          if (add) add.disabled = Boolean(availability);
+        }
+        refreshCart?.();
+      } catch {
+        // Keep the last known availability. The server checks stock again when orders are sent.
+      } finally {
+        checkingAvailability = false;
+        if (!document.hidden) availabilityTimer = setTimeout(refreshAvailability,15000);
+      }
+    }
+    availabilityTimer = setTimeout(refreshAvailability,15000);
+    document.addEventListener('visibilitychange',refreshAvailability);
+    window.addEventListener('pagehide',() => clearTimeout(availabilityTimer));
+    window.addEventListener('pageshow',(event) => { if (event.persisted) void refreshAvailability(); });
   } catch (error) {
     console.error(error);
     menu.innerHTML = '<div class="menu-empty" role="status"><h2>The online menu is temporarily unavailable.</h2>' +
@@ -749,7 +794,7 @@ async function loadCustomerReceipt() {
   }
 }
 
-function setupGuestOrder(menu,items,tableToken,tableLabel) {
+function setupGuestOrder(menu,items,tableToken,tableLabel,availabilityOf) {
   const form = menu.querySelector('#guest-order-form');
   const list = form.querySelector('.guest-order-items');
   const total = form.querySelector('.guest-order-total');
@@ -771,7 +816,7 @@ function setupGuestOrder(menu,items,tableToken,tableLabel) {
   });
   const tracker = menu.querySelector('.guest-order-tracker');
   const trackingKey = 'bilorb-orders:' + tableToken;
-  const stateLabels = { pending:'Order sent', accepted:'Accepted', served:'Served', cancelled:'Cancelled' };
+  const stateLabels = { pending:'Received', accepted:'Confirmed by staff', served:'Served', cancelled:'Cancelled' };
   let orders = [];
   try { orders = JSON.parse(sessionStorage.getItem(trackingKey) || '[]'); } catch {}
   let trackingTimer;
@@ -780,12 +825,13 @@ function setupGuestOrder(menu,items,tableToken,tableLabel) {
   function showOrderUpdates() {
     tracker.hidden = !orders.length;
     const active = orders.some(({ state }) => ['pending','accepted'].includes(state));
-    tracker.innerHTML = '<h2 tabindex="-1">Order updates · ' + text(tableLabel) +
-      '</h2><ul aria-live="polite">' + orders.map(({ id,state }) =>
-      '<li><span>Order #' + text(id) + '</span><strong>' + text(stateLabels[state]) + '</strong></li>'
-    ).join('') + '</ul><p>' + (active ?
+    tracker.querySelector('ul').innerHTML = orders.map(({ id,state }) =>
+      '<li><span>Order #' + text(id) + '</span><strong data-guest-order-state="' + text(state) + '">' +
+      text(stateLabels[state]) + '</strong></li>'
+    ).join('');
+    tracker.querySelector('p').textContent = active ?
       'Keep this menu open for updates. Staff will confirm availability and payment at your table.' :
-      'Ask a member of staff if you need help with an order.') + '</p>';
+      'Ask a member of staff if you need help with an order.';
     try { sessionStorage.setItem(trackingKey,JSON.stringify(orders)); } catch {}
   }
 
@@ -823,6 +869,7 @@ function setupGuestOrder(menu,items,tableToken,tableLabel) {
   const cart = new Map();
   let orderKey;
   let sending = false;
+  const unavailable = form.querySelector('.guest-order-unavailable');
 
   function updateTotal() {
     let units = 0;
@@ -833,7 +880,11 @@ function setupGuestOrder(menu,items,tableToken,tableLabel) {
     }
     total.textContent = units ? 'Order total ' + money.format(sum / 100) : 'Add items from the menu to get started.';
     viewOrder.textContent = units ? 'View order (' + units + ')' : 'View order';
-    send.disabled = !cart.size;
+    const blocked = [...cart.keys()].map(id => byId.get(id)).filter(availabilityOf);
+    unavailable.textContent = blocked.length
+      ? 'Remove unavailable items to send your order: ' + blocked.map(item => item.name).join(', ') + '.'
+      : '';
+    send.disabled = sending || !cart.size || blocked.length > 0;
   }
 
   function render() {
@@ -855,6 +906,7 @@ function setupGuestOrder(menu,items,tableToken,tableLabel) {
     const id = add?.dataset.orderAdd ?? remove.dataset.orderRemove;
     if (!byId.has(id)) return;
     if (add) {
+      if (availabilityOf(byId.get(id))) return;
       if ((cart.get(id) ?? 0) >= 20 || (!cart.has(id) && cart.size >= 25)) {
         status.textContent = 'An order can include up to 25 different items and 20 of each.';
         return;
@@ -876,7 +928,7 @@ function setupGuestOrder(menu,items,tableToken,tableLabel) {
   });
   form.addEventListener('submit',async (event) => {
     event.preventDefault();
-    if (!cart.size || sending) return;
+    if (!cart.size || sending || [...cart.keys()].some(id => availabilityOf(byId.get(id)))) return;
     sending = true;
     const controls = Array.from(form.elements);
     controls.forEach((control) => control.disabled = true);
@@ -902,10 +954,11 @@ function setupGuestOrder(menu,items,tableToken,tableLabel) {
     } finally {
       sending = false;
       controls.forEach((control) => control.disabled = false);
-      send.disabled = !cart.size;
+      updateTotal();
     }
   });
   render();
+  return updateTotal;
 }
 
 const button = (label, extra = '') => '<button class="button" ' + extra + '>' + text(label) + '</button>';
@@ -974,6 +1027,7 @@ async function staffDashboard() {
   const sectionSearchStatus = select('#team-search-status');
   const logout = select('#logout');
   const dashboard = select('#dashboard');
+  let orderQueueTimer;
   const identity = select('#identity');
   const shortcuts = select('#staff-shortcuts');
   let navigationRequest = 0;
@@ -997,6 +1051,7 @@ async function staffDashboard() {
   const withSessionLock = (work) => navigator.locks ? navigator.locks.request(storageKey,work) : work();
 
   function showSignIn(message) {
+    clearTimeout(orderQueueTimer);
     if (confirmation.open) confirmation.close('cancel');
     stopOrderAlerts();
     navigationRequest++;
@@ -1455,12 +1510,14 @@ async function staffDashboard() {
     async 'Table Orders'() {
       const request = generation;
       const fields = 'select=id,table_id,items,total,status,created_at&order=id.desc';
+      const readOpen = () => rows('table_orders',fields + '&status=in.(pending,accepted)');
+      const readBills = () => rows('table_bill_requests','select=id,table_id,requested_at&handled_at=is.null&order=id.asc');
       const [open,closed,labels,tables,bills,menuStates] = await Promise.all([
-        rows('table_orders',fields + '&status=in.(pending,accepted)'),
+        readOpen(),
         rows('table_orders',fields + '&status=in.(served,cancelled)&limit=50'),
         rpc('order_table_labels',{}),
         managerCan('orders') ? rows('dining_tables','select=id,label,scan_token,active&order=label,id') : [],
-        rows('table_bill_requests','select=id,table_id,requested_at&handled_at=is.null&order=id.asc'),
+        readBills(),
         managerCan('menu') ? rpc('menu_order_states',{}) : []
       ]);
       if (request !== generation || !session) return;
@@ -1470,9 +1527,9 @@ async function staffDashboard() {
       const queue = [...open].sort((first,second) => (first.status === 'accepted') - (second.status === 'accepted') ||
         Date.parse(first.created_at) - Date.parse(second.created_at));
       panel.innerHTML = '<div class="table-orders-heading"><div><h2>Table orders</h2>' +
-        '<p>Confirm and serve guest orders. Record completed payments in Sales.</p></div>' +
+        '<p class="table-queue-update" role="status"></p></div>' +
         action('order-refresh','Refresh orders') + '</div>' +
-        '<section class="table-order-section" id="bill-requests"><h3>Bill requests</h3>' +
+        '<section class="table-order-section" id="bill-requests"><h3>Bill requests <span>' + bills.length + '</span></h3>' +
         (bills.length ? '<ul class="menu-management-list bill-request-list">' + bills.map((bill) =>
           '<li><div><strong>' + text(names.get(String(bill.table_id)) ?? 'Table') + '</strong><p>Requested ' +
           text(moment.format(new Date(bill.requested_at))) + '</p></div>' +
@@ -1546,6 +1603,31 @@ async function staffDashboard() {
       });
       search?.addEventListener('input',filterQueue);
       filterQueue();
+      const queueStatus = panel.querySelector('.table-queue-update');
+      const liveSummary = 'Live queue · ' + orderCount + ' new · ' + bills.length + ' bill requests';
+      queueStatus.textContent = liveSummary;
+      const snapshot = JSON.stringify([open,bills]);
+      function canRefreshQueue() {
+        return request === generation && session && !document.hidden && !confirmation.open &&
+          (document.activeElement === panel || !panel.contains(document.activeElement)) &&
+          !panel.querySelector('[data-action]:disabled') && !panel.querySelector('details[open]') &&
+          !search?.value && !panel.querySelector('[aria-current="page"]:not([data-page-number="1"])');
+      }
+      async function refreshQueue() {
+        if (request !== generation || !session) return;
+        try {
+          if (!canRefreshQueue()) return;
+          const next = await Promise.all([readOpen(),readBills()]);
+          if (!canRefreshQueue()) return;
+          if (JSON.stringify(next) !== snapshot) await show('Table Orders');
+          else if (queueStatus.textContent !== liveSummary) queueStatus.textContent = liveSummary;
+        } catch {
+          if (request === generation) queueStatus.textContent = 'Live updates interrupted. Retrying automatically.';
+        } finally {
+          if (request === generation && session) orderQueueTimer = setTimeout(refreshQueue,8000);
+        }
+      }
+      orderQueueTimer = setTimeout(refreshQueue,8000);
       const closedList = panel.querySelector('.table-order-history .table-orders-list');
       if (closedList) addListSearch(closedList,closedList.children,'Search closed orders');
       const tableList = panel.querySelector('.display-editor .menu-management-list');
@@ -3573,6 +3655,7 @@ async function staffDashboard() {
     }
   };
   async function show(view, message = '') {
+    clearTimeout(orderQueueTimer);
     if (confirmation.open) confirmation.close('cancel');
     welcomePreview?.stop();
     welcomePreview = undefined;
