@@ -1110,6 +1110,8 @@ const table = (columns, entries) => entries.length ? '<div class="table-wrap"><t
   '</tbody></table></div>' : '<p>No records to show.</p>';
 const dateField = (label, name) => input(label, name, 'type="date" required value="' + localDay() + '"');
 const nameField = () => input('Name', 'name', 'maxlength="100" required');
+const stockCostField = () => input('Cost price per stock unit (₦)', 'cost_price',
+  'type="number" inputmode="decimal" min="0" max="9999999999.99" step="0.01" placeholder="Optional"');
 const notesField = () => '<label>Notes <span>(optional)</span><textarea name="notes" maxlength="500" rows="2"></textarea></label>';
 
 const jobWorkspaces = {
@@ -2362,14 +2364,17 @@ async function staffDashboard() {
     },
     async 'Stock Management'() {
       const request = generation;
-      const [items, movements, menu, links, payrollPeople] = await Promise.all([
+      const canEditStockCost = managerCan('inventory_purchases');
+      const [items, movements, menu, links, payrollPeople, unitCosts] = await Promise.all([
         rows('inventory', 'order=name'), rows('stock_movements', 'select=*,inventory(name,unit)&' + recent()),
         rows('menu_items','select=id,name,available,photo_path,menu_categories(name)&order=name,id'), rows('menu_stock_links'),
-        admin() ? rows('staff_profiles','select=id,name,role&status=neq.archived&order=name,id') : []
+        admin() ? rows('staff_profiles','select=id,name,role&status=neq.archived&order=name,id') : [],
+        canEditStockCost ? rpc('staff_inventory_unit_costs',{}) : []
       ]);
       const movementSaleIds = [...new Set(movements.map(({ reason }) => movementSale(reason)?.id).filter(Boolean))];
       const movementSales = movementSaleIds.length ? await rpc('stock_movement_sale_numbers',{ sale_ids:movementSaleIds }) : [];
       if (request !== generation || !session) return;
+      const costByItem = new Map(unitCosts.map(({ item_id,unit_cost }) => [String(item_id),unit_cost]));
       const movementReferences = new Map(movementSales.map(({ id,sale_number }) => [id,saleReference(sale_number)]));
       const stock = items.filter((item) => !item.archived_at);
       const photos = new Map();
@@ -2453,6 +2458,8 @@ async function staffDashboard() {
           input('Unit', 'unit', 'placeholder="bottles, portions, kg" maxlength="30" required') +
           '<div id="inventory-opening-stock">' + input('Quantity available','opening_quantity',
             'type="number" inputmode="decimal" min="0" max="999999999.999" step="0.001" value="0" required') + '</div>' +
+          (canEditStockCost ? stockCostField() +
+            '<p class="report-note">Set the cost for future sales and losses. Leave it blank to keep the current cost. Use Record inventory purchase for a supplier delivery.</p>' : '') +
           input('Photo (optional)','photo','type="file" accept="image/jpeg,image/png,image/webp"') +
           '<p id="inventory-photo-note" hidden></p><label id="inventory-photo-remove" class="check" hidden>' +
           '<input name="remove_photo" type="checkbox"> Remove current photo</label>', 'Add stock item') +
@@ -2514,6 +2521,7 @@ async function staffDashboard() {
         itemForm.reset();
         itemForm.elements.name.value = item?.name ?? '';
         itemForm.elements.unit.value = item?.unit ?? '';
+        if (canEditStockCost) itemForm.elements.cost_price.value = costByItem.get(String(item?.id)) ?? '';
         itemForm.elements.opening_quantity.disabled = Boolean(item);
         select('#inventory-opening-stock').hidden = Boolean(item);
         select('#inventory-auto-link-note').hidden = Boolean(item);
@@ -2608,20 +2616,26 @@ async function staffDashboard() {
         editor.elements.namedItem('item').value = id;
         editor.elements.direction.focus();
       });
-      register('add-stock', async ({ name,unit,opening_quantity,remove_photo }) => {
+      register('add-stock', async ({ name,unit,opening_quantity,remove_photo,cost_price }) => {
         const item = selectedItem;
         const file = itemForm.elements.photo.files[0];
         if (file && uploaded?.file !== file) {
           uploaded = { file, path:await uploadDisplayImage('inventory-media',await compressUploadPhoto(file)) };
         }
         const details = { item_name:name, item_unit:unit, image_path:file ? uploaded.path : null };
+        const previousCost = costByItem.get(String(item?.id));
+        const saveCost = canEditStockCost && cost_price !== '' &&
+          (previousCost == null || Number(cost_price) !== Number(previousCost));
+        if (saveCost) details.cost_price = cost_price;
         if (!item) {
-          const result = await rpc('create_inventory_stock',{ ...details, opening_quantity });
+          const result = await rpc(saveCost ? 'create_inventory_stock_with_cost' : 'create_inventory_stock',
+            { ...details,opening_quantity });
           inventoryFilter = 'all';
           return result.linked.length ? 'Stock added and linked to Sales for ' + result.linked.join(', ') + '.' :
             'Stock added. Menu recipes can be managed below.';
         }
-        await rpc('save_inventory_item',{ ...details, item:item.id, remove_photo:remove_photo === 'on' });
+        await rpc(saveCost ? 'save_inventory_item_with_cost' : 'save_inventory_item',
+          { ...details,item:item.id,remove_photo:remove_photo === 'on' });
         if (item?.photo_path && (file || remove_photo === 'on')) {
           await api(featureMedia + '/inventory-media',{ method:'DELETE',body:{ prefixes:[item.photo_path] } }).catch(() => {});
         }
@@ -2928,7 +2942,7 @@ async function staffDashboard() {
                   report.entries.map(entry => [moment.format(new Date(entry.recorded_at)),entry.item_name,entry.supplier,
                     entry.reference || '—',stockQuantity(entry),cost(entry.unit_cost),cost(entry.total)]));
               } else if (permission === 'daily_profit') {
-                output.innerHTML = '<p class="report-note">Estimated using the latest recorded purchase cost at the time of each sale. ' +
+                output.innerHTML = '<p class="report-note">Estimated using the stock unit cost saved at the time of each sale. ' +
                   'Voided sales are excluded. Days with missing costs show no profit or margin.</p>';
                 reportTable(output,title,['Business date','Net sales','Stock cost','Gross profit','Margin','Sales missing costs'],
                   report.map(day => [dateText(day.day),cost(day.revenue),cost(day.cost),cost(day.profit),
@@ -3364,6 +3378,7 @@ async function staffDashboard() {
     },
     async 'Menu Management'() {
       const request = generation;
+      const canEditStockCost = managerCan('inventory_purchases');
       const [categories, items] = await Promise.all([rows('menu_categories','order=id'),rows('menu_items','order=name')]);
       if (request !== generation || !session) return;
       const categoryNames = new Map(categories.map(({ id, name }) => [id, name]));
@@ -3384,7 +3399,7 @@ async function staffDashboard() {
         '<section class="staff-menu-section" aria-labelledby="menu-heading"><h3 id="menu-heading">Add a menu item</h3>' + form('item',
           '<fieldset class="staff-menu-form-group"><legend>Item details</legend><div class="staff-menu-fields">' +
           nameField() + dropdown('Subcategory','category_id',categoryOptions) +
-          input('Price (₦)','price','type="number" inputmode="decimal" min="0" max="9999999999.99" step="0.01" required') + '</div>' +
+          input('Selling price (₦)','price','type="number" inputmode="decimal" min="0" max="9999999999.99" step="0.01" required') + '</div>' +
           '<label>Description (optional)<textarea name="description" maxlength="500" rows="3"></textarea></label>' +
           input('Item photo (optional)','photo','type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="menu-photo-formats"') +
           '<small id="menu-photo-formats">JPEG, PNG or WebP, up to 3 MB.</small>' +
@@ -3393,7 +3408,9 @@ async function staffDashboard() {
           '<fieldset id="menu-opening-stock" class="staff-menu-fields" aria-label="Opening stock">' +
           dropdown('Stock unit','stock_unit',['Units','Bottles','Cans','Packs','Pieces','Portions'].map((unit) => option(unit,unit))) +
           input('Quantity on hand','opening_quantity','type="number" inputmode="decimal" min="0" max="999999999.999" step="0.001" value="0" required') +
-          '<p>Each sale deducts one stock unit. If matching stock already exists, enter zero to keep its current balance and unit.</p></fieldset>' +
+          (canEditStockCost ? stockCostField() : '') +
+          '<p>Each sale deducts one stock unit. If matching stock already exists, enter zero to keep its current balance and unit.' +
+          (canEditStockCost ? ' The cost price is saved to that stock item for future sales.' : '') + '</p></fieldset>' +
           '<label class="check"><input name="ordering_paused" type="checkbox"> Pause table ordering for this item</label></fieldset>' +
           '<fieldset class="staff-menu-form-group"><legend>Guest menu</legend><div class="staff-menu-fields">' +
           '<label>Spice level<select name="spice_level">' + option('','Unspecified') +
@@ -3421,7 +3438,7 @@ async function staffDashboard() {
       register('category',({ name,menu_group }) => insert('menu_categories',{ name:name.trim(),menu_group }),'Subcategory added.');
       let selected;
       let upload;
-      register('item',async ({ photo,remove_photo,stock_unit,opening_quantity,...data }) => {
+      register('item',async ({ photo,remove_photo,stock_unit,opening_quantity,cost_price,...data }) => {
         const item = { ...data, name:data.name.trim(), available:data.available === 'on',
           ordering_paused:data.ordering_paused === 'on', allergen_notes:data.allergen_notes.trim() };
         if (photo?.size) {
@@ -3437,12 +3454,15 @@ async function staffDashboard() {
           await update('menu_items',selected.id,item);
           return;
         }
-        await rpc('create_menu_item_with_stock',{
+        const payload = {
           category:Number(item.category_id), item_name:item.name, item_description:item.description,
           item_price:Number(item.price), visible:item.available, stock_unit,
           opening_quantity:Number(opening_quantity), menu_photo:item.photo_path ?? null,
           paused:item.ordering_paused, spice:item.spice_level, allergens:item.allergen_notes
-        });
+        };
+        const saveCost = canEditStockCost && cost_price !== '';
+        if (saveCost) payload.cost_price = cost_price;
+        await rpc(saveCost ? 'create_menu_item_with_stock_cost' : 'create_menu_item_with_stock',payload);
         return 'Menu item saved and linked to Stock Management.';
       },'Menu item saved.');
       onActions(async ({ action: change, id }) => {
