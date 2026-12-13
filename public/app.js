@@ -2089,7 +2089,7 @@ async function staffDashboard() {
     async 'Stock Management'() {
       const request = generation;
       const [items, movements, menu, links, payrollPeople] = await Promise.all([
-        rows('inventory', 'order=name'), rows('stock_movements', 'select=*,inventory(name)&' + recent()),
+        rows('inventory', 'order=name'), rows('stock_movements', 'select=*,inventory(name,unit)&' + recent()),
         rows('menu_items','select=id,name,available,photo_path,menu_categories(name)&order=name,id'), rows('menu_stock_links'),
         admin() ? rows('staff_profiles','select=id,name,role&status=neq.archived&order=name,id') : []
       ]);
@@ -2184,18 +2184,31 @@ async function staffDashboard() {
           input('Stock units used per serving','units','type="number" inputmode="decimal" min="0.001" max="999999999.999" step="0.001" value="1" required'),
           'Save ingredient') + '<div id="stock-recipe-results" aria-live="polite"></div>' :
           '<p>Add a stock item and a menu item to create your first link.</p>')) + '</div></section>' +
-        '<section class="inventory-movements" aria-labelledby="inventory-movements-title"><h3 id="inventory-movements-title">Recent stock movements</h3>' +
+        '<section class="inventory-movements" aria-labelledby="inventory-movements-title">' +
+        '<header class="inventory-movements-banner"><img src="/bilorb-mark.svg" width="44" height="44" alt=""><div>' +
+        '<p>BiLORB Lounge &amp; Restaurant</p><h3 id="inventory-movements-title">Stock movement history</h3></div></header>' +
         (movements.length ? '<ul class="inventory-movement-list">' + movements.map((movement) => {
           const name = movement.inventory?.name || 'Stock item';
+          const unit = movement.inventory?.unit || '';
           const date = moment.format(new Date(movement.created_at));
-          const change = (Number(movement.delta) > 0 ? '+' : '') + quantityFormat.format(movement.delta);
+          const added = Number(movement.delta) > 0;
+          const change = (added ? '+' : '') + quantityFormat.format(movement.delta);
           const reference = movement.loss_key ? 'Missing stock #' + movement.id : '';
-          return '<li data-search-text="' + text([name,date,change,movement.balance,movement.reason,reference].join(' ')) +
-            '"><div class="inventory-movement-heading"><strong>' + text(name) + '</strong><time datetime="' +
-            text(movement.created_at) + '">' + text(date) + '</time></div><dl><div><dt>Change</dt><dd>' + text(change) +
-            '</dd></div><div><dt>Balance after movement</dt><dd>' + text(quantityFormat.format(movement.balance)) +
+          const reason = movement.reason?.trim() || '';
+          const [prefix, saleId] = reason.match(/^(Sale|Voided sale) (\S+)$/i)?.slice(1) ?? [];
+          const saleLabel = receiptTokenPattern.test(saleId ?? '') ? (prefix.toLowerCase() === 'sale' ? 'Sale' : 'Voided sale') : '';
+          const opening = reason.toLowerCase() === 'opening stock';
+          const kind = saleLabel || (reference ? 'Missing stock' : opening ? 'Opening stock' : added ? 'Stock added' : 'Stock removed');
+          const detail = !saleLabel && !opening ? reason : '';
+          const unitLabel = unit ? '<span class="inventory-movement-unit">' + text(unit) + '</span>' : '';
+          return '<li data-direction="' + (added ? 'in' : 'out') + '" data-search-text="' +
+            text([name,date,change,movement.balance,unit,reason,reference,kind].join(' ')) +
+            '"><div class="inventory-movement-heading"><div><h4>' + text(name) + '</h4><time datetime="' +
+            text(movement.created_at) + '">' + text(date) + '</time></div><span class="inventory-movement-kind">' +
+            text(kind) + '</span></div><dl><div><dt>Stock change</dt><dd>' + text(change) + unitLabel +
+            '</dd></div><div><dt>Balance after</dt><dd>' + text(quantityFormat.format(movement.balance)) + unitLabel +
             '</dd></div></dl>' + (reference ? '<p class="stock-loss-reference">' + text(reference) + '</p>' : '') +
-            (movement.reason ? '<p>' + text(movement.reason) + '</p>' : '') + '</li>';
+            (detail ? '<p class="inventory-movement-note">' + text(detail) + '</p>' : '') + '</li>';
         }).join('') + '</ul>' : '<p>No stock movements recorded yet.</p>') + '</section>';
       const movementList = panel.querySelector('.inventory-movement-list');
       addListSearch(movementList,movementList?.children,'Search stock movements');
