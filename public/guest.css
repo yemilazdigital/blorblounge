@@ -996,7 +996,6 @@
 }
 .menu-content .menu-links {
   scrollbar-color: #6b9da5 #0e404c;
-  scroll-snap-type: x proximity;
 }
 .menu-content .menu-links button {
   display: inline-flex;
@@ -1007,7 +1006,6 @@
   padding-inline: .82rem;
   background: #113f4c;
   color: var(--ivory);
-  scroll-snap-align: start;
 }
 .menu-content .menu-links button:hover { border-color: var(--accent); }
 .menu-content .menu-links button[aria-pressed="true"] {
@@ -1175,6 +1173,19 @@
 }
 .menu-content .menu-subcategories { flex-wrap: nowrap; overflow-x: auto; }
 .menu-content .menu-subcategories[hidden] { display: none; }
+@media (max-width: 740px) {
+  .menu-content .menu-controls { position: static; }
+  .menu-content .menu-subcategories {
+    flex-wrap: wrap;
+    overflow: visible;
+    overscroll-behavior-inline: auto;
+  }
+  .menu-content .menu-subcategories button {
+    flex-shrink: 1;
+    max-width: 100%;
+    text-align: start;
+  }
+}
 @media(max-width: 440px) {
   [data-page="menu"] { --gutter: 1rem; }
   .menu-content .menu-controls { gap: .45rem; padding-block: .55rem; }

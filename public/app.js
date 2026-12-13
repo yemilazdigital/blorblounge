@@ -754,7 +754,7 @@ async function loadGuestMenu() {
           const photo = itemPhoto(item,category);
           const availability = availabilityOf(item);
           return '<li class="menu-item" data-menu-item="' + text(item.id) + '">' +
-            '<img class="menu-item-photo" src="' + text(photo) + '" data-menu-photo-fallback="' +
+            '<img class="menu-item-photo" src="' + text(photo) + '" data-menu-photo-source="' + text(photo) + '" data-menu-photo-fallback="' +
             text(publishedImage('menu-media',item.photo_path) || menuArtwork(category)) + '" data-menu-photo-artwork="' +
             text(menuArtwork(category)) + '" width="72" height="72" loading="lazy" decoding="async" alt="">' +
             '<div><h3>' + text(item.name) + '</h3>' +
@@ -774,12 +774,14 @@ async function loadGuestMenu() {
 
     function refreshResults() {
       filterMenu();
+      if (!matchMedia('(min-width: 741px)').matches || tableLabel) return;
       const controls = menu.querySelector('.menu-controls');
       const top = summary.textContent ? summary : results;
       const offset = top.getBoundingClientRect().top - controls.getBoundingClientRect().bottom;
       if (offset < 0) window.scrollBy(0, offset - 12);
     }
     function chooseCategory(category) {
+      if (active === category.dataset.category) return;
       active = category.dataset.category;
       for (const control of filters.children) control.setAttribute('aria-pressed', String(control === category));
       refreshResults();
@@ -805,7 +807,7 @@ async function loadGuestMenu() {
       filters.scrollLeft = 0;
       search.focus();
     });
-    search.addEventListener('input', refreshResults);
+    search.addEventListener('input', filterMenu);
     renderSubcategories();
     filterMenu();
 
@@ -839,11 +841,16 @@ async function loadGuestMenu() {
           const photo = itemPhoto(item,categoryNames.get(item.category_id));
           const image = card.querySelector('.menu-item-photo');
           image.dataset.menuPhotoFallback = publishedImage('menu-media',item.photo_path) || image.dataset.menuPhotoArtwork;
-          if (image.getAttribute('src') !== photo) image.src = photo;
+          if (image.dataset.menuPhotoSource !== photo) {
+            image.dataset.menuPhotoSource = photo;
+            image.src = photo;
+          }
           const availability = availabilityOf(item);
           const badge = card.querySelector('.menu-item-unavailable');
-          badge.textContent = availability;
-          badge.hidden = !availability;
+          if (badge.textContent !== availability) {
+            badge.textContent = availability;
+            badge.hidden = !availability;
+          }
           const add = card.querySelector('[data-order-add]');
           if (add) add.disabled = Boolean(availability);
         }
