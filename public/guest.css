@@ -1131,8 +1131,12 @@
   .menu-filter-groups { grid-area: filters; }
 }
 .menu-filter-groups { min-width: 0; display: grid; gap: .35rem; }
-.menu-content .menu-main-groups { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
-.menu-content .menu-main-groups button { justify-content: center; }
+.menu-content .menu-main-groups { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)) minmax(0,2fr); }
+.menu-content .menu-main-groups button { justify-content: center; text-align: center; }
+@media (max-width: 540px) {
+  .menu-content .menu-main-groups { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .menu-main-groups [data-menu-group="shisha-vape-cigars"] { grid-column: 1 / -1; }
+}
 .menu-content .menu-subcategories { flex-wrap: nowrap; overflow-x: auto; }
 .menu-content .menu-subcategories[hidden] { display: none; }
 @media(max-width: 440px) {
