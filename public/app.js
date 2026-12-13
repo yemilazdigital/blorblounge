@@ -12,8 +12,7 @@ const notConfigured = 'Online services are being set up.';
 let session = null;
 let getStaffSession = async () => session;
 
-const recordsPerPage = 5;
-function paginate(container, label, renderPage) {
+function paginate(container, label, renderPage, recordsPerPage = 5) {
   let pageNumber = 1;
   let records = [];
   const nav = document.createElement('nav');
@@ -802,7 +801,7 @@ async function loadGuestMenu() {
         }).join('') +
         '</ul></section>'
       ).join('');
-    });
+    },10);
 
     function refreshResults() {
       filterMenu();
