@@ -86,14 +86,14 @@ function paginateElements(container, items, label) {
   return update;
 }
 
-async function api(path, { method = 'GET', body, token, signal, prefer } = {}) {
+async function api(path, { method = 'GET', body, token, signal, prefer, cache } = {}) {
   if (!config.url || !config.key) throw new Error(notConfigured);
   if (token === undefined) token = (await getStaffSession())?.access_token;
   const headers = { apikey: config.key };
   if (token) headers.Authorization = 'Bearer ' + token;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (prefer) headers.Prefer = prefer;
-  const response = await fetch(config.url + path, { method, headers, body: JSON.stringify(body), signal });
+  const response = await fetch(config.url + path, { method, headers, body: JSON.stringify(body), signal, cache });
   if (!response.ok) {
     const problem = await response.json().catch(() => ({}));
     const error = new Error(problem.msg || problem.message || problem.error_description || 'The request could not be completed.');
@@ -144,6 +144,7 @@ function movementSale(reason) {
 }
 const publishedImage = (bucket,name) => validImageName.test(name ?? '') ?
   config.url + featureMedia + '/public/' + bucket + '/' + name : '';
+const publicMenuRows = (query) => rows('menu_items',query,{ token:null, cache:'no-store' });
 const builtInHeroPhotos = [
   'bilorb-mural.jpg','story-bilorb-exterior.jpg','cocktail.webp','table-spread.webp','lounge-evening.webp','snooker-room.webp',
   'hero-suya.jpg','hero-mocktail.jpg'
@@ -360,7 +361,7 @@ function menuArtwork(category = '') {
 async function loadFeaturedMenu() {
   const section = select('#featured-menu');
   try {
-    const items = await rows('menu_items','select=name,price,photo_path,category_id,menu_categories(name)&available=eq.true&order=name,id',{ token:null });
+    const items = await publicMenuRows('select=name,price,photo_path,category_id,menu_categories(name)&available=eq.true&order=name,id');
     const seen = new Set();
     const cards = [];
     for (const item of items) {
@@ -585,7 +586,7 @@ async function loadGuestMenu() {
   });
   try {
     const [categories, items, tableLabel, orderStates] = await Promise.all([
-      rows('menu_categories', 'order=id'), rows('menu_items', 'available=eq.true&order=name'),
+      rows('menu_categories', 'order=id',{ token:null }), publicMenuRows('available=eq.true&order=name'),
       receiptTokenPattern.test(tableToken ?? '') ?
         rpc('read_order_table',{ table_token:tableToken },{ token:null }).catch(() => null) : null,
       rpc('menu_order_states',{}, { token:null }).catch(() => null)
@@ -600,6 +601,7 @@ async function loadGuestMenu() {
       return '';
     };
     const itemsByCategory = new Map();
+    const categoryNames = new Map(categories.map(({ id,name }) => [id,name]));
     for (const item of items) {
       const group = itemsByCategory.get(item.category_id);
       if (group) group.push(item);
@@ -728,17 +730,32 @@ async function loadGuestMenu() {
     let availabilityTimer;
     let checkingAvailability = false;
     const itemById = new Map(items.map(item => [String(item.id),item]));
-    async function refreshAvailability() {
+    async function refreshMenuItems() {
       clearTimeout(availabilityTimer);
       if (document.hidden || checkingAvailability) return;
       checkingAvailability = true;
       try {
-        const states = await rpc('menu_order_states',{}, { token:null });
-        orderStateById.clear();
-        for (const state of states) orderStateById.set(String(state.id),state);
-        hasOrderStates = true;
+        const [availabilityResult,photosResult] = await Promise.allSettled([
+          rpc('menu_order_states',{}, { token:null }),
+          publicMenuRows('select=id,photo_path&available=eq.true&order=id')
+        ]);
+        if (availabilityResult.status === 'fulfilled') {
+          orderStateById.clear();
+          for (const state of availabilityResult.value) orderStateById.set(String(state.id),state);
+          hasOrderStates = true;
+        }
+        if (photosResult.status === 'fulfilled') {
+          for (const { id,photo_path } of photosResult.value) {
+            const item = itemById.get(String(id));
+            if (item) item.photo_path = photo_path;
+          }
+        }
         for (const card of results.querySelectorAll('[data-menu-item]')) {
-          const availability = availabilityOf(itemById.get(card.dataset.menuItem));
+          const item = itemById.get(card.dataset.menuItem);
+          const photo = publishedImage('menu-media',item.photo_path) || menuArtwork(categoryNames.get(item.category_id));
+          const image = card.querySelector('.menu-item-photo');
+          if (image.getAttribute('src') !== photo) image.src = photo;
+          const availability = availabilityOf(item);
           const badge = card.querySelector('.menu-item-unavailable');
           badge.textContent = availability;
           badge.hidden = !availability;
@@ -750,13 +767,13 @@ async function loadGuestMenu() {
         // Keep the last known availability. The server checks stock again when orders are sent.
       } finally {
         checkingAvailability = false;
-        if (!document.hidden) availabilityTimer = setTimeout(refreshAvailability,15000);
+        if (!document.hidden) availabilityTimer = setTimeout(refreshMenuItems,15000);
       }
     }
-    availabilityTimer = setTimeout(refreshAvailability,15000);
-    document.addEventListener('visibilitychange',refreshAvailability);
+    availabilityTimer = setTimeout(refreshMenuItems,15000);
+    document.addEventListener('visibilitychange',refreshMenuItems);
     window.addEventListener('pagehide',() => clearTimeout(availabilityTimer));
-    window.addEventListener('pageshow',(event) => { if (event.persisted) void refreshAvailability(); });
+    window.addEventListener('pageshow',(event) => { if (event.persisted) void refreshMenuItems(); });
   } catch (error) {
     console.error(error);
     menu.innerHTML = '<div class="menu-empty" role="status"><h2>The online menu is temporarily unavailable.</h2>' +
