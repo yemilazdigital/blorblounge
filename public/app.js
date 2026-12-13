@@ -150,6 +150,18 @@ async function publicStockPhotos() {
   return new Map(photos.map(({ id,photo_path }) => [String(id),
     '/api/menu-stock-photo?item=' + encodeURIComponent(id) + '&photo=' + encodeURIComponent(photo_path)]));
 }
+function useMenuPhotoFallbacks(container) {
+  container.addEventListener('error',(event) => {
+    const image = event.target;
+    if (!(image instanceof HTMLImageElement)) return;
+    const source = image.getAttribute('src');
+    if (image.dataset.menuPhotoFallback && source?.startsWith('/api/menu-stock-photo?')) {
+      image.src = image.dataset.menuPhotoFallback;
+    } else if (image.dataset.menuPhotoArtwork && source !== image.dataset.menuPhotoArtwork) {
+      image.src = image.dataset.menuPhotoArtwork;
+    }
+  },true);
+}
 const builtInHeroPhotos = [
   'bilorb-mural.jpg','story-bilorb-exterior.jpg','cocktail.webp','table-spread.webp','lounge-evening.webp','snooker-room.webp',
   'hero-suya.jpg','hero-mocktail.jpg'
@@ -373,16 +385,20 @@ async function loadFeaturedMenu() {
     const seen = new Set();
     const cards = [];
     for (const item of items) {
-      const photo = stockPhotos.get(String(item.id)) || publishedImage('menu-media',item.photo_path);
+      const menuPhoto = publishedImage('menu-media',item.photo_path);
+      const photo = stockPhotos.get(String(item.id)) || menuPhoto;
+      const artwork = menuArtwork(item.menu_categories?.name);
       if (photo && seen.has(photo)) continue;
       if (photo) seen.add(photo);
       cards.push('<li><a href="/menu/?category=' + encodeURIComponent(item.category_id) + '">' +
-        '<img src="' + text(photo || menuArtwork(item.menu_categories?.name)) + '" width="400" height="300" alt="" loading="lazy" decoding="async">' +
+        '<img src="' + text(photo || artwork) + '" data-menu-photo-fallback="' + text(menuPhoto || artwork) +
+        '" data-menu-photo-artwork="' + text(artwork) + '" width="400" height="300" alt="" loading="lazy" decoding="async">' +
         '<div><h3>' + text(item.name) + '</h3><p>' + text(money.format(item.price)) +
         ' <span aria-hidden="true">↗</span></p></div></a></li>');
     }
     if (!cards.length) return;
     const grid = section.querySelector('.home-menu-cards');
+    useMenuPhotoFallbacks(grid);
     const motion = matchMedia('(prefers-reduced-motion: reduce)');
     const hover = matchMedia('(hover: hover)');
     const cardCount = Math.min(3,cards.length);
@@ -656,6 +672,7 @@ async function loadGuestMenu() {
 
     const search = select('#menu-search');
     const results = select('.menu-results');
+    useMenuPhotoFallbacks(results);
     const summary = select('.menu-summary');
     const filters = select('.menu-links');
     let active = 'all';
@@ -694,7 +711,9 @@ async function loadGuestMenu() {
           const photo = itemPhoto(item,category);
           const availability = availabilityOf(item);
           return '<li class="menu-item" data-menu-item="' + text(item.id) + '">' +
-            '<img class="menu-item-photo" src="' + text(photo) + '" width="72" height="72" loading="lazy" decoding="async" alt="">' +
+            '<img class="menu-item-photo" src="' + text(photo) + '" data-menu-photo-fallback="' +
+            text(publishedImage('menu-media',item.photo_path) || menuArtwork(category)) + '" data-menu-photo-artwork="' +
+            text(menuArtwork(category)) + '" width="72" height="72" loading="lazy" decoding="async" alt="">' +
             '<div><h3>' + text(item.name) + '</h3>' +
             (item.description ? '<p>' + text(item.description) + '</p>' : '') +
             (item.spice_level ? '<p class="menu-item-detail"><strong>Spice</strong> ' + text(item.spice_level) + '</p>' : '') +
@@ -768,6 +787,7 @@ async function loadGuestMenu() {
           const item = itemById.get(card.dataset.menuItem);
           const photo = itemPhoto(item,categoryNames.get(item.category_id));
           const image = card.querySelector('.menu-item-photo');
+          image.dataset.menuPhotoFallback = publishedImage('menu-media',item.photo_path) || image.dataset.menuPhotoArtwork;
           if (image.getAttribute('src') !== photo) image.src = photo;
           const availability = availabilityOf(item);
           const badge = card.querySelector('.menu-item-unavailable');

@@ -22,15 +22,24 @@ export async function onRequestGet({ request, env }) {
     const [photo] = await lookup.json();
     if (photo?.photo_path !== version) return new Response(null,{ status:404,headers });
     const result = await fetch(base + '/storage/v1/object/authenticated/inventory-media/' + version,{
-      headers:{ apikey:serviceKey, Authorization:'Bearer ' + serviceKey },
-      cache:'no-store',
+      headers:{ apikey:serviceKey, Authorization:'Bearer ' + serviceKey, 'Cache-Control':'no-cache' },
+      redirect:'error',
       signal:AbortSignal.timeout(4000)
     });
-    if (!result.ok || result.headers.get('Content-Type')?.split(';')[0] !== 'image/webp') {
+    if (!result.ok) {
+      console.warn('Menu stock photo storage returned HTTP ' + result.status);
       return new Response(null,{ status:result.status === 404 ? 404 : 502,headers });
     }
-    return new Response(result.body,{ headers:{ ...headers,'Content-Type':'image/webp' } });
+    const bytes = await result.arrayBuffer();
+    const signature = new DataView(bytes);
+    if (bytes.byteLength < 12 || bytes.byteLength > 400000 ||
+        signature.getUint32(0) !== 0x52494646 || signature.getUint32(8) !== 0x57454250) {
+      console.warn('Menu stock photo storage did not return a valid WebP header.');
+      return new Response(null,{ status:502,headers });
+    }
+    return new Response(bytes,{ headers:{ ...headers,'Content-Type':'image/webp' } });
   } catch {
+    console.warn('Menu stock photo request did not complete.');
     return new Response(null,{ status:502,headers });
   }
 }
