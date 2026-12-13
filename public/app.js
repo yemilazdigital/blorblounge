@@ -2970,7 +2970,8 @@ async function staffDashboard() {
       if (request !== generation || !session) return;
       const categoryNames = new Map(categories.map(({ id, name }) => [id, name]));
       panel.innerHTML = '<div class="staff-menu-heading"><div><h2>Menu management</h2>' +
-        '<p>Manage menu items, pricing, and what guests can see.</p></div><div class="staff-menu-links">' +
+        (admin() ? '<p>Manage menu items, pricing, and what guests can see.</p>' :
+          '<p>Add menu items and link their opening stock in one step.</p>') + '</div><div class="staff-menu-links">' +
         '<a class="button" href="/menu/" target="_blank" rel="noopener">View guest menu <span aria-hidden="true">↗</span></a>' +
         '<a class="button" href="/menu-qr.svg" download="bilorb-menu-qr.svg">Download menu QR</a></div></div>' +
         '<details class="staff-menu-section staff-menu-category"' + (categories.length ? '' : ' open') + '><summary>Add a category</summary>' +
@@ -3002,10 +3003,10 @@ async function staffDashboard() {
           '<div><strong>' + text(item.name) + '</strong><p>' + text(category) + '</p></div></div>' +
           '<strong class="staff-menu-price">' + text(money.format(item.price)) + '</strong>' +
           '<span class="menu-item-visibility' + (item.available ? ' is-visible' : '') + '">' +
-          state + '</span></div><div class="menu-item-actions">' +
+          state + '</span></div>' + (admin() ? '<div class="menu-item-actions">' +
           action('edit','Edit',record(item.id)) +
           action('visibility',item.available ? 'Hide' : 'Show',record(item.id)) +
-          action('delete','Delete',record(item.id)) + '</div></li>';
+          action('delete','Delete',record(item.id)) + '</div>' : '') + '</li>';
         }).join('') + '</ul>' : '<p>No menu items yet.</p>') + '</section>';
       register('category',({ name }) => insert('menu_categories',{ name:name.trim() }),'Category added.');
       let selected;
@@ -3035,6 +3036,7 @@ async function staffDashboard() {
         return 'Menu item saved and linked to Stock Management.';
       },'Menu item saved.');
       onActions(async ({ action: change, id }) => {
+        if (!admin()) return;
         const editor = select('#item');
         const stockFields = select('#menu-opening-stock');
         if (change === 'cancel') {
@@ -3503,7 +3505,7 @@ async function staffDashboard() {
     if (handlesSales()) daily.push('Sales','Reservations');
     if (job().entries) daily.push('Work Log');
     const groups = [['Daily work',daily]];
-    if (manager()) groups.push(['Management',['Weekly Programme','Gallery','Team Updates','Waitstaff Roster','Stock Management','Business Reports','Audit Trail',...(!admin() ? ['Staff Accounts'] : [])]]);
+    if (manager()) groups.push(['Management',['Weekly Programme','Gallery','Team Updates','Waitstaff Roster','Stock Management','Business Reports','Audit Trail',...(!admin() ? ['Menu Management','Staff Accounts'] : [])]]);
     if (admin()) groups.push(['Administration',['Menu Management','Menu Welcome','Homepage Editor','Homepage Slideshow','Staff Accounts','Payroll']]);
     groups.push(['Account',admin() ? ['Change password'] : ['Payroll','Change password']]);
     tabs.innerHTML = groups.map(([label,views]) => '<div class="team-nav-group"><p>' + label + '</p>' +
