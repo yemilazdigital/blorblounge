@@ -1257,6 +1257,7 @@ async function staffDashboard() {
   }
   let welcomePreview;
   let openInventoryTools = new Set();
+  let openStockCostEditor;
   const manager = () => profile.role === 'admin' ||
     (profile.role === 'manager' && profile.manager_access_enabled !== false);
   const managerPermissions = {
@@ -1264,7 +1265,8 @@ async function staffDashboard() {
     programme:'Weekly programme', gallery:'Gallery', team:'Team updates', roster:'Waitstaff roster',
     stock:'Stock management', reports:'Business reports', audit:'Audit trail', menu:'Menu management',
     accounts:'Staff accounts', attendance:'Team attendance history', shortfalls:'Payroll stock shortfalls',
-    inventory_purchases:'Inventory purchase costs', daily_profit:'Daily gross profit and margins', stock_losses:'Stock loss reports'
+    inventory_purchases:'Inventory purchase costs', daily_profit:'Daily gross profit and margins', stock_losses:'Stock loss reports',
+    cost_history:'Cost price history', stock_counts:'End-of-day stock counts', cash_reconciliation:'Daily cash reconciliation'
   };
   const managementViews = {
     'Weekly Programme':'programme', Gallery:'gallery', 'Team Updates':'team', 'Waitstaff Roster':'roster',
@@ -1273,7 +1275,7 @@ async function staffDashboard() {
   };
   const managerCan = (permission) => admin() ||
     (manager() && !profile.manager_access_revoked?.includes(permission));
-  const financialReportPermissions = ['inventory_purchases','daily_profit','stock_losses'];
+  const financialReportPermissions = ['inventory_purchases','daily_profit','stock_losses','cost_history','stock_counts','cash_reconciliation'];
   const canViewBusinessReports = () => managerCan('reports') || financialReportPermissions.some(managerCan);
   const admin = () => profile.role === 'admin';
   const job = () => jobWorkspaces[profile.role] || jobWorkspaces.staff;
@@ -2427,14 +2429,14 @@ async function staffDashboard() {
         '<p id="inventory-filter-status" class="staff-search-status" role="status"></p>' +
         '<div id="stock-results"></div></section><section class="inventory-management" aria-labelledby="inventory-tools-title">' +
         '<h3 id="inventory-tools-title">Stock tools</h3><div class="inventory-tool-grid">' +
-        (stock.length && managerCan('inventory_purchases') ? tool('inventory-purchase','Record inventory purchase',
-          '<p>Save a supplier delivery and add the purchased quantity to stock in one step.</p>' +
-          form('inventory-purchase-form',dropdown('Stock item','stock_item',stockOptions) +
-            input('Quantity received','purchased_quantity','type="number" inputmode="decimal" min="0.001" max="999999999.999" step="0.001" required') +
-            input('Cost per stock unit (₦)','cost_per_unit','type="number" inputmode="decimal" min="0.01" max="9999999999.99" step="0.01" required') +
-            input('Supplier','supplier_name','maxlength="120" required') +
-            input('Invoice or reference (optional)','purchase_reference','maxlength="120"'),
-          'Record purchase')) : '') +
+        (stock.length && canEditStockCost ? tool('inventory-purchase','Record supplier invoice',
+          '<p>Enter the supplier and reference once, then add each item received.</p>' +
+          form('inventory-purchase-form',input('Supplier','supplier_name','maxlength="120" required') +
+            input('Invoice reference','invoice_reference','maxlength="120" required') +
+            '<div id="invoice-lines" class="invoice-lines"></div>' +
+            '<button type="button" class="button" id="invoice-add-line">Add invoice item</button>' +
+            '<p id="invoice-total" class="invoice-total" aria-live="polite"></p>',
+          'Save invoice and receive stock')) : '') +
         (stock.length ? tool('inventory-loss','Record missing stock',
           '<p>Record the missing quantity and why it was removed from stock.</p>' +
           form('stock-loss',dropdown('Stock item','loss_item',stockOptions) +
@@ -2538,6 +2540,12 @@ async function staffDashboard() {
           'This stock item uses BiLORB menu artwork until a photo is added.';
         itemForm.elements.name.focus();
       }
+      openStockCostEditor = id => {
+        const item = byId.get(String(id));
+        if (!item || item.archived_at || !canEditStockCost || !itemForm.isConnected) return;
+        openItem(item);
+        itemForm.elements.cost_price.focus();
+      };
       function renderStock(reset = true) {
         const matches = (filter.value === 'archived' ? items.filter((item) => item.archived_at) : stock).filter((item) => {
           const out = Number(item.quantity) === 0;
@@ -2655,11 +2663,55 @@ async function staffDashboard() {
         rpc('adjust_stock',{ item:Number(item),change:Number(change) * (direction === 'out' ? -1 : 1),note }), 'Stock adjusted.');
       const purchaseForm = select('#inventory-purchase-form');
       if (purchaseForm) {
-        const purchaseId = crypto.randomUUID();
-        addPickerSearch(purchaseForm.elements.stock_item,'Find a stock item');
-        register('inventory-purchase-form',data =>
-          rpc('record_inventory_purchase',{ ...data,purchase_id:purchaseId }),
-        'Purchase recorded and stock updated.');
+        const invoiceKey = crypto.randomUUID();
+        const lines = select('#invoice-lines');
+        const addLine = select('#invoice-add-line');
+        const invoiceTotal = select('#invoice-total');
+        let nextLine = 0;
+        function showInvoiceTotal() {
+          let cents = 0;
+          for (const line of lines.children) {
+            const amount = Number(line.querySelector('[data-invoice-quantity]').value);
+            const unitCost = Number(line.querySelector('[data-invoice-cost]').value);
+            cents += Math.round(amount * Math.round(unitCost * 100));
+            line.querySelector('[data-remove-invoice-line]').disabled = lines.children.length === 1;
+          }
+          invoiceTotal.textContent = 'Invoice total ' + money.format(cents / 100);
+          addLine.disabled = lines.children.length >= 100;
+        }
+        function addInvoiceLine(focus) {
+          const line = document.createElement('fieldset');
+          line.className = 'invoice-line staff-menu-form-group';
+          line.innerHTML = '<legend>Invoice item</legend><div class="staff-menu-fields">' +
+            dropdown('Stock item','stock_item',stockOptions,'invoice-stock-' + ++nextLine) +
+            input('Quantity received','quantity','data-invoice-quantity type="number" inputmode="decimal" min="0.001" max="999999999.999" step="0.001" required') +
+            input('Cost per stock unit (₦)','unit_cost','data-invoice-cost type="number" inputmode="decimal" min="0.01" max="9999999999.99" step="0.01" required') +
+            '</div><button type="button" class="button" data-remove-invoice-line>Remove item</button>';
+          lines.append(line);
+          showInvoiceTotal();
+          if (focus) line.querySelector('select').focus();
+        }
+        addInvoiceLine(false);
+        addLine.addEventListener('click',() => addInvoiceLine(true));
+        lines.addEventListener('input',showInvoiceTotal);
+        lines.addEventListener('click',event => {
+          const remove = event.target.closest('[data-remove-invoice-line]');
+          if (!remove || lines.children.length < 2) return;
+          remove.closest('fieldset').remove();
+          showInvoiceTotal();
+          addLine.focus();
+        });
+        register('inventory-purchase-form',async ({ supplier_name,invoice_reference }) => {
+          const invoice_lines = Array.from(lines.children,line => ({
+            stock_item:line.querySelector('select').value,
+            quantity:line.querySelector('[data-invoice-quantity]').value,
+            unit_cost:line.querySelector('[data-invoice-cost]').value
+          }));
+          if (new Set(invoice_lines.map(line => line.stock_item)).size !== invoice_lines.length) {
+            throw new Error('Combine duplicate stock items on one invoice line.');
+          }
+          await rpc('record_inventory_invoice',{ invoice_key:invoiceKey,supplier_name,invoice_reference,invoice_lines });
+        },'Supplier invoice saved and stock updated.');
       }
       const lossForm = select('#stock-loss');
       if (lossForm) {
@@ -2865,8 +2917,13 @@ async function staffDashboard() {
       const financialReports = [
         ['inventory_purchases','Inventory purchases','inventory_purchases_report'],
         ['daily_profit','Daily gross profit','daily_profit_report'],
-        ['stock_losses','Stock losses','stock_losses_report']
+        ['stock_losses','Stock losses','stock_losses_report'],
+        ['cost_history','Cost price history','inventory_cost_history_report']
       ].filter(([permission]) => managerCan(permission));
+      const showMissingCosts = managerCan('inventory_purchases');
+      const canCountStock = managerCan('stock_counts');
+      const canReviewCounts = canCountStock && managerCan('stock');
+      const canReconcileCash = managerCan('cash_reconciliation');
       const people = canViewOperations ? await rows('staff_profiles','select=id,name,role,status&order=name,id') : [];
       if (request !== generation || !session) return;
       const peopleById = new Map(people.map((person) => [person.id,person]));
@@ -2875,6 +2932,21 @@ async function staffDashboard() {
       const dateText = (day) => dateLabel.format(new Date(day + 'T00:00:00Z'));
       const number = new Intl.NumberFormat('en-NG');
       const hours = new Intl.NumberFormat('en-NG',{ maximumFractionDigits:2 });
+      const cost = value => value == null ? 'Unavailable' : money.format(value);
+      const stockQuantity = ({ quantity,stock_unit }) => number.format(quantity) + ' ' + stock_unit;
+      const reportTable = (output,heading,columns,records) => {
+        const recordsView = document.createElement('div');
+        output.append(recordsView);
+        if (!records.length) {
+          recordsView.textContent = 'No records in this date range.';
+          return;
+        }
+        paginate(recordsView,heading,entries => {
+          recordsView.innerHTML = table(columns,entries.map(row => row.map(text)));
+        },10)(records);
+      };
+      const totalLabel = (label,value) => '<dl class="report-metrics"><div><dt>' + label +
+        '</dt><dd>' + text(value) + '</dd></div></dl>';
       const metricColumns = ['Net sales (NGN)','Recorded sales','Voided sales','Confirmed reservations','Staff shifts started'];
       const staffColumns = ['Sales served','Served sales value (NGN)','Sales recorded','Recorded sales value (NGN)',
         'Associated voids','Shifts started','Completed shift hours','Work log entries'];
@@ -2886,6 +2958,24 @@ async function staffDashboard() {
       const staffLabel = ({ name,role,status }) => name + ' · ' + (jobWorkspaces[role]?.label || role) +
         (status && status !== 'active' ? ' · ' + status : '');
       panel.innerHTML = '<div class="report-heading"><div><h2>Business reports</h2><p>Review business activity by Ibadan date.</p></div></div>' +
+        (showMissingCosts ? '<section class="report-setup" aria-labelledby="missing-cost-heading"><h3 id="missing-cost-heading">Missing stock costs</h3>' +
+          '<p>Set costs on the items below so future sales can be included in gross profit.</p><div id="missing-cost-results"></div></section>' : '') +
+        (canCountStock ? '<section class="report-setup" aria-labelledby="stock-count-heading"><h3 id="stock-count-heading">End-of-day stock count</h3>' +
+          '<p>Enter the quantities you counted. Leave items you did not count blank. Inventory changes after an authorized reviewer applies the count.</p>' +
+          form('stock-count-form',dateField('Ibadan business date','counted_day') +
+            action('load-stock-count','Load current stock balances') +
+            '<div id="stock-count-inputs"></div>','Submit count for review') +
+          '<p id="stock-count-status" class="status" role="status"></p><h4>Recent counts</h4><div id="stock-count-history"></div></section>' : '') +
+        (canReconcileCash ? '<section class="report-setup" aria-labelledby="cash-reconciliation-heading"><h3 id="cash-reconciliation-heading">Daily cash reconciliation</h3>' +
+          '<p>Compare the counted drawer cash with opening cash, recorded cash sales, and cash added or removed.</p>' +
+          form('cash-reconcile',dateField('Ibadan business date','day_to_check') + '<div class="staff-menu-fields">' +
+            ['Opening float','Cash added outside sales','Cash removed','Cash counted'].map((label,index) =>
+              input(label + ' (₦)',['opening','added','removed','cash_counted'][index],
+                'type="number" inputmode="decimal" min="0" max="9999999999.99" step="0.01" required' + (index < 3 ? ' value="0"' : ''))).join('') +
+            '</div>' + input('Note (optional)','explanation','maxlength="300"') +
+            '<button class="button" type="button" id="cash-refresh-sales">Refresh cash sales</button>' +
+            '<div id="cash-reconcile-preview" aria-live="polite"></div>','Save reconciliation') +
+          '<p id="cash-reconcile-status" class="status" role="status"></p><div id="cash-reconcile-history"></div></section>' : '') +
         (financialReports.length ? '<section class="report-setup" aria-labelledby="inventory-report-title"><h3 id="inventory-report-title">Inventory &amp; profit reports</h3>' +
           form('inventory-report-dates','<div class="report-dates">' +
             input('From','start_day','type="date" value="' + today.slice(0,8) + '01" required') +
@@ -2911,21 +3001,6 @@ async function staffDashboard() {
       const financeForm = select('#inventory-report-dates');
       if (financeForm) {
         const reportStatus = select('#inventory-report-status');
-        const cost = value => value == null ? 'Unavailable' : money.format(value);
-        const stockQuantity = ({ quantity,stock_unit }) => number.format(quantity) + ' ' + stock_unit;
-        const reportTable = (output,heading,columns,records) => {
-          const recordsView = document.createElement('div');
-          output.append(recordsView);
-          if (!records.length) {
-            recordsView.textContent = 'No records in this date range.';
-            return;
-          }
-          paginate(recordsView,heading,entries => {
-            recordsView.innerHTML = table(columns,entries.map(row => row.map(text)));
-          },10)(records);
-        };
-        const totalLabel = (label,value) => '<dl class="report-metrics"><div><dt>' + label +
-          '</dt><dd>' + text(value) + '</dd></div></dl>';
         async function showFinancialReports({ start_day,end_day }) {
           if (start_day > end_day) throw new Error('Choose an end date on or after the start date.');
           const range = { start_day,end_day };
@@ -2938,6 +3013,13 @@ async function staffDashboard() {
               if (permission === 'inventory_purchases') {
                 output.innerHTML = totalLabel('Total recorded purchases',money.format(report.total)) +
                   '<p class="report-note">Purchases appear on the date they were recorded. Opening stock and adjustments are excluded.</p>';
+                if (report.invoices?.length) {
+                  output.insertAdjacentHTML('beforeend','<h4>Supplier invoices</h4>');
+                  reportTable(output,'Supplier invoices',['Recorded (Ibadan)','Supplier','Invoice','Items','Total'],
+                    report.invoices.map(entry => [moment.format(new Date(entry.recorded_at)),entry.supplier,
+                      entry.reference,number.format(entry.items),cost(entry.total)]));
+                  output.insertAdjacentHTML('beforeend','<h4>Purchased items</h4>');
+                }
                 reportTable(output,title,['Recorded (Ibadan)','Stock item','Supplier','Reference','Quantity','Unit cost','Total'],
                   report.entries.map(entry => [moment.format(new Date(entry.recorded_at)),entry.item_name,entry.supplier,
                     entry.reference || '—',stockQuantity(entry),cost(entry.unit_cost),cost(entry.total)]));
@@ -2947,13 +3029,18 @@ async function staffDashboard() {
                 reportTable(output,title,['Business date','Net sales','Stock cost','Gross profit','Margin','Sales missing costs'],
                   report.map(day => [dateText(day.day),cost(day.revenue),cost(day.cost),cost(day.profit),
                     day.margin == null ? 'Unavailable' : number.format(day.margin) + '%',number.format(day.missing_cost_sales)]));
-              } else {
+              } else if (permission === 'stock_losses') {
                 output.innerHTML = totalLabel('Estimated value of losses with known costs',money.format(report.known_cost)) +
                   '<p class="report-note">' + text(number.format(report.missing_cost_count)) +
                   ' incidents have no saved cost. This report includes recorded stock losses and excludes routine adjustments.</p>';
                 reportTable(output,title,['Recorded (Ibadan)','Stock item','Quantity lost','Reason','Estimated cost'],
                   report.entries.map(entry => [moment.format(new Date(entry.created_at)),entry.item_name,
                     stockQuantity(entry),entry.reason,cost(entry.cost)]));
+              } else {
+                output.innerHTML = '<p class="report-note">Changes are recorded from the date this feature is enabled.</p>';
+                reportTable(output,title,['Changed (Ibadan)','Stock item','Unit','Previous cost','New cost','Source','Changed by'],
+                  report.map(entry => [moment.format(new Date(entry.changed_at)),entry.item_name,entry.stock_unit,
+                    cost(entry.old_cost),cost(entry.new_cost),entry.source,entry.changed_by]));
               }
             } catch (error) {
               if (request === generation && session) output.textContent = error.message;
@@ -2963,6 +3050,158 @@ async function staffDashboard() {
         submit(financeForm,reportStatus,showFinancialReports);
         void showFinancialReports(Object.fromEntries(new FormData(financeForm)));
       }
+      if (showMissingCosts) {
+        const missing = select('#missing-cost-results');
+        missing.textContent = 'Loading…';
+        void rpc('missing_inventory_costs',{}).then(items => {
+          if (request !== generation || !session) return;
+          missing.innerHTML = items.length ? '<ul class="menu-management-list">' + items.map(item =>
+            '<li><div><strong>' + text(item.item_name) + '</strong><p>' + text(item.stock_unit) + '</p>' +
+            (item.menu_items.length ? '<p>Menu items: ' + text(item.menu_items.join(', ')) + '</p>' : '') +
+            '</div>' + (managerCan('stock') ? action('edit-stock-cost','Edit stock cost',record(item.item_id)) : '') + '</li>').join('') +
+            '</ul>' : '<p>All active stock items have a cost price.</p>';
+          const list = missing.querySelector('ul');
+          if (list) addListSearch(list,list.children,'Find a stock item');
+        }).catch(error => { if (request === generation && session) missing.textContent = error.message; });
+      }
+
+      let refreshCountHistory;
+      if (canCountStock) {
+        const countForm = select('#stock-count-form');
+        const countInputs = select('#stock-count-inputs');
+        const countStatus = select('#stock-count-status');
+        const countHistory = select('#stock-count-history');
+        const submitCount = countForm.querySelector('[type="submit"]');
+        let countKey = crypto.randomUUID();
+        let candidates = [];
+        submitCount.hidden = true;
+        refreshCountHistory = async () => {
+          try {
+            const counts = await rpc('inventory_counts_report',{});
+            if (request !== generation || !session) return;
+            countHistory.innerHTML = counts.length ? counts.map(count => '<details class="count-review"><summary>' +
+              text(dateText(count.business_day) + ' · ' + ({pending:'Awaiting review',applied:'Applied',discarded:'Discarded'}[count.status]) +
+                ' · ' + count.submitted_by) + '</summary><p>Submitted ' + text(moment.format(new Date(count.submitted_at))) +
+              (count.reviewed_by ? ' · Reviewed by ' + text(count.reviewed_by) : '') + '</p>' +
+              table(['Item','Unit','Expected','Counted','Difference'],count.lines.map(line =>
+                [line.name,line.unit,number.format(line.expected),number.format(line.counted),number.format(line.variance)].map(text))) +
+              (count.status === 'pending' && canReviewCounts ? '<div class="table-order-actions">' +
+                action('apply-stock-count','Apply adjustments',record(count.id)) +
+                action('discard-stock-count','Discard count',record(count.id)) + '</div>' : '') + '</details>').join('') :
+              '<p>No stock counts recorded yet.</p>';
+          } catch (error) {
+            if (request === generation && session) countHistory.textContent = error.message;
+          }
+        };
+        countForm.querySelector('[data-action="load-stock-count"]').addEventListener('click',async event => {
+          const control = event.currentTarget;
+          if (control.disabled) return;
+          if (Array.from(countInputs.querySelectorAll('input')).some(input => input.value !== '') &&
+              !await confirmAction('Reload stock balances?','Your unsaved quantities will be cleared.','Reload balances')) return;
+          control.disabled = submitCount.disabled = true;
+          countStatus.textContent = 'Loading current stock…';
+          try {
+            const fresh = await rpc('inventory_count_candidates',{});
+            if (request !== generation || !session) return;
+            candidates = fresh;
+            countKey = crypto.randomUUID();
+            countInputs.innerHTML = candidates.length ? '<div class="count-input-grid">' + candidates.map((item,index) =>
+              input(item.item_name + ' · ' + number.format(item.expected) + ' expected (' + item.stock_unit + ')','count_' + index,
+                'type="number" inputmode="decimal" min="0" max="999999999.999" step="0.001" placeholder="Counted quantity"')).join('') + '</div>' : '';
+            submitCount.hidden = !candidates.length;
+            countStatus.textContent = candidates.length ? 'Enter the physical quantities, including zero where applicable.' : 'No active stock items to count.';
+          } catch (error) {
+            if (request === generation && session) countStatus.textContent = error.message;
+          } finally {
+            control.disabled = false;
+            submitCount.disabled = !candidates.length;
+          }
+        });
+        submit(countForm,countStatus,async ({ counted_day,...data }) => {
+          const counted_items = candidates.flatMap(({ item_id,stock_unit,expected,revision },index) => {
+            const value = data['count_' + index];
+            return value ? [{ item_id,stock_unit,expected,revision,counted:Number(value) }] : [];
+          });
+          if (!counted_items.length) throw new Error('Enter at least one counted quantity.');
+          await rpc('submit_inventory_count',{ count_key:countKey,counted_day,counted_items });
+          if (request !== generation || !session) return;
+          countInputs.replaceChildren();
+          candidates = [];
+          submitCount.hidden = true;
+          countStatus.textContent = 'Stock count submitted for review.';
+          await refreshCountHistory();
+        });
+        void refreshCountHistory();
+      }
+
+      if (canReconcileCash) {
+        const cashForm = select('#cash-reconcile');
+        const cashPreview = select('#cash-reconcile-preview');
+        const cashStatus = select('#cash-reconcile-status');
+        const cashHistory = select('#cash-reconcile-history');
+        const drawerDay = cashForm.elements.day_to_check;
+        let savedCashSales;
+        let cashRequest = 0;
+        let reconciliationKey = crypto.randomUUID();
+        function showCashPreview() {
+          if (savedCashSales == null) return;
+          const amount = field => Math.round(100 * Number(cashForm.elements[field].value));
+          const expected = Math.round(100 * savedCashSales) + amount('opening') + amount('added') - amount('removed');
+          const variance = cashForm.elements.cash_counted.value === '' ? '—' : money.format((amount('cash_counted') - expected) / 100);
+          cashPreview.innerHTML = '<dl class="report-metrics">' +
+            [['Recorded cash sales',money.format(savedCashSales)],['Expected drawer cash',money.format(expected / 100)],
+              ['Over / short',variance]].map(([label,value]) => '<div><dt>' + label + '</dt><dd>' + text(value) + '</dd></div>').join('') + '</dl>';
+        }
+        async function loadCashDay() {
+          const load = ++cashRequest;
+          savedCashSales = undefined;
+          cashPreview.textContent = 'Loading recorded cash sales…';
+          cashHistory.replaceChildren();
+          try {
+            const report = await rpc('cash_reconciliation_day',{ day_to_check:drawerDay.value });
+            if (request !== generation || load !== cashRequest || !session) return;
+            savedCashSales = Number(report.cash_sales);
+            showCashPreview();
+            cashHistory.innerHTML = '<h4>Saved reconciliations for ' + text(dateText(drawerDay.value)) + '</h4>';
+            reportTable(cashHistory,'Saved reconciliations',
+              ['Recorded (Ibadan)','Staff member','Cash sales','Expected','Counted','Over / short','Note'],
+              report.entries.map(entry => [moment.format(new Date(entry.recorded_at)),entry.recorded_by,cost(entry.cash_sales),
+                cost(entry.expected),cost(entry.counted),cost(entry.variance),entry.note || '—']));
+          } catch (error) {
+            if (request === generation && load === cashRequest && session) cashPreview.textContent = error.message;
+          }
+        }
+        drawerDay.addEventListener('change',() => { reconciliationKey = crypto.randomUUID(); void loadCashDay(); });
+        select('#cash-refresh-sales').addEventListener('click',loadCashDay);
+        cashForm.addEventListener('input',showCashPreview);
+        submit(cashForm,cashStatus,async (data) => {
+          const key = reconciliationKey;
+          await rpc('record_cash_reconciliation',{ ...data,reconciliation_key:key });
+          if (request !== generation || !session) return;
+          if (reconciliationKey === key) reconciliationKey = crypto.randomUUID();
+          cashStatus.textContent = 'Cash reconciliation saved.';
+          await loadCashDay();
+        });
+        void loadCashDay();
+      }
+      onActions(async ({ action:operation,id }) => {
+        if (operation === 'edit-stock-cost' && showMissingCosts && managerCan('stock')) {
+          await navigate('Stock Management');
+          if (current === 'Stock Management' && session) openStockCostEditor?.(id);
+          return;
+        }
+        if (!canReviewCounts || !['apply-stock-count','discard-stock-count'].includes(operation)) return;
+        const apply = operation === 'apply-stock-count';
+        if (!await confirmAction(apply ? 'Apply stock count?' : 'Discard stock count?',
+          apply ? 'Inventory will be updated and shortages will be recorded as stock losses.' :
+            'This count will be closed without changing inventory.',
+          apply ? 'Apply adjustments' : 'Discard count')) return;
+        await rpc('review_inventory_count',{ count_key:id,decision:apply ? 'applied' : 'discarded' });
+        if (request === generation && session) {
+          status.textContent = apply ? 'Stock count applied.' : 'Stock count discarded.';
+          await refreshCountHistory();
+        }
+      });
       if (!canViewOperations) return;
       const editor = select('#report');
       const results = select('#report-results');
@@ -3912,6 +4151,7 @@ async function staffDashboard() {
     }
   };
   async function show(view, message = '') {
+    openStockCostEditor = undefined;
     clearTimeout(orderQueueTimer);
     if (confirmation.open) confirmation.close('cancel');
     welcomePreview?.stop();

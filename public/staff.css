@@ -564,6 +564,21 @@
 .staff-menu-form-group legend { padding-inline: .35rem; font-weight: 750; color: var(--brand-cream); }
 .staff-menu-form-group textarea { width: 100%; resize: vertical; }
 .staff-menu-form-group small { color: var(--brand-muted); }
+.invoice-lines, .count-input-grid { display: grid; gap: .75rem; }
+.invoice-line { min-width: 0; }
+.invoice-line [data-remove-invoice-line] { justify-self: start; }
+.invoice-total { font-weight: 750; }
+.count-input-grid {
+  grid-template-columns: repeat(auto-fit,minmax(min(100%,15rem),1fr));
+  padding: .25rem 0;
+}
+.count-review {
+  margin-top: .65rem;
+  padding: .75rem;
+  border: 1px solid var(--brand-line);
+  border-radius: .6rem;
+}
+.count-review summary { cursor: pointer; font-weight: 700; }
 #menu-opening-stock { min-width: 0; margin: 0; padding: 0; border: 0; }
 #menu-opening-stock[hidden] { display: none; }
 #menu-opening-stock p { grid-column: 1 / -1; margin: 0; }
