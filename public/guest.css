@@ -944,6 +944,27 @@
 }
 [data-page="menu"] .guest-menu-header h1 { font-size: clamp(2.6rem, 6.4vw, 6.25rem); }
 [data-page="menu"] .guest-menu-header img { object-position: center 49%; }
+
+@font-face {
+  font-family: "Playfair Display";
+  src: url("/fonts/playfair-display-600-normal.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Playfair Display";
+  src: url("/fonts/playfair-display-600-italic.woff2") format("woff2");
+  font-style: italic;
+  font-weight: 600;
+  font-display: swap;
+}
+[data-page="menu"] .guest-menu-header h1,
+.guest[data-page="menu"] .menu-content .menu-category h2 {
+  font-family: "Playfair Display", Georgia, serif;
+  font-weight: 600;
+}
+[data-page="menu"] .guest-menu-header h1 em { font-weight: 600; }
 [data-page="menu"] .menu-content {
   background: radial-gradient(ellipse at 95% 0%, #006b7d, transparent 36rem), #054d5c;
   color: var(--ivory);
