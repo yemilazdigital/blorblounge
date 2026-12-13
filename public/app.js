@@ -145,17 +145,36 @@ function movementSale(reason) {
 const publishedImage = (bucket,name) => validImageName.test(name ?? '') ?
   config.url + featureMedia + '/public/' + bucket + '/' + name : '';
 const publicMenuRows = (query) => rows('menu_items',query,{ token:null, cache:'no-store' });
+let signedMenuStockPhotos = new Map();
 async function publicStockPhotos() {
   const photos = await rpc('public_menu_stock_photos',{}, { token:null, cache:'no-store' });
-  return new Map(photos.map(({ id,photo_path }) => [String(id),
-    '/api/menu-stock-photo?item=' + encodeURIComponent(id) + '&photo=' + encodeURIComponent(photo_path)]));
+  const now = Date.now();
+  const paths = [...new Set(photos.map(({ photo_path }) => photo_path).filter(path => validImageName.test(path)))];
+  const fresh = new Map(paths.flatMap(path => {
+    const signed = signedMenuStockPhotos.get(path);
+    return signed?.refreshAt > now ? [[path,signed]] : [];
+  }));
+  const unsigned = paths.filter(path => !fresh.has(path));
+  if (unsigned.length) {
+    const signed = await api(featureMedia + '/sign/inventory-media',{
+      method:'POST', token:null, body:{ paths:unsigned, expiresIn:900 }
+    });
+    for (const { path,signedURL } of signed) {
+      if (unsigned.includes(path) && signedURL?.startsWith('/object/sign/inventory-media/' + path + '?token=')) {
+        fresh.set(path,{ url:config.url + '/storage/v1' + signedURL, refreshAt:now + 840000 });
+      }
+    }
+  }
+  signedMenuStockPhotos = fresh;
+  return new Map(photos.flatMap(({ id,photo_path }) =>
+    fresh.has(photo_path) ? [[String(id),fresh.get(photo_path).url]] : []));
 }
 function useMenuPhotoFallbacks(container) {
   container.addEventListener('error',(event) => {
     const image = event.target;
     if (!(image instanceof HTMLImageElement)) return;
     const source = image.getAttribute('src');
-    if (image.dataset.menuPhotoFallback && source?.startsWith('/api/menu-stock-photo?')) {
+    if (image.dataset.menuPhotoFallback && source?.startsWith(config.url + featureMedia + '/sign/inventory-media/')) {
       image.src = image.dataset.menuPhotoFallback;
     } else if (image.dataset.menuPhotoArtwork && source !== image.dataset.menuPhotoArtwork) {
       image.src = image.dataset.menuPhotoArtwork;
