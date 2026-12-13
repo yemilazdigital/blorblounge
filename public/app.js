@@ -974,6 +974,7 @@ async function staffDashboard() {
   const sectionSearchStatus = select('#team-search-status');
   const logout = select('#logout');
   const dashboard = select('#dashboard');
+  const confirmation = select('#staff-confirmation');
   const storageKey = 'bilorb:staff-session:' + config.url;
   const readSession = () => {
     try { return JSON.parse(localStorage.getItem(storageKey)); }
@@ -993,6 +994,7 @@ async function staffDashboard() {
   const withSessionLock = (work) => navigator.locks ? navigator.locks.request(storageKey,work) : work();
 
   function showSignIn(message) {
+    if (confirmation.open) confirmation.close('cancel');
     stopOrderAlerts();
     session = null;
     login.hidden = false;
@@ -1034,6 +1036,21 @@ async function staffDashboard() {
   });
   let profile, current, generation = 0, programmeDay, payrollStaff, lastSaleId, recipeMenuId, inventoryFilter = 'all';
   let orderQueueFilter = '';
+  function confirmAction(title, detail, label, destructive = true) {
+    if (confirmation.open || !session) return Promise.resolve(false);
+    const request = generation;
+    confirmation.dataset.destructive = String(destructive);
+    confirmation.querySelector('#confirmation-title').textContent = title;
+    confirmation.querySelector('#confirmation-detail').textContent = detail;
+    confirmation.querySelector('.confirmation-accept').textContent = label;
+    confirmation.returnValue = 'cancel';
+    return new Promise((resolve) => {
+      confirmation.showModal();
+      confirmation.addEventListener('close',() => {
+        resolve(confirmation.returnValue === 'confirm' && request === generation && Boolean(session));
+      },{ once:true });
+    });
+  }
   let welcomePreview;
   let openInventoryTools = new Set();
   const manager = () => profile.role === 'admin' ||
@@ -1582,7 +1599,8 @@ async function staffDashboard() {
           return;
         }
         const next = { 'accept-order':'accepted','serve-order':'served','cancel-order':'cancelled' }[operation];
-        if (!next || (next === 'cancelled' && !window.confirm('Cancel this table order?'))) return;
+        if (!next || (next === 'cancelled' && !await confirmAction('Cancel order #' + id + '?',
+          'The order will be marked cancelled and removed from the active queue.','Cancel order'))) return;
         await rpc('set_table_order_status',{ order_id:Number(id),next_status:next });
         if (request === generation && session) await show('Table Orders','Order ' + next + '.');
       });
@@ -1858,7 +1876,9 @@ async function staffDashboard() {
           return;
         }
         if (operation !== 'void' || !managerCan('sales')) return;
-        if (!window.confirm('Void this sale? It will be excluded from revenue and any stock deducted for it will be returned.')) return;
+        const reference = saleReference(sale.sale_number);
+        if (!await confirmAction(reference ? 'Void sale ' + reference + '?' : 'Void this sale?',
+          'The sale will be excluded from revenue. Any stock deducted for it will be returned.','Void sale')) return;
         await update('sales', id, { voided: true });
         if (session && current === 'Sales') await show('Sales', 'Sale voided. Any deducted stock was returned.');
       });
@@ -2028,8 +2048,11 @@ async function staffDashboard() {
         }
         const allowed = { pending:['confirmed','declined'],confirmed:['cancelled'] };
         if (!allowed[entry?.status]?.includes(next) || saving.has(id) || refreshing) return;
-        if (next !== 'confirmed' && !window.confirm((next === 'declined' ? 'Decline' : 'Cancel') +
-          ' the booking for ' + entry.guest_name + '?')) return;
+        if (next !== 'confirmed') {
+          const label = next === 'declined' ? 'Decline booking' : 'Cancel booking';
+          if (!await confirmAction(label + ' for ' + entry.guest_name + '?',
+            'The booking status will be updated. Call the guest to let them know.',label)) return;
+        }
         saving.add(id);
         try {
           const updated = await api('/rest/v1/reservations?select=id,status&id=eq.' + encodeURIComponent(id) +
@@ -2314,7 +2337,8 @@ async function staffDashboard() {
           const item = byId.get(id);
           if (!item) return;
           const restore = operation === 'restore-item';
-          if (!restore && !window.confirm('Delete ' + item.name + '? Items with stock or history will be archived.')) return;
+          if (!restore && !await confirmAction('Remove ' + item.name + ' from stock?',
+            'Items with stock or movement history will be archived. An empty item without history will be deleted.','Remove stock item')) return;
           const outcome = await rpc('remove_inventory_item',{ item:id, restore });
           if (outcome === 'deleted' && item.photo_path) {
             await api(featureMedia + '/inventory-media',{ method:'DELETE',body:{ prefixes:[item.photo_path] } }).catch(() => {});
@@ -3010,7 +3034,8 @@ async function staffDashboard() {
         }
         if (command === 'reply' && composer) {
           if ((composer.elements.subject.value || composer.elements.body.value || recipientChoices.some((choice) => choice.checked)) &&
-            !window.confirm('Replace your current draft with a reply to ' + message.sender_name + '?')) return;
+            !await confirmAction('Replace your current draft?',
+              'Your unsent text and selected recipients will be replaced with a reply to ' + message.sender_name + '.','Replace draft')) return;
           composer.reset();
           for (const choice of recipientChoices) choice.checked = choice.value === message.sender_id;
           const subject = /^re:/i.test(message.subject) ? message.subject : 'Re: ' + message.subject;
@@ -3117,7 +3142,8 @@ async function staffDashboard() {
         const item = items.find((row) => String(row.id) === id);
         if (!item) return;
         if (change === 'delete') {
-          if (!window.confirm('Permanently delete “' + item.name + '” from the menu?')) return;
+          if (!await confirmAction('Delete “' + item.name + '”?',
+            'This permanently removes the item from the menu.','Delete menu item')) return;
           await api('/rest/v1/menu_items?id=eq.' + encodeURIComponent(id), { method:'DELETE' });
           if (request === generation && session) await show('Menu Management','Menu item deleted.');
           return;
@@ -3184,7 +3210,8 @@ async function staffDashboard() {
       onActions(async ({ action:operation,id }) => {
         if (operation !== 'remove-gallery-photo') return;
         const photo = photos.find(({ slot }) => String(slot) === id);
-        if (!photo || !window.confirm('Remove this photo from the public gallery?')) return;
+        if (!photo || !await confirmAction('Remove this gallery photo?',
+          'Visitors will no longer see this photo in the public gallery.','Remove photo')) return;
         await api('/rest/v1/gallery_photos?slot=eq.' + encodeURIComponent(id) +
           '&image_path=eq.' + encodeURIComponent(photo.image_path),{ method:'DELETE' });
         let message = 'Photo removed from the public gallery.';
@@ -3499,7 +3526,7 @@ async function staffDashboard() {
         if (!label) return;
         const message = operation === 'reinstate' ? 'They will regain access to the Team Portal.' :
           'They will lose access to the Team Portal and any open shift will close. Their records will be kept.';
-        if (!window.confirm(label + ' ' + person.name + '? ' + message)) return;
+        if (!await confirmAction(label + ' ' + person.name + '?',message,label + ' account',operation !== 'reinstate')) return;
         await rpc('manage_staff_account',{ target:id,operation });
         if (session && current === 'Staff Accounts') await show('Staff Accounts','Account ' + { suspend:'suspended', archive:'archived', reinstate:'reinstated' }[operation] + '.');
       });
@@ -3536,6 +3563,7 @@ async function staffDashboard() {
     }
   };
   async function show(view, message = '') {
+    if (confirmation.open) confirmation.close('cancel');
     welcomePreview?.stop();
     welcomePreview = undefined;
     if (current === 'Stock Management') {
