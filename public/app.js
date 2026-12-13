@@ -976,6 +976,7 @@ async function staffDashboard() {
   const dashboard = select('#dashboard');
   const identity = select('#identity');
   const shortcuts = select('#staff-shortcuts');
+  let navigationRequest = 0;
   const confirmation = select('#staff-confirmation');
   const storageKey = 'bilorb:staff-session:' + config.url;
   const readSession = () => {
@@ -998,6 +999,8 @@ async function staffDashboard() {
   function showSignIn(message) {
     if (confirmation.open) confirmation.close('cancel');
     stopOrderAlerts();
+    navigationRequest++;
+    if (history.state?.staffSection) history.replaceState(null,'');
     session = null;
     login.hidden = false;
     dashboard.hidden = true;
@@ -3613,13 +3616,26 @@ async function staffDashboard() {
     }
   }
 
-  async function navigate(view, formId) {
+  const canOpenSection = (view) => Array.from(tabs.querySelectorAll('[data-view]'))
+    .some((tab) => tab.dataset.view === view);
+  const savedSection = (state) => state?.staffAccount === session?.user.id &&
+    canOpenSection(state.staffSection) ? state.staffSection : 'Dashboard';
+  const sectionState = (view) => ({ ...history.state, staffAccount:session.user.id, staffSection:view });
+
+  async function navigate(view, formId, restoring = false) {
+    const navigation = ++navigationRequest;
     menuToggle.setAttribute('aria-expanded','false');
     if (await refreshManagerAccess()) return;
-    if (!session || !Array.from(tabs.querySelectorAll('[data-view]')).some((tab) => tab.dataset.view === view)) return;
+    if (!session || navigation !== navigationRequest || !canOpenSection(view)) return;
+    if (restoring) {
+      history.replaceState(sectionState(view),'');
+    } else if (history.state?.staffSection !== view) {
+      history.pushState(sectionState(view),'');
+    }
+    if (restoring && current === view) return;
     const request = generation + 1;
     await show(view);
-    if (!session || request !== generation) return;
+    if (!session || request !== generation || navigation !== navigationRequest) return;
     const target = formId && panel.querySelector('#' + formId);
     if (target) {
       const disclosure = target.closest('details');
@@ -3630,6 +3646,21 @@ async function staffDashboard() {
       panel.focus();
     }
   }
+
+  window.addEventListener('popstate',(event) => {
+    if (session && !dashboard.hidden) void navigate(savedSection(event.state),undefined,true);
+  });
+
+  panel.addEventListener('click',(event) => {
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+    const anchor = event.target.closest('a[href^="#"]');
+    const target = anchor && document.getElementById(anchor.hash.slice(1));
+    if (!target || !panel.contains(target)) return;
+    event.preventDefault();
+    if (target.tabIndex < 0) target.tabIndex = -1;
+    target.focus({ preventScroll:true });
+    target.scrollIntoView({ block:'start' });
+  });
 
   shortcuts.addEventListener('click', (event) => {
     const control = event.target.closest('button[data-shortcut]:not([hidden])');
@@ -3719,7 +3750,9 @@ async function staffDashboard() {
     };
     filterSections();
     if (['cashier','server'].includes(profile.role)) void checkOrderAlerts(orderAlertRun);
-    await show('Dashboard');
+    const view = savedSection(history.state);
+    history.replaceState(sectionState(view),'');
+    await show(view);
   }
 
   async function refreshManagerAccess() {
