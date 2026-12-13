@@ -340,18 +340,29 @@ async function loadWeeklyProgramme() {
   }
 }
 
+function menuArtwork(category = '') {
+  const name = (category ?? '').toLowerCase();
+  let artwork = 'menu';
+  if (/cocktail|beer|wine|spirit|whisk|vodka/.test(name)) artwork = 'bar';
+  else if (/drink|juice|water|coffee|\btea\b|smoothie|beverage/.test(name)) artwork = 'drinks';
+  else if (/grill|barbecue|bbq|suya/.test(name)) artwork = 'grills';
+  else if (/soup|swallow/.test(name)) artwork = 'soups';
+  else if (/food|chop|rice|pasta|side|meal|snack|starter|dessert/.test(name)) artwork = 'meals';
+  return '/menu-art/' + artwork + '.webp';
+}
+
 async function loadFeaturedMenu() {
   const section = select('#featured-menu');
   try {
-    const items = await rows('menu_items','select=name,price,photo_path,category_id&available=eq.true&photo_path=not.is.null&order=name,id',{ token:null });
+    const items = await rows('menu_items','select=name,price,photo_path,category_id,menu_categories(name)&available=eq.true&order=name,id',{ token:null });
     const seen = new Set();
     const cards = [];
     for (const item of items) {
       const photo = publishedImage('menu-media',item.photo_path);
-      if (!photo || seen.has(photo)) continue;
-      seen.add(photo);
+      if (photo && seen.has(photo)) continue;
+      if (photo) seen.add(photo);
       cards.push('<li><a href="/menu/?category=' + encodeURIComponent(item.category_id) + '">' +
-        '<img src="' + text(photo) + '" width="400" height="300" alt="" loading="lazy" decoding="async">' +
+        '<img src="' + text(photo || menuArtwork(item.menu_categories?.name)) + '" width="400" height="300" alt="" loading="lazy" decoding="async">' +
         '<div><h3>' + text(item.name) + '</h3><p>' + text(money.format(item.price)) +
         ' <span aria-hidden="true">↗</span></p></div></a></li>');
     }
@@ -648,11 +659,11 @@ async function loadGuestMenu() {
       results.innerHTML = Array.from(groups,([category,entries]) =>
         '<section class="menu-category"><h2>' + text(category) + '</h2><ul class="menu-items">' +
         entries.map((item) => {
-          const photo = publishedImage('menu-media', item.photo_path);
+          const photo = publishedImage('menu-media', item.photo_path) || menuArtwork(category);
           const stock = orderStateById.get(String(item.id));
           const availability = stock?.sold_out ? 'Sold out' : stock?.ordering_paused ? 'Ordering paused' : '';
           return '<li class="menu-item">' +
-            (photo ? '<img class="menu-item-photo" src="' + text(photo) + '" width="72" height="72" loading="lazy" decoding="async" alt="">' : '') +
+            '<img class="menu-item-photo" src="' + text(photo) + '" width="72" height="72" loading="lazy" decoding="async" alt="">' +
             '<div><h3>' + text(item.name) + '</h3>' +
             (item.description ? '<p>' + text(item.description) + '</p>' : '') +
             (item.spice_level ? '<p class="menu-item-detail"><strong>Spice</strong> ' + text(item.spice_level) + '</p>' : '') +
@@ -1562,7 +1573,7 @@ async function staffDashboard() {
       const saleFields = 'select=*,waitresses(name),cashier:staff_profiles!sales_recorded_by_fkey(name),sale_items(menu_item_id,item_name,quantity,unit_price)';
       const [servers, menu, sales, ready] = await Promise.all([
         rows('waitresses', 'active=eq.true&order=name'),
-        rows('menu_items', 'select=id,name,price,photo_path&available=eq.true&order=name,id'),
+        rows('menu_items', 'select=id,name,price,photo_path,menu_categories(name)&available=eq.true&order=name,id'),
         rows('sales', saleFields + '&' + recent('created_at.desc')),
         rpc('sale_ready_menu_items',{})
       ]);
@@ -1571,7 +1582,8 @@ async function staffDashboard() {
       }
       if (request !== generation || !session) return;
       const readyIds = new Set(ready.map(({ menu_item_id }) => String(menu_item_id)));
-      const menuPhotos = new Map(menu.map(({ id,photo_path }) => [String(id),publishedImage('menu-media',photo_path)]));
+      const menuPhotos = new Map(menu.map((item) => [String(item.id),
+        publishedImage('menu-media',item.photo_path) || menuArtwork(item.menu_categories?.name)]));
       const sellable = menu.filter(({ id }) => readyIds.has(String(id)));
       const unlinked = menu.length - sellable.length;
       const latestSale = sales.find(({ id }) => id === lastSaleId);
@@ -1634,8 +1646,8 @@ async function staffDashboard() {
             action('print-sale','Print receipt',record(sale.id)) +
             (manager() && !sale.voided ? action('void','Void sale',record(sale.id)) : '') + '</div>' +
             (items.length ? '<details><summary>Items sold</summary><ul class="sale-history-items">' + items.map((item) => {
-              const photo = menuPhotos.get(String(item.menu_item_id));
-              return '<li>' + (photo ? '<img class="sale-item-photo" src="' + text(photo) + '" width="48" height="48" alt="" loading="lazy" decoding="async">' : '') +
+              const photo = menuPhotos.get(String(item.menu_item_id)) || menuArtwork();
+              return '<li><img class="sale-item-photo" src="' + text(photo) + '" width="48" height="48" alt="" loading="lazy" decoding="async">' +
                 '<span>' + text(item.quantity) + ' × ' + text(item.item_name) + ' · ' +
                 text(money.format(item.unit_price)) + ' each</span></li>';
             }).join('') + '</ul></details>' : '') +
@@ -2077,13 +2089,14 @@ async function staffDashboard() {
       const request = generation;
       const [items, movements, menu, links, payrollPeople] = await Promise.all([
         rows('inventory', 'order=name'), rows('stock_movements', 'select=*,inventory(name)&' + recent()),
-        rows('menu_items','select=id,name,available,photo_path&order=name,id'), rows('menu_stock_links'),
+        rows('menu_items','select=id,name,available,photo_path,menu_categories(name)&order=name,id'), rows('menu_stock_links'),
         admin() ? rows('staff_profiles','select=id,name,role&status=neq.archived&order=name,id') : []
       ]);
       if (request !== generation || !session) return;
       const stock = items.filter((item) => !item.archived_at);
       const photos = new Map();
       const linkedPhotos = new Map();
+      const linkedArtwork = new Map();
       const linksByMenu = new Map();
       const countableUnit = /^(?:bottles?|cans?|packs?|packets?|plates?|pieces?|pcs?|units?|items?|portions?|servings?|each)$/i;
       const byId = new Map(items.map((item) => [String(item.id),item]));
@@ -2098,6 +2111,8 @@ async function staffDashboard() {
         if (recipe?.length !== 1 || Number(recipe[0].units_per_sale) !== 1) continue;
         const stockId = String(recipe[0].inventory_id);
         if (!countableUnit.test(byId.get(stockId)?.unit.trim() ?? '')) continue;
+        const artwork = menuArtwork(item.menu_categories?.name);
+        linkedArtwork.set(stockId,linkedArtwork.has(stockId) && linkedArtwork.get(stockId) !== artwork ? menuArtwork() : artwork);
         const photo = publishedImage('menu-media',item.photo_path);
         if (!photo) continue;
         // Shared stock gets a photo only when all qualifying menu photos agree.
@@ -2207,9 +2222,11 @@ async function staffDashboard() {
         select('#inventory-photo-remove').hidden = !item?.photo_path;
         const note = select('#inventory-photo-note');
         const menuPhoto = linkedPhotos.get(String(item?.id));
-        note.hidden = !item?.photo_path && !menuPhoto;
+        const artwork = linkedArtwork.get(String(item?.id));
+        note.hidden = !item?.photo_path && !menuPhoto && !artwork;
         note.textContent = item?.photo_path ? 'Choose a new photo to replace the current one.' :
-          'This stock item uses its linked menu photo. Upload a stock photo here to override it.';
+          menuPhoto ? 'This stock item uses its linked menu photo. Upload a stock photo here to override it.' :
+          'This stock item uses BiLORB menu artwork until a photo is added.';
         itemForm.elements.name.focus();
       }
       function renderStock(reset = true) {
@@ -2225,7 +2242,7 @@ async function staffDashboard() {
       const updateStockPage = paginate(results,'Stock on hand',(visible) => {
         results.innerHTML = visible.length ? '<ul class="inventory-list">' + visible.map((item) => {
           const state = item.archived_at ? 'archived' : Number(item.quantity) === 0 ? 'out' : item.needs_restock ? 'low' : 'available';
-          const photo = photos.get(item.photo_path) || linkedPhotos.get(String(item.id));
+          const photo = photos.get(item.photo_path) || linkedPhotos.get(String(item.id)) || linkedArtwork.get(String(item.id));
           return '<li class="inventory-item" data-state="' + state + '"><div class="inventory-item-heading"><h4>' + text(item.name) + '</h4><span class="inventory-state" data-state="' +
             state + '">' + { out:'Out of stock', low:'Running low', available:'In stock', archived:'Archived' }[state] + '</span></div>' +
             (photo ? '<img class="inventory-photo" src="' + text(photo) + '" loading="lazy" decoding="async" alt="">' : '') +
@@ -2994,12 +3011,12 @@ async function staffDashboard() {
         action('cancel','Cancel edit','id="menu-cancel" hidden') + '</section>' +
         '<section class="staff-menu-section" aria-labelledby="staff-menu-library-title"><h3 id="staff-menu-library-title">Menu items</h3>' +
         (items.length ? '<ul class="menu-management-list staff-menu-items">' + items.map((item) => {
-          const photo = publishedImage('menu-media',item.photo_path);
           const category = categoryNames.get(item.category_id) || '';
+          const photo = publishedImage('menu-media',item.photo_path) || menuArtwork(category);
           const state = item.available ? (item.ordering_paused ? 'Ordering paused' : 'Visible') : 'Hidden';
           return '<li data-search-text="' + text([item.name,category,item.description,money.format(item.price),state].join(' ')) +
           '"><div class="staff-menu-item"><div class="staff-menu-item-info">' +
-          (photo ? '<img src="' + text(photo) + '" width="56" height="56" alt="" loading="lazy" decoding="async">' : '') +
+          '<img src="' + text(photo) + '" width="56" height="56" alt="" loading="lazy" decoding="async">' +
           '<div><strong>' + text(item.name) + '</strong><p>' + text(category) + '</p></div></div>' +
           '<strong class="staff-menu-price">' + text(money.format(item.price)) + '</strong>' +
           '<span class="menu-item-visibility' + (item.available ? ' is-visible' : '') + '">' +
