@@ -1465,7 +1465,7 @@
   border-block-end: 1px solid var(--brand-line);
 }
 .guest-order-tracker strong { color: #a6e8ef; }
-.guest-order-tracker [data-guest-order-state="served"] { color: #b2edc8; }
+.guest-order-tracker :is([data-guest-order-state="ready"],[data-guest-order-state="served"]) { color: #b2edc8; }
 .guest-order-tracker [data-guest-order-state="cancelled"] { color: #ffd0be; }
 .guest-order-table { margin: 0; }
 .guest-table-actions { display: flex; flex-wrap: wrap; gap: .5rem; }

@@ -138,7 +138,7 @@
 .table-orders-heading .table-queue-update { color: #a7e3ed; }
 #bill-requests h3 span { padding: .15em .55em; border-radius: .5em; background: var(--brand-mist); font-size: .8em; }
 .bill-request-list .button { min-height: 44px; }
-.table-order-counts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .55rem; margin: 1rem 0; }
+.table-order-counts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap: .55rem; margin: 1rem 0; }
 .table-order-counts > button {
   display: grid;
   gap: .15rem;

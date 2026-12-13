@@ -146,7 +146,8 @@ const publishedImage = (bucket,name) => validImageName.test(name ?? '') ?
 const publicMenuRows = (query) => rows('menu_items',query,{ token:null, cache:'no-store' });
 let signedMenuStockPhotos = new Map();
 async function publicStockPhotos() {
-  const photos = await rpc('public_menu_stock_photos',{}, { token:null, cache:'no-store' });
+  const signal = AbortSignal.timeout(8000);
+  const photos = await rpc('public_menu_stock_photos',{}, { token:null, cache:'no-store',signal });
   const now = Date.now();
   const paths = [...new Set(photos.map(({ photo_path }) => photo_path).filter(path => validImageName.test(path)))];
   const fresh = new Map(paths.flatMap(path => {
@@ -156,7 +157,7 @@ async function publicStockPhotos() {
   const unsigned = paths.filter(path => !fresh.has(path));
   if (unsigned.length) {
     const signed = await api(featureMedia + '/sign/inventory-media',{
-      method:'POST', token:null, body:{ paths:unsigned, expiresIn:900 }
+      method:'POST', token:null, body:{ paths:unsigned, expiresIn:900 },signal
     });
     for (const { path,signedURL } of signed) {
       if (unsigned.includes(path) && signedURL?.startsWith('/object/sign/inventory-media/' + path + '?token=')) {
@@ -251,7 +252,7 @@ const galleryBucket = 'gallery-media';
 const galleryLimit = 20;
 const galleryQuery = 'order=created_at.desc,slot.desc';
 
-async function compressUploadPhoto(file) {
+async function compressUploadPhoto(file, thumbnail = false) {
   if (!imageTypes[file?.type] || !file.size || file.size > 20 * 1024 * 1024) {
     throw new Error('Choose a JPEG, PNG or WebP photo up to 20 MB.');
   }
@@ -261,14 +262,18 @@ async function compressUploadPhoto(file) {
   try {
     const canvas = document.createElement('canvas');
     const context = canvas.getContext('2d');
-    for (const [edge,quality] of [[1440,.8],[1440,.62],[1080,.66],[800,.55],[560,.48]]) {
+    const sizes = thumbnail ? [[640,.78],[512,.68],[400,.58],[320,.5]] :
+      [[1440,.8],[1440,.62],[1080,.66],[800,.55],[560,.48]];
+    for (const [edge,quality] of sizes) {
       const scale = Math.min(1,edge / Math.max(image.width,image.height));
       canvas.width = Math.max(1,Math.round(image.width * scale));
       canvas.height = Math.max(1,Math.round(image.height * scale));
       context.drawImage(image,0,0,canvas.width,canvas.height);
       const compressed = await new Promise((resolve) => canvas.toBlob(resolve,'image/webp',quality));
       if (compressed?.type !== 'image/webp') break;
-      if (compressed.size <= 400000) return new File([compressed],'upload.webp',{ type:compressed.type });
+      if (compressed.size <= (thumbnail ? 80000 : 400000)) {
+        return new File([compressed],'upload.webp',{ type:compressed.type });
+      }
     }
     throw new Error('This browser could not compress the photo. Try another photo or use Chrome or Edge.');
   } finally {
@@ -631,14 +636,14 @@ async function loadGuestMenu() {
     style: 'currency', currency: 'NGN', trailingZeroDisplay: 'stripIfInteger'
   });
   try {
-    const [categories, items, tableLabel, orderStates, initialStockPhotos] = await Promise.all([
+    const initialStockPhotos = publicStockPhotos().catch(() => null);
+    const [categories, items, tableLabel, orderStates] = await Promise.all([
       rows('menu_categories', 'order=id',{ token:null }), publicMenuRows('available=eq.true&order=name'),
       receiptTokenPattern.test(tableToken ?? '') ?
         rpc('read_order_table',{ table_token:tableToken },{ token:null }).catch(() => null) : null,
-      rpc('menu_order_states',{}, { token:null }).catch(() => null),
-      publicStockPhotos().catch(() => new Map())
+      rpc('menu_order_states',{}, { token:null }).catch(() => null)
     ]);
-    let stockPhotos = initialStockPhotos;
+    let stockPhotos = new Map();
     const itemPhoto = (item,category) => stockPhotos.get(String(item.id)) ||
       publishedImage('menu-media',item.photo_path) || menuArtwork(category);
     const orderStateById = new Map((orderStates ?? []).map((state) => [String(state.id),state]));
@@ -670,11 +675,12 @@ async function loadGuestMenu() {
     menu.innerHTML = (tableLabel ? '<div class="table-order-banner"><div class="guest-table-identity"><span>Ordering for</span><strong>' + text(tableLabel) +
       '</strong></div>' +
       '<div class="guest-table-actions"><button type="button" class="button" id="view-table-order">View order</button>' +
+      '<button type="button" class="button outline" id="track-table-order" hidden>Track orders</button>' +
       '<button type="button" class="button outline" id="request-table-bill">Request bill</button></div></div>' +
       '<p class="guest-bill-status" role="status"></p>' +
       '<section class="guest-order-tracker" aria-labelledby="guest-tracker-title" hidden>' +
       '<h2 id="guest-tracker-title" tabindex="-1">Order updates · ' + text(tableLabel) +
-      '</h2><ul aria-live="polite"></ul><p></p></section>' :
+      '</h2><ul aria-live="polite"></ul><p role="status"></p></section>' :
       tableToken ? '<p role="status">This table code is unavailable. Ask a staff member for help ordering.</p>' : '') +
       '<div class="menu-controls-start" aria-hidden="true"></div><div class="menu-controls">' +
       '<div class="menu-search-field"><label for="menu-search">Search food and drinks</label>' +
@@ -843,21 +849,35 @@ async function loadGuestMenu() {
     let availabilityTimer;
     let checkingAvailability = false;
     const itemById = new Map(items.map(item => [String(item.id),item]));
-    async function refreshMenuItems() {
-      clearTimeout(availabilityTimer);
-      if (document.hidden || checkingAvailability) return;
-      checkingAvailability = true;
-      try {
-        const [availabilityResult,photosResult,stockPhotosResult] = await Promise.allSettled([
-          rpc('menu_order_states',{}, { token:null }),
-          publicMenuRows('select=id,photo_path&available=eq.true&order=id'),
-          publicStockPhotos()
-        ]);
-        if (availabilityResult.status === 'fulfilled') {
-          orderStateById.clear();
-          for (const state of availabilityResult.value) orderStateById.set(String(state.id),state);
-          hasOrderStates = true;
+    function updateDisplayedPhotos() {
+      for (const card of results.querySelectorAll('[data-menu-item]')) {
+        const item = itemById.get(card.dataset.menuItem);
+        const photo = itemPhoto(item,categoryNames.get(item.category_id));
+        const image = card.querySelector('.menu-item-photo');
+        image.dataset.menuPhotoFallback = publishedImage('menu-media',item.photo_path) || image.dataset.menuPhotoArtwork;
+        if (image.dataset.menuPhotoSource !== photo) {
+          image.dataset.menuPhotoSource = photo;
+          image.src = photo;
         }
+      }
+    }
+    let nextPhotoCheck = 0;
+    let checkingPhotos = true;
+    void initialStockPhotos.then(photos => {
+      if (photos) {
+        stockPhotos = photos;
+        updateDisplayedPhotos();
+      }
+      nextPhotoCheck = Date.now() + (photos ? 60000 : 15000);
+      checkingPhotos = false;
+    });
+    async function refreshMenuPhotos() {
+      if (checkingPhotos || Date.now() < nextPhotoCheck) return;
+      checkingPhotos = true;
+      try {
+        const [photosResult,stockPhotosResult] = await Promise.allSettled([
+          publicMenuRows('select=id,photo_path&available=eq.true&order=id'),publicStockPhotos()
+        ]);
         if (photosResult.status === 'fulfilled') {
           for (const { id,photo_path } of photosResult.value) {
             const item = itemById.get(String(id));
@@ -865,15 +885,24 @@ async function loadGuestMenu() {
           }
         }
         if (stockPhotosResult.status === 'fulfilled') stockPhotos = stockPhotosResult.value;
+        updateDisplayedPhotos();
+      } finally {
+        nextPhotoCheck = Date.now() + 60000;
+        checkingPhotos = false;
+      }
+    }
+    async function refreshMenuItems() {
+      clearTimeout(availabilityTimer);
+      if (document.hidden || checkingAvailability) return;
+      checkingAvailability = true;
+      try {
+        void refreshMenuPhotos();
+        const states = await rpc('menu_order_states',{}, { token:null });
+        orderStateById.clear();
+        for (const state of states) orderStateById.set(String(state.id),state);
+        hasOrderStates = true;
         for (const card of results.querySelectorAll('[data-menu-item]')) {
           const item = itemById.get(card.dataset.menuItem);
-          const photo = itemPhoto(item,categoryNames.get(item.category_id));
-          const image = card.querySelector('.menu-item-photo');
-          image.dataset.menuPhotoFallback = publishedImage('menu-media',item.photo_path) || image.dataset.menuPhotoArtwork;
-          if (image.dataset.menuPhotoSource !== photo) {
-            image.dataset.menuPhotoSource = photo;
-            image.src = photo;
-          }
           const availability = availabilityOf(item);
           const badge = card.querySelector('.menu-item-unavailable');
           if (badge.textContent !== availability) {
@@ -939,6 +968,7 @@ function setupGuestOrder(menu,items,tableToken,tableLabel,availabilityOf) {
   const send = form.querySelector('[type="submit"]');
   const status = menu.querySelector('.guest-order-status');
   const viewOrder = menu.querySelector('#view-table-order');
+  const trackOrder = menu.querySelector('#track-table-order');
   const requestBill = menu.querySelector('#request-table-bill');
   const billStatus = menu.querySelector('.guest-bill-status');
   requestBill.addEventListener('click',async () => {
@@ -954,58 +984,70 @@ function setupGuestOrder(menu,items,tableToken,tableLabel,availabilityOf) {
   });
   const tracker = menu.querySelector('.guest-order-tracker');
   const trackingKey = 'bilorb-orders:' + tableToken;
-  const stateLabels = { pending:'Received', accepted:'Confirmed by staff', served:'Served', cancelled:'Cancelled' };
+  const stateLabels = { pending:'Received', accepted:'Being prepared', ready:'Ready to serve', served:'Served', cancelled:'Cancelled' };
+  const isOpen = ({ state }) => ['pending','accepted','ready'].includes(state);
+  const pendingKey = trackingKey + ':pending';
   let orders = [];
-  try { orders = JSON.parse(sessionStorage.getItem(trackingKey) || '[]'); } catch {}
+  let pendingOrder;
+  try {
+    orders = JSON.parse(sessionStorage.getItem(trackingKey) || '[]');
+    const saved = JSON.parse(sessionStorage.getItem(pendingKey) || 'null');
+    if (saved?.table_token === tableToken && receiptTokenPattern.test(saved.order_key) &&
+      Array.isArray(saved.order_items) && saved.order_items.length) pendingOrder = saved;
+  } catch {}
   let trackingTimer;
   let tracking = false;
 
-  function showOrderUpdates() {
+  function showOrderUpdates(unavailable = false) {
     tracker.hidden = !orders.length;
-    const active = orders.some(({ state }) => ['pending','accepted'].includes(state));
-    tracker.querySelector('ul').innerHTML = orders.map(({ id,state }) =>
+    trackOrder.hidden = !orders.length;
+    const list = tracker.querySelector('ul');
+    const orderMarkup = orders.map(({ id,state }) =>
       '<li><span>Order #' + text(id) + '</span><strong data-guest-order-state="' + text(state) + '">' +
-      text(stateLabels[state]) + '</strong></li>'
-    ).join('');
-    tracker.querySelector('p').textContent = active ?
-      'Keep this menu open for updates. Staff will confirm availability and payment at your table.' :
+      text(stateLabels[state]) + '</strong></li>').join('');
+    if (list.innerHTML !== orderMarkup) list.innerHTML = orderMarkup;
+    const message = unavailable ? 'Live updates are temporarily unavailable. Retrying automatically.' :
+      orders.some(isOpen) ? 'Order status updates automatically while this menu is open.' :
       'Ask a member of staff if you need help with an order.';
+    const trackerStatus = tracker.querySelector('p');
+    if (trackerStatus.textContent !== message) trackerStatus.textContent = message;
     try { sessionStorage.setItem(trackingKey,JSON.stringify(orders)); } catch {}
   }
 
   async function refreshOrders() {
     clearTimeout(trackingTimer);
     if (tracking || document.hidden) return;
-    const open = orders.filter(({ state }) => ['pending','accepted'].includes(state));
+    const open = orders.filter(isOpen);
     if (!open.length) return;
     tracking = true;
     try {
       const states = await Promise.allSettled(open.map(({ key }) =>
         rpc('read_guest_table_order',{ table_token:tableToken,order_key:key },{ token:null })));
-      let changed = false;
       states.forEach(({ status:result,value },index) => {
         if (result === 'fulfilled' && Object.hasOwn(stateLabels,value) && open[index].state !== value) {
           open[index].state = value;
-          changed = true;
         }
       });
-      if (changed) showOrderUpdates();
+      showOrderUpdates(states.some(({ status:result,value }) => result !== 'fulfilled' || !Object.hasOwn(stateLabels,value)));
     } finally {
       tracking = false;
-      if (!document.hidden && orders.some(({ state }) => ['pending','accepted'].includes(state))) {
-        trackingTimer = setTimeout(refreshOrders,12000);
+      if (!document.hidden && orders.some(isOpen)) {
+        trackingTimer = setTimeout(refreshOrders,8000);
       }
     }
   }
 
   showOrderUpdates();
+  trackOrder.addEventListener('click',() => {
+    tracker.querySelector('h2').focus();
+    void refreshOrders();
+  });
   if (orders.length) void refreshOrders();
   document.addEventListener('visibilitychange',refreshOrders);
   window.addEventListener('pageshow',refreshOrders);
   window.addEventListener('pagehide',() => clearTimeout(trackingTimer));
   const byId = new Map(items.map((item) => [String(item.id),item]));
   const cart = new Map();
-  let orderKey;
   let sending = false;
   const unavailable = form.querySelector('.guest-order-unavailable');
 
@@ -1016,13 +1058,15 @@ function setupGuestOrder(menu,items,tableToken,tableLabel,availabilityOf) {
       units += quantity;
       sum += Math.round(Number(byId.get(id).price) * 100) * quantity;
     }
-    total.textContent = units ? 'Order total ' + money.format(sum / 100) : 'Add items from the menu to get started.';
+    total.textContent = pendingOrder ? 'Retry to confirm your previous order.' :
+      units ? 'Order total ' + money.format(sum / 100) : 'Add items from the menu to get started.';
     viewOrder.textContent = units ? 'View order (' + units + ')' : 'View order';
     const blocked = [...cart.keys()].map(id => byId.get(id)).filter(availabilityOf);
     unavailable.textContent = blocked.length
       ? 'Remove unavailable items to send your order: ' + blocked.map(item => item.name).join(', ') + '.'
       : '';
-    send.disabled = sending || !cart.size || blocked.length > 0;
+    send.textContent = pendingOrder ? 'Retry order confirmation' : 'Send order to staff';
+    send.disabled = sending || (!pendingOrder && (!cart.size || blocked.length > 0));
   }
 
   function render() {
@@ -1040,7 +1084,11 @@ function setupGuestOrder(menu,items,tableToken,tableLabel,availabilityOf) {
   menu.addEventListener('click',(event) => {
     const add = event.target.closest('[data-order-add]');
     const remove = event.target.closest('[data-order-remove]');
-    if (sending || (!add && !remove)) return;
+    if (!add && !remove) return;
+    if (sending || pendingOrder) {
+      status.textContent = 'Confirm your previous order before adding or removing items.';
+      return;
+    }
     const id = add?.dataset.orderAdd ?? remove.dataset.orderRemove;
     if (!byId.has(id)) return;
     if (add) {
@@ -1051,47 +1099,55 @@ function setupGuestOrder(menu,items,tableToken,tableLabel,availabilityOf) {
       }
       cart.set(id,(cart.get(id) ?? 0) + 1);
     } else cart.delete(id);
-    orderKey = undefined;
     render();
     status.textContent = add ? byId.get(id).name + ' added to your order.' : byId.get(id).name + ' removed.';
     if (remove) menu.querySelector('#guest-order-title').focus({ preventScroll:true });
   });
   form.addEventListener('change',(event) => {
     const id = event.target.dataset.orderQuantity;
-    if (sending || !cart.has(id) || !event.target.validity.valid) return;
+    if (sending || pendingOrder || !cart.has(id) || !event.target.validity.valid) return;
     if (cart.get(id) === event.target.valueAsNumber) return;
     cart.set(id,event.target.valueAsNumber);
-    orderKey = undefined;
     updateTotal();
   });
   form.addEventListener('submit',async (event) => {
     event.preventDefault();
-    if (!cart.size || sending || [...cart.keys()].some(id => availabilityOf(byId.get(id)))) return;
+    if (sending || (!pendingOrder && (!cart.size || [...cart.keys()].some(id => availabilityOf(byId.get(id)))))) return;
     sending = true;
     const controls = Array.from(form.elements);
     controls.forEach((control) => control.disabled = true);
     status.textContent = 'Sending your order…';
     try {
-      orderKey ??= crypto.randomUUID();
-      const id = await rpc('submit_table_order',{
-        table_token:tableToken, order_key:orderKey,
+      pendingOrder ??= {
+        table_token:tableToken, order_key:crypto.randomUUID(),
         order_items:Array.from(cart,([id,quantity]) => ({ id:Number(id),quantity,price:Number(byId.get(id).price) }))
-      },{ token:null });
+      };
+      try { sessionStorage.setItem(pendingKey,JSON.stringify(pendingOrder)); } catch {}
+      const id = await rpc('submit_table_order',pendingOrder,{ token:null,signal:AbortSignal.timeout(15000) });
       if (!id) throw new Error('The order could not be confirmed. Try sending again.');
-      orders.unshift({ id,key:orderKey,state:'pending' });
-      orders = orders.filter(({ state },index) => index < 5 || ['pending','accepted'].includes(state));
+      if (!orders.some(({ key }) => key === pendingOrder.order_key)) {
+        orders.unshift({ id,key:pendingOrder.order_key,state:'pending' });
+      }
+      orders = orders.filter((order,index) => index < 5 || isOpen(order));
       cart.clear();
-      orderKey = undefined;
+      pendingOrder = undefined;
       render();
       status.textContent = 'Order #' + id + ' sent to staff at ' + tableLabel + '.';
       showOrderUpdates();
+      try { sessionStorage.removeItem(pendingKey); } catch {}
       tracker.querySelector('h2').focus();
       void refreshOrders();
     } catch (error) {
-      status.textContent = error.message;
+      if (error.status >= 400 && error.status < 500 && error.status !== 408 && error.status !== 429) {
+        pendingOrder = undefined;
+        try { sessionStorage.removeItem(pendingKey); } catch {}
+        status.textContent = error.message;
+      } else {
+        status.textContent = 'We couldn’t confirm your order. Tap Retry order confirmation to check the same order.';
+      }
     } finally {
       sending = false;
-      controls.forEach((control) => control.disabled = false);
+      controls.forEach((control) => control.disabled = Boolean(pendingOrder));
       updateTotal();
     }
   });
@@ -1878,7 +1934,7 @@ async function staffDashboard() {
     },
     async 'Table Orders'() {
       const request = generation;
-      const fields = 'select=id,table_id,items,total,status,created_at&order=id.desc';
+      const fields = 'select=id,table_id,items,total,status,created_at,ready_at&order=id.desc';
       const readOpen = () => rows('table_orders',fields + '&status=in.(pending,accepted)');
       const readBills = () => rows('table_bill_requests','select=id,table_id,requested_at&handled_at=is.null&order=id.asc');
       const [open,closed,labels,tables,bills,menuStates] = await Promise.all([
@@ -1905,7 +1961,9 @@ async function staffDashboard() {
           action('handle-bill','Mark handled',record(bill.id)) + '</li>').join('') + '</ul>' :
           '<p>No outstanding bill requests.</p>') + '</section>' +
         '<div class="table-order-counts" role="group" aria-label="Filter open orders">' +
-        [['','All open',open.length],['pending','New orders',orderCount],['accepted','Accepted',open.length - orderCount]]
+        [['','All open',open.length],['pending','New orders',orderCount],
+          ['accepted','Preparing',open.filter(order => order.status === 'accepted' && !order.ready_at).length],
+          ['ready','Ready to serve',open.filter(order => order.status === 'accepted' && order.ready_at).length]]
           .map(([value,label,count]) => '<button type="button" data-queue-filter="' + value + '" aria-pressed="false">' +
             '<span>' + label + '</span><strong>' + count + '</strong></button>').join('') + '</div>' +
         '<section class="table-order-section" aria-labelledby="open-orders-title"><h3 id="open-orders-title">Open orders</h3>' +
@@ -1933,19 +1991,23 @@ async function staffDashboard() {
       function orderList(orders,empty) {
         if (!orders.length) return '<p class="table-order-empty">' + empty + '</p>';
         return '<ul class="table-orders-list">' + orders.map((order) =>
-          '<li class="table-order-card" data-order-id="' + text(order.id) + '" data-order-status="' + text(order.status) + '" data-search-text="' +
+          '<li class="table-order-card" data-order-id="' + text(order.id) + '" data-order-status="' +
+          text(order.status === 'accepted' && order.ready_at ? 'ready' : order.status) + '" data-search-text="' +
           text([names.get(String(order.table_id)) ?? 'Table','Order #' + order.id,String(order.id),
             ...order.items.map(({ name }) => name)].join(' ')) +
           '"><div class="table-order-card-heading"><div><strong>' +
           text(names.get(String(order.table_id)) ?? 'Table') + '</strong><p>Order #' + text(order.id) + ' · ' +
           text(moment.format(new Date(order.created_at))) + '</p></div><div class="table-order-state"><span>' +
-          text({ pending:'New · Awaiting confirmation',accepted:'Accepted',served:'Served',cancelled:'Cancelled' }[order.status]) +
+          text(order.status === 'accepted' && order.ready_at ? 'Ready to serve' :
+            { pending:'New · Awaiting confirmation',accepted:'Being prepared',served:'Served',cancelled:'Cancelled' }[order.status]) +
           '</span><strong>' + text(money.format(order.total)) + '</strong></div></div>' +
           '<ul class="table-order-items" aria-label="Items ordered">' + order.items.map((item) =>
           '<li><span>' + text(item.quantity) + ' ×</span> ' + text(item.name) + '</li>').join('') +
           '</ul><div class="table-order-actions">' +
           (order.status === 'pending' ? action('accept-order','Accept order',record(order.id)) :
-            order.status === 'accepted' ? action('serve-order','Mark served',record(order.id)) : '') +
+            order.status === 'accepted' ?
+              (order.ready_at ? '' : action('ready-order','Mark ready',record(order.id))) +
+              action('serve-order','Mark served',record(order.id)) : '') +
           (['pending','accepted'].includes(order.status) ? action('cancel-order','Cancel order',record(order.id)) : '') +
           '</div></li>').join('') + '</ul>';
       }
@@ -2058,7 +2120,7 @@ async function staffDashboard() {
           }
           return;
         }
-        const next = { 'accept-order':'accepted','serve-order':'served','cancel-order':'cancelled' }[operation];
+        const next = { 'accept-order':'accepted','ready-order':'ready','serve-order':'served','cancel-order':'cancelled' }[operation];
         if (!next || (next === 'cancelled' && !await confirmAction('Cancel order #' + id + '?',
           'The order will be marked cancelled and removed from the active queue.','Cancel order'))) return;
         await rpc('set_table_order_status',{ order_id:Number(id),next_status:next });
@@ -2852,7 +2914,7 @@ async function staffDashboard() {
         const item = selectedItem;
         const file = itemForm.elements.photo.files[0];
         if (file && uploaded?.file !== file) {
-          uploaded = { file, path:await uploadDisplayImage('inventory-media',await compressUploadPhoto(file)) };
+          uploaded = { file, path:await uploadDisplayImage('inventory-media',await compressUploadPhoto(file,true)) };
         }
         const details = { item_name:name, item_unit:unit, image_path:file ? uploaded.path : null };
         const previousCost = costByItem.get(String(item?.id));
@@ -4138,7 +4200,7 @@ async function staffDashboard() {
           input('Selling price (₦)','price','type="number" inputmode="decimal" min="0" max="9999999999.99" step="0.01" required') + '</div>' +
           '<label>Description (optional)<textarea name="description" maxlength="500" rows="3"></textarea></label>' +
           input('Item photo (optional)','photo','type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="menu-photo-formats"') +
-          '<small id="menu-photo-formats">JPEG, PNG or WebP, up to 3 MB.</small>' +
+          '<small id="menu-photo-formats">JPEG, PNG or WebP, up to 20 MB. Photos are resized for the menu.</small>' +
           '<p id="menu-photo-note" hidden></p><label id="menu-photo-remove" class="check" hidden><input name="remove_photo" type="checkbox"> Remove current photo</label></fieldset>' +
           '<fieldset class="staff-menu-form-group"><legend>Stock &amp; ordering</legend>' +
           '<fieldset id="menu-opening-stock" class="staff-menu-fields" aria-label="Opening stock">' +
@@ -4180,7 +4242,7 @@ async function staffDashboard() {
         if (photo?.size) {
           if (!upload || photo.name !== upload.file.name || photo.size !== upload.file.size ||
               photo.lastModified !== upload.file.lastModified) {
-            upload = { file:photo, name:await uploadDisplayImage('menu-media',photo) };
+            upload = { file:photo, name:await uploadDisplayImage('menu-media',await compressUploadPhoto(photo,true)) };
           }
           item.photo_path = upload.name;
         } else if (remove_photo === 'on' && selected?.photo_path) {
