@@ -1777,3 +1777,8 @@
 }
 .shift-close-metrics dt { font-size: .9rem; }
 .shift-close-metrics dd { margin: .25rem 0 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.manager-permission-editor { width: 100%; grid-column: 1 / -1; border-top: 1px solid var(--brand-line); padding-top: .65rem; }
+.manager-permission-editor summary { min-height: 44px; padding-block: .45rem; color: var(--brand-cream); cursor: pointer; font-weight: 700; }
+.manager-permission-editor p { color: var(--brand-muted); margin: .25rem 0 .65rem; }
+.manager-permission-choices { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap: .35rem .85rem; }
+.manager-permission-choices .check { min-height: 44px; align-content: center; }
