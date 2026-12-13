@@ -1391,6 +1391,12 @@
   font-size: .8rem;
   font-weight: 700;
 }
+.inventory-movement-tags { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
+.inventory-sale-reference {
+  color: var(--brand-cream);
+  font: 700 .8rem/1.4 ui-monospace, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
 .inventory-movement-list dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; max-width: 28rem; margin: .75rem 0 0; }
 .inventory-movement-list dl > div { padding: .5rem .65rem; border-radius: .45rem; background: var(--brand-surface); }
 .inventory-movement-list dd { margin: 0; color: var(--brand-cream); font-size: 1.05rem; font-weight: 750; font-variant-numeric: tabular-nums; }

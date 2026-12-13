@@ -136,6 +136,12 @@ const featureMedia = '/storage/v1/object';
 const imageTypes = { 'image/jpeg':'jpg', 'image/png':'png', 'image/webp':'webp' };
 const validImageName = /^[0-9a-f-]{36}\.(jpg|png|webp)$/;
 const receiptTokenPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const saleReference = (number) => number == null ? '' : 'BL-S-' + String(number).padStart(6,'0');
+function movementSale(reason) {
+  const match = /^(Sale|Voided sale) (\S+)$/i.exec(reason?.trim() || '');
+  if (!match || !receiptTokenPattern.test(match[2])) return null;
+  return { id:match[2].toLowerCase(), label:match[1].toLowerCase() === 'sale' ? 'Sale' : 'Voided sale' };
+}
 const publishedImage = (bucket,name) => validImageName.test(name ?? '') ?
   config.url + featureMedia + '/public/' + bucket + '/' + name : '';
 const builtInHeroPhotos = [
@@ -1600,7 +1606,7 @@ async function staffDashboard() {
       panel.innerHTML = '<div class="sale-heading" id="sale-start"><div><h2>Record a sale</h2><p>Add the items sold, review the total, and save the payment.</p></div>' +
         '<a class="button" href="#sales-history-heading">Recent sales</a></div>' +
         (latestSale && !latestSale.voided ? '<aside class="sale-receipt-ready" aria-label="Most recent saved sale"><div><strong>Receipt ready</strong><p>' + text(money.format(latestSale.amount)) +
-          ' · ' + text(latestSale.payment) + ' · #' + text(receiptNumber(latestSale.id)) + '</p></div>' +
+          ' · ' + text(latestSale.payment) + ' · ' + text(saleReference(latestSale.sale_number) || '#' + receiptNumber(latestSale.id)) + '</p></div>' +
           action('print-sale','Print receipt',record(latestSale.id)) + '</aside>' : '') +
         (unlinked ? '<aside class="inventory-alert"><div><strong>' + unlinked + (unlinked === 1 ?
           ' menu item needs' : ' menu items need') + ' a stock recipe</strong><p>Only items linked to stock can be sold.</p></div>' +
@@ -1634,11 +1640,12 @@ async function staffDashboard() {
           const amount = money.format(sale.amount);
           const state = sale.voided ? 'Voided' : 'Recorded';
           const items = sale.sale_items || [];
+          const reference = saleReference(sale.sale_number);
           return '<li class="sales-record" data-business-date="' + text(sale.sale_date) +
             '" data-sale-status="' + state.toLowerCase() + '" data-search-text="' +
-            text([date,sale.sale_date,server,recordedBy(sale),amount,sale.payment,state,sale.notes,receiptNumber(sale.id),
+            text([date,sale.sale_date,server,recordedBy(sale),amount,sale.payment,state,sale.notes,reference,receiptNumber(sale.id),
               ...items.map((item) => item.item_name)].join(' ')) + '">' +
-            '<div class="sales-record-top"><div><strong>Receipt #' + text(receiptNumber(sale.id)) + '</strong><p><time datetime="' +
+            '<div class="sales-record-top"><div><strong>' + text(reference ? 'Sale ' + reference : 'Receipt #' + receiptNumber(sale.id)) + '</strong><p><time datetime="' +
             text(sale.sale_date) + '">' + text(date) + '</time> · ' + text(sale.payment) +
             '</p></div><strong>' + text(amount) + '</strong></div>' +
             '<dl class="sales-record-staff"><div><dt>Served by</dt><dd>' + text(server) +
@@ -2093,7 +2100,10 @@ async function staffDashboard() {
         rows('menu_items','select=id,name,available,photo_path,menu_categories(name)&order=name,id'), rows('menu_stock_links'),
         admin() ? rows('staff_profiles','select=id,name,role&status=neq.archived&order=name,id') : []
       ]);
+      const movementSaleIds = [...new Set(movements.map(({ reason }) => movementSale(reason)?.id).filter(Boolean))];
+      const movementSales = movementSaleIds.length ? await rows('sales','select=id,sale_number&id=in.(' + movementSaleIds.join(',') + ')') : [];
       if (request !== generation || !session) return;
+      const movementReferences = new Map(movementSales.map(({ id,sale_number }) => [id,saleReference(sale_number)]));
       const stock = items.filter((item) => !item.archived_at);
       const photos = new Map();
       const linkedPhotos = new Map();
@@ -2195,17 +2205,19 @@ async function staffDashboard() {
           const change = (added ? '+' : '') + quantityFormat.format(movement.delta);
           const reference = movement.loss_key ? 'Missing stock #' + movement.id : '';
           const reason = movement.reason?.trim() || '';
-          const [prefix, saleId] = reason.match(/^(Sale|Voided sale) (\S+)$/i)?.slice(1) ?? [];
-          const saleLabel = receiptTokenPattern.test(saleId ?? '') ? (prefix.toLowerCase() === 'sale' ? 'Sale' : 'Voided sale') : '';
+          const sale = movementSale(reason);
+          const saleLabel = sale?.label;
+          const transaction = movementReferences.get(sale?.id);
           const opening = reason.toLowerCase() === 'opening stock';
           const kind = saleLabel || (reference ? 'Missing stock' : opening ? 'Opening stock' : added ? 'Stock added' : 'Stock removed');
           const detail = !saleLabel && !opening ? reason : '';
           const unitLabel = unit ? '<span class="inventory-movement-unit">' + text(unit) + '</span>' : '';
           return '<li data-direction="' + (added ? 'in' : 'out') + '" data-search-text="' +
-            text([name,date,change,movement.balance,unit,reason,reference,kind].join(' ')) +
+            text([name,date,change,movement.balance,unit,reason,reference,kind,transaction].join(' ')) +
             '"><div class="inventory-movement-heading"><div><h4>' + text(name) + '</h4><time datetime="' +
-            text(movement.created_at) + '">' + text(date) + '</time></div><span class="inventory-movement-kind">' +
-            text(kind) + '</span></div><dl><div><dt>Stock change</dt><dd>' + text(change) + unitLabel +
+            text(movement.created_at) + '">' + text(date) + '</time></div><div class="inventory-movement-tags"><span class="inventory-movement-kind">' +
+            text(kind) + '</span>' + (transaction ? '<span class="inventory-sale-reference" aria-label="Sales ID ' + text(transaction) + '">' +
+              text(transaction) + '</span>' : '') + '</div></div><dl><div><dt>Stock change</dt><dd>' + text(change) + unitLabel +
             '</dd></div><div><dt>Balance after</dt><dd>' + text(quantityFormat.format(movement.balance)) + unitLabel +
             '</dd></div></dl>' + (reference ? '<p class="stock-loss-reference">' + text(reference) + '</p>' : '') +
             (detail ? '<p class="inventory-movement-note">' + text(detail) + '</p>' : '') + '</li>';
