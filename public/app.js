@@ -975,6 +975,7 @@ async function staffDashboard() {
   const logout = select('#logout');
   const dashboard = select('#dashboard');
   const identity = select('#identity');
+  const shortcuts = select('#staff-shortcuts');
   const confirmation = select('#staff-confirmation');
   const storageKey = 'bilorb:staff-session:' + config.url;
   const readSession = () => {
@@ -1003,6 +1004,7 @@ async function staffDashboard() {
     logout.hidden = true;
     panel.replaceChildren();
     identity.hidden = true;
+    shortcuts.hidden = true;
     for (const element of identity.querySelectorAll('.staff-identity-initials,.staff-identity-name,.staff-identity-role,.staff-identity-email')) {
       element.textContent = '';
     }
@@ -3611,13 +3613,30 @@ async function staffDashboard() {
     }
   }
 
-  async function navigate(view) {
+  async function navigate(view, formId) {
     menuToggle.setAttribute('aria-expanded','false');
     if (await refreshManagerAccess()) return;
     if (!session || !Array.from(tabs.querySelectorAll('[data-view]')).some((tab) => tab.dataset.view === view)) return;
+    const request = generation + 1;
     await show(view);
-    if (session && current === view) panel.focus();
+    if (!session || request !== generation) return;
+    const target = formId && panel.querySelector('#' + formId);
+    if (target) {
+      const disclosure = target.closest('details');
+      if (disclosure) disclosure.open = true;
+      target.querySelector('[name="name"]').focus({ preventScroll:true });
+      target.scrollIntoView({ block:'center' });
+    } else {
+      panel.focus();
+    }
   }
+
+  shortcuts.addEventListener('click', (event) => {
+    const control = event.target.closest('button[data-shortcut]:not([hidden])');
+    if (!control || shortcuts.hidden) return;
+    if (control.dataset.shortcut === 'menu') void navigate('Menu Management','item');
+    if (control.dataset.shortcut === 'stock') void navigate('Stock Management','add-stock');
+  });
 
   async function openDashboard(account) {
     stopOrderAlerts();
@@ -3642,6 +3661,10 @@ async function staffDashboard() {
     email.textContent = profile.signInEmail || '';
     email.hidden = !profile.signInEmail;
     identity.hidden = false;
+    for (const control of shortcuts.querySelectorAll('[data-shortcut]')) {
+      control.hidden = !managerCan(control.dataset.shortcut);
+    }
+    shortcuts.hidden = !shortcuts.querySelector('button:not([hidden])');
     const daily = ['Dashboard','Attendance','Messages'];
     if (handlesOrders()) daily.push('Table Orders');
     if (handlesSales()) daily.push('Sales');
