@@ -552,6 +552,21 @@
 .staff-content #panel .staff-menu-section form { max-width: none; margin: 0; gap: .85rem; }
 .staff-menu-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: .65rem; }
 .staff-menu-fields > label, .staff-menu-fields > .field { min-width: 0; }
+.staff-menu-form-group {
+  display: grid;
+  min-width: 0;
+  gap: .7rem;
+  margin: 0;
+  padding: .8rem clamp(.7rem, 2vw, 1.15rem) 1rem;
+  border: 1px solid var(--brand-line);
+  border-radius: .65rem;
+}
+.staff-menu-form-group legend { padding-inline: .35rem; font-weight: 750; color: var(--brand-cream); }
+.staff-menu-form-group textarea { width: 100%; resize: vertical; }
+.staff-menu-form-group small { color: var(--brand-muted); }
+#menu-opening-stock { min-width: 0; margin: 0; padding: 0; border: 0; }
+#menu-opening-stock[hidden] { display: none; }
+#menu-opening-stock p { grid-column: 1 / -1; margin: 0; }
 .staff-menu-section :is(select,input:not([type="checkbox"]),.button), .staff-menu-links .button { min-height: 44px; }
 #menu-opening-stock p, #menu-photo-note { color: var(--brand-muted); }
 #menu-cancel { margin-top: .55rem; }

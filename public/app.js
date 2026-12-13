@@ -383,6 +383,10 @@ async function loadWeeklyProgramme() {
   }
 }
 
+const menuGroups = { food:'Food', drinks:'Drinks' };
+const menuGroup = (category) => category.menu_group ??
+  (/^(?:soft drinks|juice|water|cocktails|beer & wine|spirits)$/i.test(category.name.trim()) ? 'drinks' : 'food');
+
 function menuArtwork(category = '') {
   const name = (category ?? '').toLowerCase();
   let artwork = 'menu';
@@ -648,13 +652,14 @@ async function loadGuestMenu() {
       return '';
     };
     const itemsByCategory = new Map();
+    const categoryById = new Map(categories.map(category => [String(category.id),category]));
     const categoryNames = new Map(categories.map(({ id,name }) => [id,name]));
     for (const item of items) {
       const group = itemsByCategory.get(item.category_id);
       if (group) group.push(item);
       else itemsByCategory.set(item.category_id, [item]);
     }
-    const listedCategories = categories.filter(({ id }) => itemsByCategory.has(id));
+    const listedCategories = categories.filter(({ id,merged_into }) => !merged_into && itemsByCategory.has(id));
     if (!listedCategories.length && !tableLabel) {
       menu.innerHTML = '<section class="menu-empty menu-awaiting"><div><h2>Ask us what’s on the menu.</h2>' +
         '<p>Our online menu is being prepared. If you’re at BiLORB, ask your server for today’s food, drinks, and prices.</p>' +
@@ -675,14 +680,11 @@ async function loadGuestMenu() {
       '<div class="menu-controls">' +
       '<div class="menu-search-field"><label for="menu-search">Search food and drinks</label>' +
       '<input id="menu-search" type="search" placeholder="Search food and drinks" autocomplete="off"></div>' +
-      '<nav class="menu-links" aria-label="Filter by category">' +
-      [{ id: 'all', name: 'All items' }, ...listedCategories].map((category) => {
-        const count = category.id === 'all' ? items.length : itemsByCategory.get(category.id).length;
-        return '<button type="button" data-category="' + text(category.id) + '" aria-pressed="' +
-          (category.id === 'all') + '" aria-controls="menu-results">' + text(category.name) +
-          '<span class="menu-category-count" aria-label="' + count +
-          (count === 1 ? ' item' : ' items') + '">' + count + '</span></button>';
-      }).join('') + '</nav></div><p class="menu-summary" role="status"></p><div class="menu-results" id="menu-results"></div>' +
+      '<div class="menu-filter-groups"><nav class="menu-links menu-main-groups" aria-label="Menu groups">' +
+      Object.entries(menuGroups).map(([id,label]) => '<button type="button" data-menu-group="' + id +
+        '" aria-pressed="false" aria-controls="menu-subcategories menu-results">' + label + '</button>').join('') +
+      '</nav><nav id="menu-subcategories" class="menu-links menu-subcategories" aria-label="Menu subcategories"></nav></div>' +
+      '</div><p class="menu-summary" role="status"></p><div class="menu-results" id="menu-results"></div>' +
       (tableLabel ? '<section class="guest-order" aria-labelledby="guest-order-title"><h2 id="guest-order-title" tabindex="-1">Your order</h2>' +
       '<form id="guest-order-form"><p class="guest-order-table">Ordering for <strong>' + text(tableLabel) +
         '</strong></p><ul class="guest-order-items"></ul><p class="guest-order-total"></p><p class="guest-order-unavailable" role="status"></p>' +
@@ -693,13 +695,33 @@ async function loadGuestMenu() {
     const results = select('.menu-results');
     useMenuPhotoFallbacks(results);
     const summary = select('.menu-summary');
-    const filters = select('.menu-links');
-    let active = 'all';
+    const filters = select('.menu-subcategories');
+    const groupButtons = Array.from(menu.querySelectorAll('[data-menu-group]'));
+    const requestedCategory = categoryById.get(new URLSearchParams(location.search).get('category'));
+    const linkedCategory = requestedCategory?.merged_into ? categoryById.get(String(requestedCategory.merged_into)) : requestedCategory;
+    const hasFood = listedCategories.some(category => menuGroup(category) === 'food');
+    let activeGroup = linkedCategory ? menuGroup(linkedCategory) : (hasFood || !listedCategories.length ? 'food' : 'drinks');
+    let active = linkedCategory && itemsByCategory.has(linkedCategory.id) ? String(linkedCategory.id) : 'all';
     const refreshCart = tableLabel ? setupGuestOrder(menu,items,tableToken,tableLabel,availabilityOf) : null;
+    const activeCategories = () => listedCategories.filter(category => menuGroup(category) === activeGroup);
+
+    function renderSubcategories() {
+      const visible = activeCategories();
+      for (const button of groupButtons) button.setAttribute('aria-pressed',String(button.dataset.menuGroup === activeGroup));
+      filters.innerHTML = visible.length ? [
+        { id:'all', name:activeGroup === 'food' ? 'All food' : 'All drinks',
+          count:visible.reduce((sum,category) => sum + itemsByCategory.get(category.id).length,0) },
+        ...visible.map(category => ({ ...category,count:itemsByCategory.get(category.id).length }))
+      ].map(({ id,name,count }) => '<button type="button" data-category="' + text(id) +
+        '" aria-pressed="' + (String(id) === active) + '" aria-controls="menu-results">' + text(name) +
+        '<span class="menu-category-count" aria-label="' + count + (count === 1 ? ' item' : ' items') + '">' +
+        count + '</span></button>').join('') : '';
+      filters.hidden = !visible.length;
+    }
 
     function filterMenu() {
       const query = search.value.trim().toLocaleLowerCase();
-      const matches = listedCategories
+      const matches = activeCategories()
         .filter((category) => active === 'all' || String(category.id) === active)
         .flatMap(({ id,name }) => itemsByCategory.get(id)
           .filter((item) => [item.name,item.description,item.spice_level,item.allergen_notes,name].join(' ').toLocaleLowerCase().includes(query))
@@ -712,7 +734,8 @@ async function loadGuestMenu() {
     const updateMenuPage = paginate(results,'Menu items',(records) => {
       if (!records.length) {
         const query = search.value.trim();
-        const title = query ? 'No items match your search.' : 'Menu items coming soon.';
+        const title = query ? 'No items match your search in ' + menuGroups[activeGroup] + '.' :
+          'No ' + menuGroups[activeGroup].toLowerCase() + ' listed yet.';
         const details = query ? 'Try a different search or select another category.' :
           'Please ask a member of staff for the available items and prices.';
         results.innerHTML = '<div class="menu-empty" role="status"><h2>' + title +
@@ -750,7 +773,7 @@ async function loadGuestMenu() {
 
     function refreshResults() {
       filterMenu();
-      const controls = filters.parentElement;
+      const controls = menu.querySelector('.menu-controls');
       const top = summary.textContent ? summary : results;
       const offset = top.getBoundingClientRect().top - controls.getBoundingClientRect().bottom;
       if (offset < 0) window.scrollBy(0, offset - 12);
@@ -764,18 +787,26 @@ async function loadGuestMenu() {
       const category = event.target.closest('button[data-category]');
       if (category) chooseCategory(category);
     });
+    for (const button of groupButtons) button.addEventListener('click',() => {
+      if (button.dataset.menuGroup === activeGroup) return;
+      activeGroup = button.dataset.menuGroup;
+      active = 'all';
+      renderSubcategories();
+      filters.scrollLeft = 0;
+      refreshResults();
+    });
     results.addEventListener('click', (event) => {
       if (!event.target.closest('[data-clear-menu]')) return;
       search.value = '';
-      chooseCategory(filters.firstElementChild);
+      active = 'all';
+      renderSubcategories();
+      refreshResults();
       filters.scrollLeft = 0;
       search.focus();
     });
     search.addEventListener('input', refreshResults);
-    const linkedCategory = new URLSearchParams(location.search).get('category');
-    const linkedFilter = Array.from(filters.children).find((control) => control.dataset.category === linkedCategory);
-    if (linkedFilter) chooseCategory(linkedFilter);
-    else filterMenu();
+    renderSubcategories();
+    filterMenu();
 
     let availabilityTimer;
     let checkingAvailability = false;
@@ -3211,28 +3242,39 @@ async function staffDashboard() {
       const [categories, items] = await Promise.all([rows('menu_categories','order=id'),rows('menu_items','order=name')]);
       if (request !== generation || !session) return;
       const categoryNames = new Map(categories.map(({ id, name }) => [id, name]));
+      const categoryOptions = Object.entries(menuGroups).map(([group,label]) => {
+        const entries = categories.filter(category => !category.merged_into && menuGroup(category) === group);
+        return entries.length ? '<optgroup label="' + label + '">' +
+          entries.map(({ id,name }) => option(id,name)).join('') + '</optgroup>' : '';
+      });
       panel.innerHTML = '<div class="staff-menu-heading"><div><h2>Menu management</h2>' +
         (admin() ? '<p>Manage menu items, pricing, and what guests can see.</p>' :
           '<p>Add menu items and link their opening stock in one step.</p>') + '</div><div class="staff-menu-links">' +
         '<a class="button" href="/menu/" target="_blank" rel="noopener">View guest menu <span aria-hidden="true">↗</span></a>' +
         '<a class="button" href="/menu-qr.svg" download="bilorb-menu-qr.svg">Download menu QR</a></div></div>' +
-        '<details class="staff-menu-section staff-menu-category"' + (categories.length ? '' : ' open') + '><summary>Add a category</summary>' +
-        form('category',nameField(),'Add category') + '</details>' +
+        '<details class="staff-menu-section staff-menu-category"' + (categories.length ? '' : ' open') + '><summary>Add a subcategory</summary>' +
+        form('category','<div class="staff-menu-fields">' +
+          dropdown('Menu group','menu_group',Object.entries(menuGroups).map(([group,label]) => option(group,label))) +
+          input('Subcategory name','name','maxlength="100" required') + '</div>','Add subcategory') + '</details>' +
         '<section class="staff-menu-section" aria-labelledby="menu-heading"><h3 id="menu-heading">Add a menu item</h3>' + form('item',
-          '<div class="staff-menu-fields">' + dropdown('Category','category_id',categories.map((category) => option(category.id,category.name))) +
-          nameField() + input('Description','description','maxlength="500"') +
+          '<fieldset class="staff-menu-form-group"><legend>Item details</legend><div class="staff-menu-fields">' +
+          nameField() + dropdown('Food or drink subcategory','category_id',categoryOptions) +
+          input('Price (₦)','price','type="number" inputmode="decimal" min="0" max="9999999999.99" step="0.01" required') + '</div>' +
+          '<label>Description (optional)<textarea name="description" maxlength="500" rows="3"></textarea></label>' +
+          input('Item photo (optional)','photo','type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="menu-photo-formats"') +
+          '<small id="menu-photo-formats">JPEG, PNG or WebP, up to 3 MB.</small>' +
+          '<p id="menu-photo-note" hidden></p><label id="menu-photo-remove" class="check" hidden><input name="remove_photo" type="checkbox"> Remove current photo</label></fieldset>' +
+          '<fieldset class="staff-menu-form-group"><legend>Stock &amp; ordering</legend>' +
+          '<fieldset id="menu-opening-stock" class="staff-menu-fields" aria-label="Opening stock">' +
+          dropdown('Stock unit','stock_unit',['Units','Bottles','Cans','Packs','Pieces','Portions'].map((unit) => option(unit,unit))) +
+          input('Quantity on hand','opening_quantity','type="number" inputmode="decimal" min="0" max="999999999.999" step="0.001" value="0" required') +
+          '<p>Each sale deducts one stock unit. If matching stock already exists, enter zero to keep its current balance and unit.</p></fieldset>' +
+          '<label class="check"><input name="ordering_paused" type="checkbox"> Pause table ordering for this item</label></fieldset>' +
+          '<fieldset class="staff-menu-form-group"><legend>Guest menu</legend><div class="staff-menu-fields">' +
           '<label>Spice level<select name="spice_level">' + option('','Unspecified') +
           ['Mild','Medium','Hot','Extra hot'].map((level) => option(level,level)).join('') + '</select></label>' +
-          input('Verified allergen information','allergen_notes','maxlength="240"') +
-          input('Price (NGN)','price','type="number" min="0" max="9999999999.99" step="0.01" required') + '</div>' +
-          '<fieldset id="menu-opening-stock" class="sale-items"><legend>Opening stock</legend><div class="staff-menu-fields">' +
-          dropdown('Stock unit','stock_unit',['Units','Bottles','Cans','Packs','Pieces','Portions'].map((unit) => option(unit,unit))) +
-          input('Quantity on hand','opening_quantity','type="number" inputmode="decimal" min="0" max="999999999.999" step="0.001" value="0" required') + '</div>' +
-          '<p>Each sale deducts one stock unit per item sold. Use zero to keep the current unit and balance if matching inventory already exists.</p></fieldset>' +
-          input('Item photo (optional)','photo','type="file" accept="image/jpeg,image/png,image/webp"') +
-          '<p id="menu-photo-note" hidden></p><label id="menu-photo-remove" class="check" hidden><input name="remove_photo" type="checkbox"> Remove current photo</label>' +
-          '<label class="check"><input name="available" type="checkbox" checked> Show on guest menu</label>' +
-          '<label class="check"><input name="ordering_paused" type="checkbox"> Pause table ordering for this item</label>', 'Save menu item') +
+          input('Verified allergen information (optional)','allergen_notes','maxlength="240"') + '</div>' +
+          '<label class="check"><input name="available" type="checkbox" checked> Show on guest menu</label></fieldset>', 'Save menu item') +
         action('cancel','Cancel edit','id="menu-cancel" hidden') + '</section>' +
         '<section class="staff-menu-section" aria-labelledby="staff-menu-library-title"><h3 id="staff-menu-library-title">Menu items</h3>' +
         (items.length ? '<ul class="menu-management-list staff-menu-items">' + items.map((item) => {
@@ -3251,7 +3293,7 @@ async function staffDashboard() {
           action('delete','Delete',record(item.id)) :
           action('menu-ordering',item.ordering_paused ? 'Resume ordering' : 'Pause ordering',record(item.id))) + '</div></li>';
         }).join('') + '</ul>' : '<p>No menu items yet.</p>') + '</section>';
-      register('category',({ name }) => insert('menu_categories',{ name:name.trim() }),'Category added.');
+      register('category',({ name,menu_group }) => insert('menu_categories',{ name:name.trim(),menu_group }),'Subcategory added.');
       let selected;
       let upload;
       register('item',async ({ photo,remove_photo,stock_unit,opening_quantity,...data }) => {

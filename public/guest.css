@@ -1128,8 +1128,13 @@
     gap: .5rem 1.5rem;
   }
   .menu-content .menu-search-field { grid-area: search; }
-  .menu-content .menu-links { grid-area: filters; }
+  .menu-filter-groups { grid-area: filters; }
 }
+.menu-filter-groups { min-width: 0; display: grid; gap: .35rem; }
+.menu-content .menu-main-groups { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+.menu-content .menu-main-groups button { justify-content: center; }
+.menu-content .menu-subcategories { flex-wrap: nowrap; overflow-x: auto; }
+.menu-content .menu-subcategories[hidden] { display: none; }
 @media(max-width: 440px) {
   [data-page="menu"] { --gutter: 1rem; }
   .menu-content .menu-controls { gap: .45rem; padding-block: .55rem; }
