@@ -1266,7 +1266,9 @@ async function staffDashboard() {
     stock:'Stock management', reports:'Business reports', audit:'Audit trail', menu:'Menu management',
     accounts:'Staff accounts', attendance:'Team attendance history', shortfalls:'Payroll stock shortfalls',
     inventory_purchases:'Inventory purchase costs', daily_profit:'Daily gross profit and margins', stock_losses:'Stock loss reports',
-    cost_history:'Cost price history', stock_counts:'End-of-day stock counts', cash_reconciliation:'Daily cash reconciliation'
+    cost_history:'Cost price history', stock_counts:'End-of-day stock counts', cash_reconciliation:'Daily cash reconciliation',
+    day_close:'Close business days', operating_expenses:'Operating expenses',
+    supplier_balances:'Supplier balances and payments', purchase_corrections:'Purchase corrections'
   };
   const managementViews = {
     'Weekly Programme':'programme', Gallery:'gallery', 'Team Updates':'team', 'Waitstaff Roster':'roster',
@@ -1275,7 +1277,8 @@ async function staffDashboard() {
   };
   const managerCan = (permission) => admin() ||
     (manager() && !profile.manager_access_revoked?.includes(permission));
-  const financialReportPermissions = ['inventory_purchases','daily_profit','stock_losses','cost_history','stock_counts','cash_reconciliation'];
+  const financialReportPermissions = ['inventory_purchases','daily_profit','stock_losses','cost_history','stock_counts','cash_reconciliation',
+    'day_close','operating_expenses','supplier_balances','purchase_corrections'];
   const canViewBusinessReports = () => managerCan('reports') || financialReportPermissions.some(managerCan);
   const admin = () => profile.role === 'admin';
   const job = () => jobWorkspaces[profile.role] || jobWorkspaces.staff;
@@ -2917,6 +2920,7 @@ async function staffDashboard() {
       const financialReports = [
         ['inventory_purchases','Inventory purchases','inventory_purchases_report'],
         ['daily_profit','Daily gross profit','daily_profit_report'],
+        ['operating_expenses','Operating expense activity','operating_expenses_report'],
         ['stock_losses','Stock losses','stock_losses_report'],
         ['cost_history','Cost price history','inventory_cost_history_report']
       ].filter(([permission]) => managerCan(permission));
@@ -2924,6 +2928,10 @@ async function staffDashboard() {
       const canCountStock = managerCan('stock_counts');
       const canReviewCounts = canCountStock && managerCan('stock');
       const canReconcileCash = managerCan('cash_reconciliation');
+      const canCloseDay = managerCan('day_close');
+      const canManageExpenses = managerCan('operating_expenses');
+      const canManageSupplierBalances = managerCan('supplier_balances');
+      const canCorrectPurchases = managerCan('purchase_corrections');
       const people = canViewOperations ? await rows('staff_profiles','select=id,name,role,status&order=name,id') : [];
       if (request !== generation || !session) return;
       const peopleById = new Map(people.map((person) => [person.id,person]));
@@ -2947,6 +2955,8 @@ async function staffDashboard() {
       };
       const totalLabel = (label,value) => '<dl class="report-metrics"><div><dt>' + label +
         '</dt><dd>' + text(value) + '</dd></div></dl>';
+      const paymentOptions = ['Cash','Transfer','POS','Other'].map(method => option(method,method));
+      const amountAttributes = 'type="number" min="0.01" max="9999999999.99" step="0.01" inputmode="decimal" required';
       const metricColumns = ['Net sales (NGN)','Recorded sales','Voided sales','Confirmed reservations','Staff shifts started'];
       const staffColumns = ['Sales served','Served sales value (NGN)','Sales recorded','Recorded sales value (NGN)',
         'Associated voids','Shifts started','Completed shift hours','Work log entries'];
@@ -2958,6 +2968,40 @@ async function staffDashboard() {
       const staffLabel = ({ name,role,status }) => name + ' · ' + (jobWorkspaces[role]?.label || role) +
         (status && status !== 'active' ? ' · ' + status : '');
       panel.innerHTML = '<div class="report-heading"><div><h2>Business reports</h2><p>Review business activity by Ibadan date.</p></div></div>' +
+        (canCloseDay ? '<section class="report-setup" aria-labelledby="business-day-close-heading"><h3 id="business-day-close-heading">End-of-day close</h3>' +
+          '<p>Review payments, cash, stock counts, and the open service queue before signing off.</p>' +
+          form('business-day-close-form',dateField('Ibadan business date','day_to_check') +
+            '<div id="business-day-close-results" aria-live="polite"></div>' +
+            '<label id="business-day-close-note">Close note<textarea name="reason" rows="2" maxlength="300"></textarea></label>',
+          'Close business day') + '<p id="business-day-close-status" class="status" role="status"></p></section>' : '') +
+        (canManageExpenses ? '<section class="report-setup" aria-labelledby="expense-entry-heading"><h3 id="expense-entry-heading">Operating expenses</h3>' +
+          '<p>Record non-inventory costs such as fuel, rent and utilities. Review the totals below in Operating expense activity.</p>' +
+          form('expense-entry','<div class="staff-menu-fields">' + dateField('Expense date','expense_day') +
+            dropdown('Expense category','expense_category',['Rent','Utilities','Fuel','Maintenance','Cleaning','Supplies','Other'].map(label => option(label,label))) +
+            input('Amount (₦)','expense_amount',amountAttributes) + dropdown('Payment method','payment_method',paymentOptions,'expense-payment') +
+            '</div>' + input('Description','expense_description','maxlength="300" required'),'Record expense') +
+          '<p id="expense-entry-status" class="status" role="status"></p>' +
+          '<details class="count-review"><summary>Void an expense</summary><p>Run the date-range report below to select an expense from an open day.</p>' +
+          form('expense-void',dropdown('Expense','expense_key',[],'expense-to-void') +
+            input('Reason for voiding','reason','maxlength="300" required'),'Void expense') +
+          '<p id="expense-void-status" class="status" role="status"></p></details></section>' : '') +
+        (canManageSupplierBalances ? '<section class="report-setup" aria-labelledby="supplier-balance-heading"><h3 id="supplier-balance-heading">Supplier balances</h3>' +
+          '<div id="supplier-balance-results"></div><details class="count-review"><summary>Update a supplier invoice</summary>' +
+          dropdown('Supplier invoice','supplier_invoice_picker',[],'supplier-invoice-picker') +
+          '<div id="supplier-invoice-details"></div><div id="supplier-invoice-tools" hidden>' +
+          form('supplier-due-form',input('Due date (optional)','due_on','type="date"'),'Save due date') +
+          form('supplier-payment-form','<div class="staff-menu-fields">' + dateField('Payment date','payment_day') +
+            input('Payment amount (₦)','paid_amount',amountAttributes) +
+            dropdown('Payment method','payment_method',paymentOptions,'supplier-payment-method') + '</div>' +
+            input('Payment reference (optional)','payment_reference','maxlength="120"'),'Record supplier payment') +
+          '</div><p id="supplier-balance-status" class="status" role="status"></p></details></section>' : '') +
+        (canCorrectPurchases ? '<section class="report-setup" aria-labelledby="purchase-corrections-heading"><h3 id="purchase-corrections-heading">Purchase corrections</h3>' +
+          '<p>Reverse an incorrect or duplicate supplier invoice. The original purchase stays in history, and the full received quantity is removed from available stock.</p>' +
+          '<div id="purchase-corrections-results"></div><details class="count-review"><summary>Reverse a supplier invoice</summary>' +
+          form('purchase-reversal-form',dropdown('Unpaid supplier invoice','invoice_key',[],'invoice-to-reverse') +
+            '<div id="purchase-reversal-lines"></div>' +
+            '<label>Correction reason<textarea name="correction_reason" rows="2" maxlength="300" required></textarea></label>',
+          'Reverse invoice') + '<p id="purchase-corrections-status" class="status" role="status"></p></details></section>' : '') +
         (showMissingCosts ? '<section class="report-setup" aria-labelledby="missing-cost-heading"><h3 id="missing-cost-heading">Missing stock costs</h3>' +
           '<p>Set costs on the items below so future sales can be included in gross profit.</p><div id="missing-cost-results"></div></section>' : '') +
         (canCountStock ? '<section class="report-setup" aria-labelledby="stock-count-heading"><h3 id="stock-count-heading">End-of-day stock count</h3>' +
@@ -2967,7 +3011,7 @@ async function staffDashboard() {
             '<div id="stock-count-inputs"></div>','Submit count for review') +
           '<p id="stock-count-status" class="status" role="status"></p><h4>Recent counts</h4><div id="stock-count-history"></div></section>' : '') +
         (canReconcileCash ? '<section class="report-setup" aria-labelledby="cash-reconciliation-heading"><h3 id="cash-reconciliation-heading">Daily cash reconciliation</h3>' +
-          '<p>Compare the counted drawer cash with opening cash, recorded cash sales, and cash added or removed.</p>' +
+          '<p>Compare the counted drawer cash with opening cash and recorded cash sales. Include expenses or supplier payments taken from the drawer in cash removed.</p>' +
           form('cash-reconcile',dateField('Ibadan business date','day_to_check') + '<div class="staff-menu-fields">' +
             ['Opening float','Cash added outside sales','Cash removed','Cash counted'].map((label,index) =>
               input(label + ' (₦)',['opening','added','removed','cash_counted'][index],
@@ -2998,21 +3042,30 @@ async function staffDashboard() {
           input('From','start_day','type="date" value="' + today.slice(0,8) + '01" required') +
           input('To','end_day','type="date" value="' + today + '" required') +
           '</div>','Run report') + '</section><div id="report-results"></div>' : '');
+      let refreshFinancialReports;
       const financeForm = select('#inventory-report-dates');
       if (financeForm) {
         const reportStatus = select('#inventory-report-status');
+        let reportLoad = 0;
         async function showFinancialReports({ start_day,end_day }) {
           if (start_day > end_day) throw new Error('Choose an end date on or after the start date.');
+          const load = ++reportLoad;
           const range = { start_day,end_day };
           await Promise.all(financialReports.map(async ([permission,title,method]) => {
             const output = select('#' + permission + '-results');
             output.textContent = 'Loading…';
             try {
               const report = await rpc(method,range);
-              if (request !== generation || !session) return;
+              if (request !== generation || load !== reportLoad || !session) return;
               if (permission === 'inventory_purchases') {
                 output.innerHTML = totalLabel('Total recorded purchases',money.format(report.total)) +
                   '<p class="report-note">Purchases appear on the date they were recorded. Opening stock and adjustments are excluded.</p>';
+                if (report.corrections?.length) {
+                  output.insertAdjacentHTML('beforeend',totalLabel('Purchases less corrections in this period',
+                    money.format(Number(report.total) - Number(report.correction_total))) + '<h4>Purchase corrections</h4>');
+                  reportTable(output,'Purchase corrections',['Business date','Supplier','Invoice','Reason','Amount reversed'],
+                    report.corrections.map(entry => [dateText(entry.business_day),entry.supplier,entry.reference,entry.reason,cost(entry.total)]));
+                }
                 if (report.invoices?.length) {
                   output.insertAdjacentHTML('beforeend','<h4>Supplier invoices</h4>');
                   reportTable(output,'Supplier invoices',['Recorded (Ibadan)','Supplier','Invoice','Items','Total'],
@@ -3029,6 +3082,15 @@ async function staffDashboard() {
                 reportTable(output,title,['Business date','Net sales','Stock cost','Gross profit','Margin','Sales missing costs'],
                   report.map(day => [dateText(day.day),cost(day.revenue),cost(day.cost),cost(day.profit),
                     day.margin == null ? 'Unavailable' : number.format(day.margin) + '%',number.format(day.missing_cost_sales)]));
+              } else if (permission === 'operating_expenses') {
+                output.innerHTML = totalLabel('Total operating expenses',money.format(report.total)) +
+                  '<p class="report-note">These costs are shown separately from gross profit. Voided expenses stay in the history.</p>';
+                reportTable(output,title,['Date','Category','Description','Payment','Amount','Recorded by','Status'],
+                  report.entries.map(entry => [dateText(entry.business_day),entry.category,entry.description,entry.payment,cost(entry.amount),
+                    entry.recorded_by,entry.voided_at ? 'Voided by ' + entry.voided_by + ' · ' + entry.void_reason : entry.day_closed ? 'Day closed' : 'Recorded']));
+                const picker = select('#expense-to-void');
+                picker.innerHTML = option('','Select an expense') + report.entries.filter(entry => !entry.voided_at && !entry.day_closed)
+                  .map(entry => option(entry.id,dateText(entry.business_day) + ' · ' + entry.description + ' · ' + cost(entry.amount))).join('');
               } else if (permission === 'stock_losses') {
                 output.innerHTML = totalLabel('Estimated value of losses with known costs',money.format(report.known_cost)) +
                   '<p class="report-note">' + text(number.format(report.missing_cost_count)) +
@@ -3043,12 +3105,225 @@ async function staffDashboard() {
                     cost(entry.old_cost),cost(entry.new_cost),entry.source,entry.changed_by]));
               }
             } catch (error) {
-              if (request === generation && session) output.textContent = error.message;
+              if (request === generation && load === reportLoad && session) output.textContent = error.message;
             }
           }));
         }
         submit(financeForm,reportStatus,showFinancialReports);
-        void showFinancialReports(Object.fromEntries(new FormData(financeForm)));
+        refreshFinancialReports = () => showFinancialReports(Object.fromEntries(new FormData(financeForm)));
+        void refreshFinancialReports().catch(error => { if (request === generation && session) reportStatus.textContent = error.message; });
+      }
+      if (canCloseDay) {
+        const dayForm = select('#business-day-close-form');
+        const dayField = dayForm.elements.day_to_check;
+        const dayResults = select('#business-day-close-results');
+        const dayStatus = select('#business-day-close-status');
+        const noteLabel = select('#business-day-close-note');
+        const submitDay = dayForm.querySelector('[type="submit"]');
+        let dayState;
+        let dayRequest = 0;
+        function showDayAction() {
+          const canAct = Boolean(dayState) && (dayState.status === 'open' || admin());
+          submitDay.hidden = noteLabel.hidden = !canAct;
+          if (!canAct) return;
+          const reopening = dayState.status === 'closed';
+          noteLabel.firstChild.textContent = reopening ? 'Reason for reopening' : 'Close note';
+          dayForm.elements.reason.required = reopening;
+          submitDay.textContent = reopening ? 'Reopen business day' : 'Close business day';
+        }
+        async function loadBusinessDay() {
+          const load = ++dayRequest;
+          dayState = undefined;
+          showDayAction();
+          dayResults.textContent = 'Loading the business day…';
+          if (!dayField.value) {
+            dayResults.textContent = 'Select an Ibadan business date.';
+            return;
+          }
+          try {
+            const result = await rpc('business_day_close_report',{ day_to_check:dayField.value });
+            if (request !== generation || load !== dayRequest || !session) return;
+            dayState = result;
+            const summary = result.summary;
+            const cash = summary.cash;
+            dayResults.innerHTML = '<p><strong>' + (result.status === 'closed' ? 'Day closed · Saved sign-off' : 'Day open') +
+              '</strong></p><dl class="report-metrics">' + [
+                ['Net sales',cost(summary.sales_total)],
+                ...['Cash','Transfer','POS','Other'].map(method => [method,cost(summary.payments[method] ?? 0)]),
+                ['Cash over / short',cash ? cost(cash.variance) : 'Awaiting reconciliation'],
+                ['Pending stock counts',summary.pending_counts],
+                ['Stock losses',summary.stock_losses],
+                ['Open orders',summary.open_orders],['Outstanding bills',summary.unresolved_bills]
+              ].map(([label,value]) => '<div><dt>' + label + '</dt><dd>' + text(value) + '</dd></div>').join('') + '</dl>' +
+              (cash && Number(cash.cash_sales) !== Number(summary.payments.Cash ?? 0)
+                ? '<p class="report-note">Recorded cash sales changed after the last reconciliation.</p>' : '') +
+              (result.events.length ? '<details class="count-review"><summary>Close history</summary>' +
+                table(['Action','Recorded (Ibadan)','By','Note'],result.events.map(entry =>
+                  [entry.event === 'closed' ? 'Closed' : 'Reopened',moment.format(new Date(entry.recorded_at)),
+                    entry.actor,entry.note || '—'].map(text))) + '</details>' : '');
+            showDayAction();
+          } catch (error) {
+            if (request === generation && load === dayRequest && session) dayResults.textContent = error.message;
+          }
+        }
+        dayField.addEventListener('change',() => {
+          dayForm.elements.reason.value = '';
+          dayStatus.textContent = '';
+          void loadBusinessDay();
+        });
+        submit(dayForm,dayStatus,async ({ day_to_check,reason }) => {
+          if (!dayState) return;
+          const reopening = dayState.status === 'closed';
+          if (reopening && !admin()) return;
+          if (!await confirmAction(reopening ? 'Reopen this business day?' : 'Close this business day?',
+            reopening ? 'Financial entries can be recorded against this date again.' :
+              'The sign-off will be saved and financial entries for this date will be locked until an administrator reopens it.',
+            reopening ? 'Reopen day' : 'Close day')) return;
+          await rpc('set_business_day_close',{ day_to_check,decision:reopening ? 'reopened' : 'closed',reason });
+          if (request !== generation || !session) return;
+          if (dayField.value === day_to_check) dayForm.elements.reason.value = '';
+          dayStatus.textContent = reopening ? 'Business day reopened.' : 'Business day closed.';
+          await loadBusinessDay();
+          if (canManageExpenses) await refreshFinancialReports();
+        });
+        void loadBusinessDay();
+      }
+      if (canManageExpenses) {
+        const expenseForm = select('#expense-entry');
+        const expenseStatus = select('#expense-entry-status');
+        const voidForm = select('#expense-void');
+        const voidStatus = select('#expense-void-status');
+        let expenseKey = crypto.randomUUID();
+        submit(expenseForm,expenseStatus,async data => {
+          await rpc('record_operating_expense',{ ...data,expense_key:expenseKey });
+          if (request !== generation || !session) return;
+          expenseKey = crypto.randomUUID();
+          expenseForm.reset();
+          expenseForm.elements.expense_day.value = data.expense_day;
+          expenseStatus.textContent = 'Operating expense recorded.';
+          await refreshFinancialReports();
+        });
+        submit(voidForm,voidStatus,async data => {
+          if (!await confirmAction('Void this expense?','The original expense and void reason will stay in the report history.','Void expense')) return;
+          await rpc('void_operating_expense',data);
+          if (request !== generation || !session) return;
+          voidForm.reset();
+          voidStatus.textContent = 'Expense voided.';
+          await refreshFinancialReports();
+        });
+      }
+      let refreshSupplierBalances;
+      let refreshPurchaseCorrections;
+      if (canManageSupplierBalances) {
+        const balances = select('#supplier-balance-results');
+        const picker = select('#supplier-invoice-picker');
+        const details = select('#supplier-invoice-details');
+        const tools = select('#supplier-invoice-tools');
+        const dueForm = select('#supplier-due-form');
+        const paymentForm = select('#supplier-payment-form');
+        const supplierStatus = select('#supplier-balance-status');
+        let invoices = [];
+        let paymentKey = crypto.randomUUID();
+        function showSupplierInvoice() {
+          const invoice = invoices.find(row => row.id === picker.value);
+          tools.hidden = !invoice || invoice.status === 'Reversed';
+          details.replaceChildren();
+          if (!invoice) return;
+          dueForm.elements.due_on.value = invoice.due_date ?? '';
+          paymentForm.hidden = Number(invoice.balance) <= 0;
+          details.innerHTML = totalLabel(invoice.status + ' · Outstanding',cost(invoice.balance));
+          if (invoice.payments.length) reportTable(details,'Recorded supplier payments',['Date','Amount','Method','Reference'],
+            invoice.payments.map(payment => [dateText(payment.day),cost(payment.amount),payment.payment,payment.reference || '—']));
+        }
+        refreshSupplierBalances = async () => {
+          try {
+            const report = await rpc('supplier_balances_report',{});
+            if (request !== generation || !session) return;
+            const previous = picker.value;
+            invoices = report.invoices;
+            balances.innerHTML = totalLabel('Outstanding supplier balance',cost(report.outstanding));
+            reportTable(balances,'Supplier balances',['Supplier','Invoice','Due date','Total','Paid','Outstanding','Status'],
+              invoices.map(invoice => [invoice.supplier,invoice.reference,invoice.due_date ? dateText(invoice.due_date) : '—',
+                cost(invoice.total),cost(invoice.paid),cost(invoice.balance),invoice.status]));
+            picker.innerHTML = option('','Select a supplier invoice') + invoices.map(invoice =>
+              option(invoice.id,invoice.supplier + ' · ' + invoice.reference + ' · ' + invoice.status)).join('');
+            if (invoices.some(invoice => invoice.id === previous)) picker.value = previous;
+            showSupplierInvoice();
+          } catch (error) {
+            if (request === generation && session) balances.textContent = error.message;
+          }
+        };
+        picker.addEventListener('change',() => {
+          paymentKey = crypto.randomUUID();
+          paymentForm.reset();
+          supplierStatus.textContent = '';
+          showSupplierInvoice();
+        });
+        submit(dueForm,supplierStatus,async ({ due_on }) => {
+          if (!picker.value) throw new Error('Choose a supplier invoice.');
+          await rpc('set_supplier_invoice_due_date',{ invoice_key:picker.value,due_on:due_on || null });
+          if (request !== generation || !session) return;
+          supplierStatus.textContent = 'Invoice due date updated.';
+          await refreshSupplierBalances();
+        });
+        submit(paymentForm,supplierStatus,async data => {
+          if (!picker.value) throw new Error('Choose a supplier invoice.');
+          const key = paymentKey;
+          await rpc('record_supplier_payment',{ ...data,invoice_key:picker.value,payment_key:key });
+          if (request !== generation || !session) return;
+          if (paymentKey === key) {
+            paymentKey = crypto.randomUUID();
+            paymentForm.reset();
+          }
+          supplierStatus.textContent = 'Supplier payment recorded.';
+          await Promise.all([refreshSupplierBalances(),refreshPurchaseCorrections?.()]);
+        });
+        balances.textContent = 'Loading supplier balances…';
+        void refreshSupplierBalances();
+      }
+      if (canCorrectPurchases) {
+        const corrections = select('#purchase-corrections-results');
+        const reversalForm = select('#purchase-reversal-form');
+        const picker = reversalForm.elements.invoice_key;
+        const reversalLines = select('#purchase-reversal-lines');
+        const reversalStatus = select('#purchase-corrections-status');
+        let invoices = [];
+        function showReversalLines() {
+          const invoice = invoices.find(row => row.id === picker.value);
+          reversalForm.querySelector('[type="submit"]').disabled = !invoice || invoice.has_payments || Boolean(invoice.reversed_at);
+          reversalLines.innerHTML = invoice ? table(['Stock item','Quantity to remove','Unit'],
+            invoice.items.map(line => [line.item,number.format(line.quantity),line.unit].map(text))) : '';
+        }
+        refreshPurchaseCorrections = async () => {
+          try {
+            const entries = await rpc('purchase_corrections_report',{});
+            if (request !== generation || !session) return;
+            const previous = picker.value;
+            invoices = entries;
+            const reversible = invoices.filter(invoice => !invoice.has_payments && !invoice.reversed_at);
+            picker.innerHTML = option('','Select an unpaid invoice') + reversible.map(invoice =>
+              option(invoice.id,invoice.supplier + ' · ' + invoice.reference)).join('');
+            if (reversible.some(invoice => invoice.id === previous)) picker.value = previous;
+            showReversalLines();
+            corrections.innerHTML = '<p class="report-note">Invoices with recorded payments require a separate supplier credit or refund.</p>';
+            reportTable(corrections,'Purchase correction history',['Reversed (Ibadan)','Supplier','Invoice','By','Reason'],
+              invoices.filter(invoice => invoice.reversed_at).map(invoice => [moment.format(new Date(invoice.reversed_at)),
+                invoice.supplier,invoice.reference,invoice.reversed_by,invoice.reason]));
+          } catch (error) {
+            if (request === generation && session) corrections.textContent = error.message;
+          }
+        };
+        picker.addEventListener('change',showReversalLines);
+        submit(reversalForm,reversalStatus,async data => {
+          if (!await confirmAction('Reverse this invoice?','This will remove its full quantity from inventory. The original invoice and correction reason will stay in history.','Reverse invoice')) return;
+          await rpc('reverse_inventory_invoice',data);
+          if (request !== generation || !session) return;
+          reversalForm.reset();
+          reversalStatus.textContent = 'Invoice reversed and inventory updated.';
+          await Promise.all([refreshPurchaseCorrections(),refreshSupplierBalances?.(),refreshFinancialReports?.()]);
+        });
+        showReversalLines();
+        void refreshPurchaseCorrections();
       }
       if (showMissingCosts) {
         const missing = select('#missing-cost-results');
@@ -4301,7 +4576,7 @@ async function staffDashboard() {
       'Table Orders':'guest orders table QR code scan',
       'Weekly Programme':'events schedule', Gallery:'photos captions', 'Team Updates':'staff handovers activity work logs',
       'Waitstaff Roster':'register server waiter waitress table service', 'Stock Management':'inventory stock goods quantities purchases',
-      'Business Reports':'revenue staff performance csv inventory purchases daily gross profit margins stock losses',
+      'Business Reports':'revenue staff performance csv inventory purchases daily gross profit margins stock losses close day operating expenses supplier balances invoice corrections',
       'Audit Trail':'changes history audit log', 'Menu Management':'food drinks prices items categories qr',
       'Menu Welcome':'audio spoken greeting voice qr', 'Homepage Editor':'public display featured content announcements',
       'Homepage Slideshow':'hero header slideshow pictures', 'Staff Accounts':'access team roster job roles permissions',
