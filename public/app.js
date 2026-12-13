@@ -677,7 +677,7 @@ async function loadGuestMenu() {
       '<h2 id="guest-tracker-title" tabindex="-1">Order updates · ' + text(tableLabel) +
       '</h2><ul aria-live="polite"></ul><p></p></section>' :
       tableToken ? '<p role="status">This table code is unavailable. Ask a staff member for help ordering.</p>' : '') +
-      '<div class="menu-controls">' +
+      '<div class="menu-controls-start" aria-hidden="true"></div><div class="menu-controls">' +
       '<div class="menu-search-field"><label for="menu-search">Search food and drinks</label>' +
       '<input id="menu-search" type="search" placeholder="Search food and drinks" autocomplete="off"></div>' +
       '<div class="menu-filter-groups"><nav class="menu-links menu-main-groups" aria-label="Menu groups">' +
@@ -692,6 +692,38 @@ async function loadGuestMenu() {
       (tableLabel ? '<p class="guest-order-status" role="status"></p>' : '');
 
     const search = select('#menu-search');
+    const controls = menu.querySelector('.menu-controls');
+    const controlsStart = menu.querySelector('.menu-controls-start');
+    const tableBanner = menu.querySelector('.table-order-banner');
+    const syncControls = () => {
+      menu.style.setProperty('--menu-controls-height', controls.offsetHeight + 'px');
+      if (tableBanner) menu.style.setProperty('--table-banner-height', tableBanner.offsetHeight + 'px');
+    };
+    const controlsObserver = new ResizeObserver(syncControls);
+    controlsObserver.observe(controls);
+    if (tableBanner) controlsObserver.observe(tableBanner);
+    syncControls();
+
+    let swipeStart;
+    controls.addEventListener('touchstart', (event) => {
+      swipeStart = undefined;
+      if (event.touches.length !== 1 || event.target.closest('input')) return;
+      const inset = parseFloat(getComputedStyle(controls).top);
+      if (controlsStart.getBoundingClientRect().top >= inset - 2) return;
+      const { clientX,clientY } = event.touches[0];
+      swipeStart = { clientX,clientY,inset };
+    },{ passive:true });
+    controls.addEventListener('touchcancel', () => { swipeStart = undefined; },{ passive:true });
+    controls.addEventListener('touchend', (event) => {
+      const start = swipeStart;
+      swipeStart = undefined;
+      if (!start || event.touches.length || event.changedTouches.length !== 1) return;
+      const { clientX,clientY } = event.changedTouches[0];
+      const vertical = clientY - start.clientY;
+      if (vertical < 48 || vertical < 1.5 * Math.abs(clientX - start.clientX)) return;
+      const distance = controlsStart.getBoundingClientRect().top - start.inset;
+      if (distance < 0) window.scrollBy({ top:distance - 12,behavior:'instant' });
+    },{ passive:true });
     const results = select('.menu-results');
     useMenuPhotoFallbacks(results);
     const summary = select('.menu-summary');
@@ -774,8 +806,6 @@ async function loadGuestMenu() {
 
     function refreshResults() {
       filterMenu();
-      if (!matchMedia('(min-width: 741px)').matches || tableLabel) return;
-      const controls = menu.querySelector('.menu-controls');
       const top = summary.textContent ? summary : results;
       const offset = top.getBoundingClientRect().top - controls.getBoundingClientRect().bottom;
       if (offset < 0) window.scrollBy(0, offset - 12);
