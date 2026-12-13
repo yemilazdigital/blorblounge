@@ -974,6 +974,7 @@ async function staffDashboard() {
   const sectionSearchStatus = select('#team-search-status');
   const logout = select('#logout');
   const dashboard = select('#dashboard');
+  const identity = select('#identity');
   const confirmation = select('#staff-confirmation');
   const storageKey = 'bilorb:staff-session:' + config.url;
   const readSession = () => {
@@ -1001,7 +1002,10 @@ async function staffDashboard() {
     dashboard.hidden = true;
     logout.hidden = true;
     panel.replaceChildren();
-    select('#identity').textContent = '';
+    identity.hidden = true;
+    for (const element of identity.querySelectorAll('.staff-identity-initials,.staff-identity-name,.staff-identity-role,.staff-identity-email')) {
+      element.textContent = '';
+    }
     status.textContent = message;
   }
 
@@ -3628,7 +3632,15 @@ async function staffDashboard() {
     logout.hidden = false;
     dashboard.hidden = false;
     menuToggle.setAttribute('aria-expanded','false');
-    select('#identity').textContent = profile.name + ' · ' + job().label;
+    const initials = profile.name.trim().split(/\s+/u).slice(0,2)
+      .map((word) => Array.from(word)[0] ?? '').join('').toLocaleUpperCase();
+    identity.querySelector('.staff-identity-initials').textContent = initials;
+    identity.querySelector('.staff-identity-name').textContent = profile.name;
+    identity.querySelector('.staff-identity-role').textContent = job().label;
+    const email = identity.querySelector('.staff-identity-email');
+    email.textContent = profile.signInEmail || '';
+    email.hidden = !profile.signInEmail;
+    identity.hidden = false;
     const daily = ['Dashboard','Attendance','Messages'];
     if (handlesOrders()) daily.push('Table Orders');
     if (handlesSales()) daily.push('Sales');
@@ -3694,7 +3706,7 @@ async function staffDashboard() {
       if (!session || profile !== account) return true;
       if (updated && (updated.manager_access_enabled !== account.manager_access_enabled ||
         String(updated.manager_access_revoked) !== String(account.manager_access_revoked))) {
-        await openDashboard(updated);
+        await openDashboard({ ...updated, signInEmail:account.signInEmail });
         status.textContent = 'Your manager permissions have changed.';
         return true;
       }
@@ -3715,7 +3727,16 @@ async function staffDashboard() {
       error.inactiveStaff = true;
       throw error;
     }
-    return account;
+    let signInEmail = auth.user.email;
+    if (!signInEmail) {
+      try {
+        const user = await api('/auth/v1/user',{ token:auth.access_token });
+        if (user?.id === auth.user.id) signInEmail = user.email;
+      } catch (error) {
+        console.warn('Could not load the signed-in email.',error.message);
+      }
+    }
+    return { ...account, signInEmail };
   }
 
   submit(login,status,async ({ email,password }) => {

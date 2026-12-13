@@ -7,8 +7,8 @@
   <title>BiLORB Team Portal</title>
   <link rel="icon" type="image/svg+xml" href="/bilorb-mark.svg">
   <link rel="stylesheet" href="/style.css?v=20261211-pos-laptop">
-  <link rel="stylesheet" id="staff-styles" href="/staff.css?v=20261213-confirmations">
-  <script type="module" src="/app.js?v=20261213-confirmations"></script>
+  <link rel="stylesheet" id="staff-styles" href="/staff.css?v=20261213-account-panel">
+  <script type="module" src="/app.js?v=20261213-account-panel"></script>
 </head>
 <body data-page="staff">
   <a class="staff-skip" href="#main">Skip to content</a>
@@ -23,7 +23,18 @@
   </header>
   <main id="main">
     <div class="page-heading staff-banner">
-      <div><p class="label"><span class="brand-name-case">BiLORB</span> Operations</p><h1>Team Portal</h1><p class="staff-login-intro">Access your shifts, sales, and team tools.</p><p id="identity"></p></div>
+      <div class="staff-banner-copy">
+        <p class="label"><span class="brand-name-case">BiLORB</span> Operations</p>
+        <h1>Team Portal</h1>
+        <p class="staff-login-intro">Access your shifts, sales, and team tools.</p>
+        <section id="identity" class="staff-identity-card" aria-label="Signed-in account" hidden>
+          <span class="staff-identity-initials" aria-hidden="true"></span>
+          <div class="staff-identity-details">
+            <div class="staff-identity-heading"><strong class="staff-identity-name"></strong><span class="staff-identity-role"></span></div>
+            <p class="staff-identity-email" hidden></p>
+          </div>
+        </section>
+      </div>
       <span class="staff-banner-mark"><img src="/bilorb-mark.svg" width="122" height="122" alt=""></span>
     </div>
     <div class="section staff-content">

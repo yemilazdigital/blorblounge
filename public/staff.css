@@ -452,8 +452,47 @@
   background: #052f3b70;
 }
 .staff-banner img { filter: brightness(1.38); }
-#identity:empty { display: none; }
-#identity { margin-bottom: 0; color: #f7f3e7; }
+.staff-banner-copy { min-width: 0; }
+.staff-identity-card {
+  display: flex;
+  align-items: center;
+  gap: clamp(.6rem, 2vw, .9rem);
+  width: fit-content;
+  max-width: 100%;
+  margin-top: .85rem;
+  padding: .65rem .85rem;
+  border: 1px solid #78bcc77d;
+  border-radius: .75rem;
+  background: #0d343e;
+  color: #f6f2e7;
+  box-shadow: 0 .4rem 1.4rem #051e2633;
+}
+.staff-identity-initials {
+  display: grid;
+  flex: 0 0 2.5rem;
+  height: 2.5rem;
+  place-items: center;
+  border-radius: .5rem;
+  background: #c1edf0;
+  color: #113942;
+  font-weight: 800;
+}
+.staff-identity-details { min-width: 0; overflow-wrap: anywhere; }
+.staff-identity-heading { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .55rem; }
+.staff-identity-heading strong { font-size: 1rem; line-height: 1.3; }
+.staff-identity-role {
+  padding: .13rem .5rem;
+  border: 1px solid #69b4c180;
+  border-radius: 1rem;
+  background: #174d58;
+  color: #c4eff2;
+  font-size: .73rem;
+  font-weight: 750;
+}
+.staff-identity-card .staff-identity-email { margin: .15rem 0 0; color: #d1e7e8; font-size: .875rem; line-height: 1.4; }
+@media (max-width: 520px) {
+  .staff-banner:has(.staff-identity-card:not([hidden])) .staff-banner-mark { display: none; }
+}
 .staff-content { padding: clamp(1.25rem, 4vw, 3.5rem) clamp(1rem, 6vw, 6rem); }
 .staff-content .login, .staff-content #panel {
   border: 1px solid var(--brand-line);
