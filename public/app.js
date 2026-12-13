@@ -145,6 +145,11 @@ function movementSale(reason) {
 const publishedImage = (bucket,name) => validImageName.test(name ?? '') ?
   config.url + featureMedia + '/public/' + bucket + '/' + name : '';
 const publicMenuRows = (query) => rows('menu_items',query,{ token:null, cache:'no-store' });
+async function publicStockPhotos() {
+  const photos = await rpc('public_menu_stock_photos',{}, { token:null, cache:'no-store' });
+  return new Map(photos.map(({ id,photo_path }) => [String(id),
+    '/api/menu-stock-photo?item=' + encodeURIComponent(id) + '&photo=' + encodeURIComponent(photo_path)]));
+}
 const builtInHeroPhotos = [
   'bilorb-mural.jpg','story-bilorb-exterior.jpg','cocktail.webp','table-spread.webp','lounge-evening.webp','snooker-room.webp',
   'hero-suya.jpg','hero-mocktail.jpg'
@@ -361,11 +366,14 @@ function menuArtwork(category = '') {
 async function loadFeaturedMenu() {
   const section = select('#featured-menu');
   try {
-    const items = await publicMenuRows('select=name,price,photo_path,category_id,menu_categories(name)&available=eq.true&order=name,id');
+    const [items,stockPhotos] = await Promise.all([
+      publicMenuRows('select=id,name,price,photo_path,category_id,menu_categories(name)&available=eq.true&order=name,id'),
+      publicStockPhotos().catch(() => new Map())
+    ]);
     const seen = new Set();
     const cards = [];
     for (const item of items) {
-      const photo = publishedImage('menu-media',item.photo_path);
+      const photo = stockPhotos.get(String(item.id)) || publishedImage('menu-media',item.photo_path);
       if (photo && seen.has(photo)) continue;
       if (photo) seen.add(photo);
       cards.push('<li><a href="/menu/?category=' + encodeURIComponent(item.category_id) + '">' +
@@ -585,12 +593,16 @@ async function loadGuestMenu() {
     style: 'currency', currency: 'NGN', trailingZeroDisplay: 'stripIfInteger'
   });
   try {
-    const [categories, items, tableLabel, orderStates] = await Promise.all([
+    const [categories, items, tableLabel, orderStates, initialStockPhotos] = await Promise.all([
       rows('menu_categories', 'order=id',{ token:null }), publicMenuRows('available=eq.true&order=name'),
       receiptTokenPattern.test(tableToken ?? '') ?
         rpc('read_order_table',{ table_token:tableToken },{ token:null }).catch(() => null) : null,
-      rpc('menu_order_states',{}, { token:null }).catch(() => null)
+      rpc('menu_order_states',{}, { token:null }).catch(() => null),
+      publicStockPhotos().catch(() => new Map())
     ]);
+    let stockPhotos = initialStockPhotos;
+    const itemPhoto = (item,category) => stockPhotos.get(String(item.id)) ||
+      publishedImage('menu-media',item.photo_path) || menuArtwork(category);
     const orderStateById = new Map((orderStates ?? []).map((state) => [String(state.id),state]));
     let hasOrderStates = orderStates !== null;
     const availabilityOf = (item) => {
@@ -679,7 +691,7 @@ async function loadGuestMenu() {
       results.innerHTML = Array.from(groups,([category,entries]) =>
         '<section class="menu-category"><h2>' + text(category) + '</h2><ul class="menu-items">' +
         entries.map((item) => {
-          const photo = publishedImage('menu-media', item.photo_path) || menuArtwork(category);
+          const photo = itemPhoto(item,category);
           const availability = availabilityOf(item);
           return '<li class="menu-item" data-menu-item="' + text(item.id) + '">' +
             '<img class="menu-item-photo" src="' + text(photo) + '" width="72" height="72" loading="lazy" decoding="async" alt="">' +
@@ -735,9 +747,10 @@ async function loadGuestMenu() {
       if (document.hidden || checkingAvailability) return;
       checkingAvailability = true;
       try {
-        const [availabilityResult,photosResult] = await Promise.allSettled([
+        const [availabilityResult,photosResult,stockPhotosResult] = await Promise.allSettled([
           rpc('menu_order_states',{}, { token:null }),
-          publicMenuRows('select=id,photo_path&available=eq.true&order=id')
+          publicMenuRows('select=id,photo_path&available=eq.true&order=id'),
+          publicStockPhotos()
         ]);
         if (availabilityResult.status === 'fulfilled') {
           orderStateById.clear();
@@ -750,9 +763,10 @@ async function loadGuestMenu() {
             if (item) item.photo_path = photo_path;
           }
         }
+        if (stockPhotosResult.status === 'fulfilled') stockPhotos = stockPhotosResult.value;
         for (const card of results.querySelectorAll('[data-menu-item]')) {
           const item = itemById.get(card.dataset.menuItem);
-          const photo = publishedImage('menu-media',item.photo_path) || menuArtwork(categoryNames.get(item.category_id));
+          const photo = itemPhoto(item,categoryNames.get(item.category_id));
           const image = card.querySelector('.menu-item-photo');
           if (image.getAttribute('src') !== photo) image.src = photo;
           const availability = availabilityOf(item);
