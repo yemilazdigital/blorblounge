@@ -965,6 +965,21 @@
   font-weight: 600;
 }
 [data-page="menu"] .guest-menu-header h1 em { font-weight: 600; }
+
+@font-face {
+  font-family: "Instrument Sans";
+  src: url("/fonts/instrument-sans-latin.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+}
+[data-page="menu"] .menu-subcategories button,
+[data-page="menu"] .menu-item :is(h3,p,.menu-price) {
+  font-family: "Instrument Sans", Lato, system-ui, sans-serif;
+}
+[data-page="menu"] .menu-subcategories button { font-weight: 600; }
+[data-page="menu"] .menu-item :is(h3,.menu-price) { font-weight: 700; }
+[data-page="menu"] .menu-item .menu-price { font-variant-numeric: tabular-nums; }
 [data-page="menu"] .menu-content {
   background: radial-gradient(ellipse at 95% 0%, #006b7d, transparent 36rem), #054d5c;
   color: var(--ivory);
