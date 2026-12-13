@@ -1349,7 +1349,7 @@ async function staffDashboard() {
     const destination = {
       payroll:['Payroll'], menu:[admin() || managerCan('menu') ? 'Menu Management' :
         handlesSales() ? 'Sales' : handlesOrders() ? 'Table Orders' : 'Dashboard'],
-      stock:['Stock Management'], orders:['Table Orders'], bills:['Table Orders','bill-requests'],
+      dashboard:['Dashboard'], stock:['Stock Management'], orders:['Table Orders'], bills:['Table Orders','bill-requests'],
       access:[admin() || managerCan('accounts') ? 'Staff Accounts' : 'Dashboard'],
       reservations:['Reservations'], messages:['Messages'], attendance:['Attendance'],
       'stock-losses':['Business Reports','stock_losses-heading'], 'stock-counts':['Business Reports','stock-count-heading'],
@@ -1476,7 +1476,7 @@ async function staffDashboard() {
   let welcomePreview;
   let openInventoryTools = new Set();
   let openStockCostEditor;
-  const manager = () => profile.role === 'admin' ||
+  const manager = () => admin() ||
     (profile.role === 'manager' && profile.manager_access_enabled !== false);
   const managerPermissions = {
     sales:'Sales and voids', reservations:'Reservations', orders:'Table orders and QR codes',
@@ -1498,8 +1498,11 @@ async function staffDashboard() {
   const financialReportPermissions = ['inventory_purchases','daily_profit','stock_losses','cost_history','stock_counts','cash_reconciliation',
     'day_close','operating_expenses','supplier_balances','purchase_corrections'];
   const canViewBusinessReports = () => managerCan('reports') || financialReportPermissions.some(managerCan);
-  const admin = () => profile.role === 'admin';
-  const job = () => jobWorkspaces[profile.role] || jobWorkspaces.staff;
+  const administrator = () => profile.role === 'admin';
+  const admin = () => administrator() || profile.deputy_administrator === true;
+  const job = () => profile.deputy_administrator
+    ? { ...jobWorkspaces.admin,label:'Deputy Administrator' }
+    : jobWorkspaces[profile.role] || jobWorkspaces.staff;
   const handlesSales = () => managerCan('sales') || ['cashier','staff'].includes(profile.role);
   const handlesReservations = () => managerCan('reservations') || ['cashier','staff'].includes(profile.role);
   const handlesOrders = () => managerCan('orders') || ['cashier','staff','server'].includes(profile.role);
@@ -3856,7 +3859,8 @@ async function staffDashboard() {
       const actions = { INSERT:'Created', UPDATE:'Updated', DELETE:'Deleted' };
       const humanize = (value) => String(value).replaceAll('_',' ').replace(/^./, (letter) => letter.toUpperCase());
       const fieldNames = { staff_id:'Staff account ID', recorded_by:'Recorded by', clock_in:'Checked in', clock_out:'Checked out',
-        manager_access_enabled:'Manager access enabled', manager_access_revoked:'Revoked manager permissions' };
+        manager_access_enabled:'Manager access enabled', manager_access_revoked:'Revoked manager permissions',
+        deputy_administrator:'Deputy Administrator access' };
       const dateFields = new Set(['clock_in','clock_out','created_at','updated_at']);
       const auditDay = new Intl.DateTimeFormat('en-CA',{ timeZone:'Africa/Lagos' });
       function displayValue(key,value) {
@@ -4469,10 +4473,17 @@ async function staffDashboard() {
       const people = await rows('staff_profiles', 'order=name');
       if (request !== generation || !session) return;
       const supervisoryRoles = ['admin','manager'];
-      const canManage = (person) => person.id !== profile.id && (admin() || !supervisoryRoles.includes(person.role));
+      const deputy = people.find(person => person.deputy_administrator);
+      const canManage = (person) => person.id !== profile.id && !person.deputy_administrator &&
+        (administrator() || (admin() ? person.role !== 'admin' : !supervisoryRoles.includes(person.role)));
       const others = people.filter((person) => canManage(person) && person.status !== 'archived');
-      const roleOptions = Object.entries(jobWorkspaces).filter(([key]) => admin() || !supervisoryRoles.includes(key))
+      const roleOptions = Object.entries(jobWorkspaces).filter(([key]) =>
+        administrator() || (admin() ? key !== 'admin' : !supervisoryRoles.includes(key)))
         .map(([key,work]) => option(key,work.label));
+      const deputyCandidates = people.filter(person => person.role !== 'admin' && person.status === 'active' &&
+        person.id !== deputy?.id);
+      const rosterRole = person => person.deputy_administrator ? 'Deputy Administrator' :
+        jobWorkspaces[person.role]?.label || person.role;
       const statusLabels = { active:'Active', suspended:'Suspended', archived:'Archived' };
       const statusActions = { suspend:'Suspend', archive:'Archive', reinstate:'Reinstate' };
       const staffFields = (roleId) => input('Work email','work_email','type="email" maxlength="254" required') +
@@ -4481,6 +4492,17 @@ async function staffDashboard() {
       panel.innerHTML = '<div class="staff-access-heading"><div><h2>Staff accounts</h2>' +
         '<p>Manage job roles and Team Portal access.</p></div>' +
         (admin() ? '<a class="button" href="#staff-create-heading">Create account <span aria-hidden="true">↓</span></a>' : '') + '</div>' +
+        (administrator() ? '<section class="staff-access-card staff-deputy-seat" aria-labelledby="deputy-access-heading">' +
+          '<div class="staff-roster-heading"><h3 id="deputy-access-heading">Deputy Administrator</h3><span>' +
+          (deputy ? 'Seat filled' : 'Seat available') + '</span></div>' +
+          '<p>' + (deputy ? '<strong>' + text(deputy.name) + '</strong> currently holds the seat.' :
+            'Choose one active staff account to give Administrator tools.') + '</p>' +
+          (deputyCandidates.length ? form('assign-deputy',
+            dropdown('Staff member','deputy_target',
+              deputyCandidates.map(person => option(person.id,person.name + ' · ' + rosterRole(person)))),
+            deputy ? 'Transfer deputy access' : 'Grant deputy access') : '') +
+          (deputy ? '<div class="staff-account-actions">' + action('revoke-deputy','Revoke deputy access',record(deputy.id)) + '</div>' : '') +
+          '</section>' : '') +
         '<dl class="staff-account-summary" aria-label="Account status summary">' +
         Object.entries(statusLabels).map(([status,label]) => '<div><dt>' + label + '</dt><dd>' +
           people.filter((person) => person.status === status).length + '</dd></div>').join('') + '</dl>' +
@@ -4491,13 +4513,13 @@ async function staffDashboard() {
           '<label>Account status<select id="staff-account-filter">' + option('','All statuses') +
           Object.entries(statusLabels).map(([value,label]) => option(value,label)).join('') + '</select></label></div>' +
           '<p class="staff-account-results" role="status"></p><ul class="staff-account-list">' + people.map((person) =>
-          '<li data-status="' + text(person.status) + '" data-search-text="' + text([person.name,jobWorkspaces[person.role]?.label || person.role,person.status].join(' ')) +
+          '<li data-status="' + text(person.status) + '" data-search-text="' + text([person.name,rosterRole(person),person.status].join(' ')) +
           '"><div class="staff-account-identity"><strong>' + text(person.name) + '</strong>' +
           (person.id === profile.id ? ' <span class="staff-roster-self">(you)</span>' : '') +
-          '<div class="staff-account-tags"><span class="staff-role-tag">' + text(jobWorkspaces[person.role]?.label || person.role) + '</span>' +
+          '<div class="staff-account-tags"><span class="staff-role-tag">' + text(rosterRole(person)) + '</span>' +
           '<span class="staff-account-status" data-status="' + text(person.status) + '">' +
           text(statusLabels[person.status] || person.status) + '</span>' +
-          (person.role === 'manager' ? '<span class="staff-role-tag">' +
+          (person.role === 'manager' && !person.deputy_administrator ? '<span class="staff-role-tag">' +
             (person.manager_access_enabled === false ? 'Manager access paused' : 'Manager access granted') + '</span>' : '') +
           '</div></div>' +
           (canManage(person) ? '<div class="staff-account-actions">' +
@@ -4506,7 +4528,7 @@ async function staffDashboard() {
               action('manager-access',person.manager_access_enabled === false ? 'Grant manager access' : 'Revoke manager access',record(person.id)) : '') +
             (person.status === 'active' ? action('suspend','Suspend',record(person.id)) : action('reinstate','Reinstate',record(person.id))) +
             (person.status === 'archived' ? '' : action('archive','Archive',record(person.id))) + '</div>' : '') +
-          (admin() && person.role === 'manager' && person.status !== 'archived' ?
+          (admin() && canManage(person) && person.role === 'manager' && person.status !== 'archived' ?
             '<details class="manager-permission-editor"><summary>Individual permissions</summary>' +
             '<form data-manager-permissions="' + text(person.id) + '">' +
             '<p>' + (person.manager_access_enabled === false ? 'All manager access is paused. These choices take effect when access is granted again.' :
@@ -4530,6 +4552,18 @@ async function staffDashboard() {
           input('Display name','display_name','maxlength="100" required') +
           dropdown('Job role','new_role',roleOptions),'Save changes') + '</section>' : '') + '</div>';
       const roster = panel.querySelector('.staff-account-list');
+      const deputyAssignment = panel.querySelector('#assign-deputy');
+      if (deputyAssignment) submit(deputyAssignment,status,async data => {
+        const target = deputyCandidates.find(person => person.id === data.deputy_target);
+        if (!target) throw new Error('Choose a staff member.');
+        const label = deputy ? 'Transfer deputy access' : 'Grant deputy access';
+        const detail = deputy ? target.name + ' will receive Administrator tools. ' + deputy.name +
+          ' will return to their previous job permissions.' : target.name + ' will receive Administrator tools.';
+        if (!await confirmAction('Are you sure?',detail,label,Boolean(deputy))) return;
+        await rpc('set_deputy_administrator',{ target:target.id,expected_holder:deputy?.id ?? null });
+        if (request === generation && session) await show('Staff Accounts',deputy ?
+          'Deputy access transferred.' : 'Deputy access granted.');
+      });
       for (const editor of panel.querySelectorAll('[data-manager-permissions]')) {
         submit(editor,status,async () => {
           await rpc('set_manager_permissions',{
@@ -4588,6 +4622,13 @@ async function staffDashboard() {
       }
       onActions(async ({ action: operation,id }) => {
         const person = people.find((entry) => entry.id === id);
+        if (operation === 'revoke-deputy' && administrator() && deputy?.id === id) {
+          if (!await confirmAction('Are you sure?',deputy.name + ' will return to their previous job permissions.',
+            'Revoke deputy access')) return;
+          await rpc('set_deputy_administrator',{ target:null,expected_holder:id });
+          if (session && current === 'Staff Accounts') await show('Staff Accounts','Deputy access revoked.');
+          return;
+        }
         if (!person || !canManage(person)) return;
         if (operation === 'manager-access' && admin() && person.role === 'manager') {
           const enabled = person.manager_access_enabled === false;
@@ -4698,7 +4739,7 @@ async function staffDashboard() {
   async function navigate(view, formId, restoring = false) {
     const navigation = ++navigationRequest;
     menuToggle.setAttribute('aria-expanded','false');
-    if (await refreshManagerAccess()) return;
+    if (await refreshStaffAccess()) return;
     if (!session || navigation !== navigationRequest || !canOpenSection(view)) return;
     if (restoring) {
       history.replaceState(sectionState(view),'');
@@ -4831,25 +4872,30 @@ async function staffDashboard() {
     await show(view);
   }
 
-  async function refreshManagerAccess() {
-    if (!session || profile?.role !== 'manager') return false;
+  async function refreshStaffAccess() {
+    if (!session || !profile) return false;
     const account = profile;
     try {
       const [updated] = await rows('staff_profiles','id=eq.' + encodeURIComponent(account.id));
       if (!session || profile !== account) return true;
-      if (updated && (updated.manager_access_enabled !== account.manager_access_enabled ||
-        String(updated.manager_access_revoked) !== String(account.manager_access_revoked))) {
+      if (!updated || updated.status !== 'active') {
+        await showSignIn('Your staff access is unavailable.');
+        return true;
+      }
+      if (updated.role !== account.role || updated.deputy_administrator !== account.deputy_administrator ||
+        (updated.role === 'manager' && (updated.manager_access_enabled !== account.manager_access_enabled ||
+        String(updated.manager_access_revoked) !== String(account.manager_access_revoked)))) {
         await openDashboard({ ...updated, signInEmail:account.signInEmail });
-        status.textContent = 'Your manager permissions have changed.';
+        status.textContent = 'Your staff permissions have changed.';
         return true;
       }
     } catch (error) {
-      console.warn('Could not refresh manager access.',error.message);
+      console.warn('Could not refresh staff access.',error.message);
     }
     return false;
   }
   document.addEventListener('visibilitychange',() => {
-    if (!document.hidden) void refreshManagerAccess();
+    if (!document.hidden) void refreshStaffAccess();
   });
 
   async function getAccount(auth) {

@@ -37,6 +37,12 @@ export async function onRequestPost({ request, env }) {
     if (typeof password !== 'string' || password.length < 6 || new TextEncoder().encode(password).length > 72) {
       return reply(400,'Use a password with at least 6 characters and at most 72 bytes.');
     }
+    if (role === 'admin') {
+      const administrator = await fetch(base + '/rest/v1/staff_profiles?select=id&id=eq.' +
+        encodeURIComponent(user.id) + '&role=eq.admin&status=eq.active', { headers:authHeaders });
+      if (!administrator.ok) return reply(503,'Could not verify Administrator access.');
+      if (!(await administrator.json()).length) return reply(403,'Only an Administrator can create an Administrator account.');
+    }
 
     const created = await fetch(base + '/auth/v1/admin/users', {
       method:'POST',

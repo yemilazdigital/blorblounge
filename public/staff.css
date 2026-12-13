@@ -822,6 +822,8 @@
   background: var(--brand-surface);
 }
 .staff-access-card p, .staff-roster-heading > span, .staff-roster-self { color: var(--brand-muted); }
+.staff-deputy-seat { margin-bottom: 1rem; }
+.staff-deputy-seat .staff-account-actions { margin-top: .75rem; }
 .staff-access-tools {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
