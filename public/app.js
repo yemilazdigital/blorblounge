@@ -1403,6 +1403,7 @@ async function staffDashboard() {
   const logout = select('#logout');
   const dashboard = select('#dashboard');
   let orderQueueTimer;
+  let pendingSalesTimer;
   const identity = select('#identity');
   const shortcuts = select('#staff-shortcuts');
   let navigationRequest = 0;
@@ -1412,6 +1413,7 @@ async function staffDashboard() {
     const destination = {
       payroll:['Payroll'], menu:[admin() || managerCan('menu') ? 'Menu Management' :
         handlesSales() ? 'Sales' : handlesOrders() ? 'Table Orders' : 'Dashboard'],
+      'pending-sales':[staffWorkspace === 'cashier' ? 'Sales' : 'Dashboard','pending-sales-heading'],
       dashboard:['Dashboard'], stock:[notice.kind === 'stock-received' && managerCan('inventory_purchases') ?
         'Purchases & Suppliers' : 'Stock Management'], orders:['Table Orders'], bills:['Table Orders','bill-requests'],
       access:[admin() || managerCan('accounts') ? 'Staff Accounts' : 'Dashboard'],
@@ -1473,6 +1475,7 @@ async function staffDashboard() {
 
   function showSignIn(message) {
     clearTimeout(orderQueueTimer);
+    clearTimeout(pendingSalesTimer);
     if (confirmation.open) confirmation.close('cancel');
     stopOrderAlerts();
     notificationBell.stop();
@@ -1570,6 +1573,7 @@ async function staffDashboard() {
     ? ['deputy_administrator',account.deputy_workspace_role || account.role]
     : [account.role,account.secondary_role].filter(Boolean);
   const handlesSales = () => managerCan('sales') || ['cashier','staff'].includes(staffWorkspace);
+  const canOpenSales = () => handlesSales() || staffWorkspace === 'server';
   const handlesReservations = () => managerCan('reservations') || ['cashier','staff'].includes(staffWorkspace);
   const handlesOrders = () => managerCan('orders') || ['cashier','staff','server'].includes(staffWorkspace);
   const form = (id, fields, label) => '<form id="' + id + '">' + fields + button(label, 'type="submit"') + '</form>';
@@ -1799,7 +1803,10 @@ async function staffDashboard() {
       const shortcuts = [['Attendance','View shifts','Review check-in and check-out history.']];
       if (handlesOrders()) shortcuts.push(['Table Orders','Table orders','Review orders sent from table QR codes.']);
       shortcuts.push(['Messages','Staff messages','Send private updates to selected coworkers.']);
-      if (handlesSales()) shortcuts.unshift(['Sales','Record a sale','Save a payment and print the receipt.']);
+      if (canOpenSales()) shortcuts.unshift(staffWorkspace === 'server' ?
+        ['Sales','Book a sale','Send unpaid items to a cashier on shift.'] :
+        ['Sales',staffWorkspace === 'cashier' ? 'Record a sale' : 'Review sales',
+          staffWorkspace === 'cashier' ? 'Park a sale, record payment, or print a receipt.' : 'Review recorded sales and receipts.']);
       if (handlesReservations()) shortcuts.push(['Reservations','Table reservations','Review booking requests and upcoming visits.']);
       if (job().entries) shortcuts.unshift(['Work Log','Open work log',job().guidance || 'Record a shift update, issue, or handover.']);
       const account = [['Change password','Change password','Update your Team Portal sign-in.']];
@@ -2136,14 +2143,19 @@ async function staffDashboard() {
     },
     async Sales() {
       const request = generation;
+      const cashier = staffWorkspace === 'cashier';
+      const waitstaff = staffWorkspace === 'server';
+      const canEnter = cashier || waitstaff;
       const saleFields = 'select=*,waitresses(name),cashier:staff_profiles!sales_recorded_by_fkey(name),sale_items(menu_item_id,item_name,quantity,unit_price)';
-      const [servers, menu, sales, ready] = await Promise.all([
-        rows('waitresses', 'active=eq.true&order=name'),
+      const [servers, menu, sales, ready, pending, onDuty] = await Promise.all([
+        cashier ? rows('waitresses', 'active=eq.true&order=name') : [],
         rows('menu_items', 'select=id,name,price,photo_path,menu_categories(name)&available=eq.true&order=name,id'),
-        rows('sales', saleFields + '&' + recent('created_at.desc')),
-        rpc('sale_ready_menu_items',{})
+        waitstaff ? [] : rows('sales', saleFields + '&' + recent('created_at.desc')),
+        canEnter ? rpc('sale_ready_menu_items',{}) : [],
+        canEnter ? rpc('list_pending_sales',{}) : [],
+        canEnter ? rpc('pending_sale_cashiers',{}) : []
       ]);
-      if (lastSaleId && !sales.some(({ id }) => id === lastSaleId)) {
+      if (!waitstaff && lastSaleId && !sales.some(({ id }) => id === lastSaleId)) {
         sales.unshift(...await rows('sales',saleFields + '&id=eq.' + encodeURIComponent(lastSaleId)));
       }
       if (request !== generation || !session) return;
@@ -2162,30 +2174,47 @@ async function staffDashboard() {
       const formatDay = new Intl.DateTimeFormat('en-NG',{dateStyle:'medium',timeZone:'UTC'});
       const receiptNumber = (id) => String(id).replaceAll('-','').slice(0,12).toUpperCase();
       const recordedBy = (sale) => sale.cashier?.name || (sale.recorded_by === profile.id ? profile.name : '—');
-      panel.innerHTML = '<div class="sale-heading" id="sale-start"><div><h2>Record a sale</h2><p>Add the items sold, review the total, and save the payment.</p></div>' +
-        '<a class="button" href="#sales-history-heading">Recent sales</a></div>' +
+      const hasEditor = canEnter && (waitstaff || servers.length) && sellable.length;
+      const onShift = onDuty.some(person => person.cashier_id === profile.id);
+      const bookingRef = number => 'BL-P-' + String(number).padStart(6,'0');
+      panel.innerHTML = '<div class="sale-heading" id="sale-start"><div><h2>' +
+        (waitstaff ? 'Book a sale' : cashier ? 'Record a sale' : 'Sales history') + '</h2><p>' +
+        (waitstaff ? 'Send the items and receipt reference to a cashier on shift.' :
+          cashier ? 'Save a payment or park an unpaid sale and start another.' : 'Review recorded sales and receipts.') +
+        '</p></div>' + (waitstaff ? '' : '<a class="button" href="#sales-history-heading">Recent sales</a>') + '</div>' +
         (latestSale && !latestSale.voided ? '<aside class="sale-receipt-ready" aria-label="Most recent saved sale"><div><strong>Receipt ready</strong><p>' + text(money.format(latestSale.amount)) +
           ' · ' + text(latestSale.payment) + ' · ' + text(saleReference(latestSale.sale_number) || '#' + receiptNumber(latestSale.id)) + '</p></div>' +
           action('print-sale','Print receipt',record(latestSale.id)) + '</aside>' : '') +
-        (unlinked ? '<aside class="inventory-alert"><div><strong>' + unlinked + (unlinked === 1 ?
+        (canEnter && unlinked ? '<aside class="inventory-alert"><div><strong>' + unlinked + (unlinked === 1 ?
           ' menu item needs' : ' menu items need') + ' a stock recipe</strong><p>Only items linked to stock can be sold.</p></div>' +
           (managerCan('stock') ? action('open-recipes','Set up recipes') : '') + '</aside>' : '') +
-        (servers.length && sellable.length ? '<div class="sale-entry">' + form('sale',
-        '<fieldset class="sale-items sale-payment"><legend>Payment details</legend><div class="sale-fields">' +
+        (canEnter ? '<section class="sales-history pending-sale-section" aria-labelledby="pending-sales-heading">' +
+          '<div class="sales-history-heading"><h3 id="pending-sales-heading">' + (waitstaff ? 'My pending bookings' : 'Pending sales') +
+          '</h3>' + action('refresh-pending-sales','Refresh queue') + '</div>' +
+          '<p id="pending-sales-count" role="status"></p><div id="pending-sales-list"></div></section>' : '') +
+        (hasEditor ? '<div class="sale-entry">' + form('sale',
+        '<fieldset class="sale-items sale-payment"><legend id="sale-editor-title">' + (waitstaff ? 'Booking details' : 'Sale details') +
+        '</legend><div class="sale-fields">' +
+        (cashier ?
         dropdown('Served by', 'waitress_id', servers.map(({ id,name }) =>
           option(id,nameCounts.get(name.trim().toLocaleLowerCase()) > 1 ? name + ' (#' + id + ')' : name))) +
-        dropdown('Payment method', 'payment', ['Cash','Transfer','POS','Other'].map((p) => option(p,p))) +
-        input('Business date (Ibadan)','sale_date','type="date" value="' + today + '" max="' + today + '" required') + '</div></fieldset>' +
+        '<label>Payment method<select name="payment">' + option('','Select at checkout') +
+        ['Cash','Transfer','POS','Other'].map(p => option(p,p)).join('') + '</select></label>' +
+        input('Business date (Ibadan)','sale_date','type="date" value="' + today + '" max="' + today + '" required') :
+        dropdown('Cashier on shift','assigned_cashier',[option('auto','Assign an available cashier')])) + '</div></fieldset>' +
         '<fieldset class="sale-items"><legend>Items sold</legend><div id="sale-lines"></div>' +
         '<button type="button" id="add-sale-line" class="button">Add another item</button></fieldset>' +
-        '<details class="sale-notes"><summary>Add a reference or note</summary><label>Receipt reference or notes (optional)' +
+        '<details class="sale-notes"' + (waitstaff ? ' open' : '') + '><summary>Add a reference or note</summary><label>Receipt reference or notes (optional)' +
         '<textarea name="notes" maxlength="500" rows="2" placeholder="e.g. Receipt 1042 or Table 6"></textarea></label></details>' +
         '<div class="sale-preview"><div><span>Sale total</span><p id="sale-unit-count">No items selected</p></div>' +
-        '<output id="sale-preview" aria-live="polite">—</output></div>',
-        'Save sale') + '</div>' :
-        '<p class="sale-entry">' + (!servers.length ?
+        '<output id="sale-preview" aria-live="polite">—</output></div>' +
+        (cashier ? '<div class="pending-sale-actions"><button type="button" class="button" id="park-sale">Save as pending</button>' +
+          '<button type="button" class="button" id="new-sale" hidden>Start another sale</button></div>' : ''),
+        waitstaff ? 'Send to cashier' : 'Finalize sale') + '</div>' : canEnter ?
+        '<p class="sale-entry">' + (cashier && !servers.length ?
           'No active waitstaff are available. Assign the Waitstaff role in Staff Accounts to add someone to Sales.' :
-          'No menu items are ready for sale. Ask a manager to set up recipes in Stock Management.') + '</p>') +
+          'No menu items are ready for sale. Ask a manager to set up recipes in Stock Management.') + '</p>' : '') +
+        (waitstaff ? '' :
         '<section class="sales-history" aria-labelledby="sales-history-heading"><div class="sales-history-heading">' +
         '<h3 id="sales-history-heading">Recent sales</h3><a href="#sale-start">Back to sale form ↑</a></div>' +
         (sales.length ? '<div class="sales-history-filters">' +
@@ -2219,7 +2248,7 @@ async function staffDashboard() {
                 text(money.format(item.unit_price)) + ' each</span></li>';
             }).join('') + '</ul></details>' : '') +
             (sale.notes ? '<details><summary>Receipt or notes</summary><p>' + text(sale.notes) + '</p></details>' : '') + '</li>';
-        }).join('') + '</ul>' : '<p>No sales have been recorded yet.</p>') + '</section>';
+        }).join('') + '</ul>' : '<p>No sales have been recorded yet.</p>') + '</section>');
       const list = panel.querySelector('.sales-list');
       if (list) {
         const search = panel.querySelector('[name="sales_history_search"]');
@@ -2242,7 +2271,70 @@ async function staffDashboard() {
         state.addEventListener('change',filterSales);
         filterSales();
       }
-      if (servers.length && sellable.length) {
+      let openPendingSale;
+      let currentPending = pending;
+      let cashierChoices = onDuty;
+      const queue = select('#pending-sales-list');
+      const queueCount = select('#pending-sales-count');
+      const cashierPicker = panel.querySelector('[name="assigned_cashier"]');
+      let refreshingPending = false;
+      function renderPendingSales() {
+        if (!queue) return;
+        queueCount.textContent = cashier ? currentPending.length + ' of 20 pending sales' :
+          currentPending.length + (currentPending.length === 1 ? ' pending booking' : ' pending bookings');
+        queue.innerHTML = currentPending.length ? '<ul class="sales-list">' + currentPending.map(draft =>
+          '<li class="sales-record"><div class="sales-record-top"><div><strong>' + text(bookingRef(draft.booking_number)) +
+          '</strong><p>' + text(moment.format(new Date(draft.updated_at))) + '</p></div><strong>' +
+          text(money.format(draft.amount)) + '</strong></div><dl class="sales-record-staff"><div><dt>' +
+          (waitstaff ? 'Assigned cashier' : 'Served by') + '</dt><dd>' + text(waitstaff ? draft.cashier_name : draft.server_name) +
+          '</dd></div><div><dt>Items</dt><dd>' + text(draft.items.reduce((sum,line) => sum + line.quantity,0)) +
+          '</dd></div></dl>' + (draft.notes ? '<p>' + text(draft.notes) + '</p>' : '') +
+          '<div class="sales-record-bottom"><span class="sales-state pending-sale-state">Awaiting payment</span>' +
+          (cashier && hasEditor ? action('resume-pending-sale','Resume sale',record(draft.id)) : '') +
+          action('print-booking','Print booking slip',record(draft.id)) +
+          action('cancel-pending-sale','Cancel booking',record(draft.id)) + '</div></li>').join('') + '</ul>' :
+          '<p>' + (cashier ? 'Park a sale or wait for a booking from waitstaff.' : 'Bookings you send to a cashier will appear here.') + '</p>';
+      }
+      function updateCashierPicker() {
+        if (!cashierPicker) return;
+        const previous = cashierPicker.value || 'auto';
+        cashierPicker.innerHTML = option('auto','Assign an available cashier') + cashierChoices.map(person =>
+          '<option value="' + text(person.cashier_id) + '"' + (person.pending_count >= 20 ? ' disabled' : '') + '>' +
+          text(person.cashier_name + (person.pending_count >= 20 ? ' · Queue full' : '')) + '</option>').join('');
+        cashierPicker.value = Array.from(cashierPicker.options).some(entry => entry.value === previous && !entry.disabled) ?
+          previous : 'auto';
+      }
+      async function refreshPendingSales(showError = false) {
+        clearTimeout(pendingSalesTimer);
+        if (refreshingPending || request !== generation || !session) return;
+        refreshingPending = true;
+        try {
+          const [updated,choices] = await Promise.all([
+            rpc('list_pending_sales',{}),waitstaff ? rpc('pending_sale_cashiers',{}) : cashierChoices
+          ]);
+          if (request !== generation || !session) return;
+          if (JSON.stringify(currentPending) !== JSON.stringify(updated)) {
+            currentPending = updated;
+            renderPendingSales();
+          }
+          if (JSON.stringify(cashierChoices) !== JSON.stringify(choices)) {
+            cashierChoices = choices;
+            updateCashierPicker();
+          }
+        } catch (error) {
+          if (showError && request === generation && session) status.textContent = error.message;
+        } finally {
+          refreshingPending = false;
+          if (request === generation && session) pendingSalesTimer = setTimeout(refreshPendingSales,12000);
+        }
+      }
+      if (queue) {
+        renderPendingSales();
+        updateCashierPicker();
+        pendingSalesTimer = setTimeout(refreshPendingSales,12000);
+      }
+      if (hasEditor) {
+        const saleForm = select('#sale');
         const lines = select('#sale-lines');
         const preview = select('#sale-preview');
         const unitCount = select('#sale-unit-count');
@@ -2304,27 +2396,157 @@ async function staffDashboard() {
             select('#add-sale-line').focus();
           }
         });
-        const saleId = crypto.randomUUID();
-        register('sale', async ({ waitress_id,payment,sale_date,notes }) => {
+        let saleId = crypto.randomUUID();
+        let draftInEditor;
+        let draftChanged = false;
+        let savingSale = false;
+        const park = select('#park-sale');
+        const startAnother = select('#new-sale');
+        const editorTitle = select('#sale-editor-title');
+        saleForm.addEventListener('input',event => {
+          if (draftInEditor && event.target.name !== 'payment') draftChanged = true;
+        });
+        function collectSale() {
           const total = updateTotal();
-          if (!select('#sale').reportValidity()) throw new Error('Check the items and quantities before saving.');
+          if (!saleForm.reportValidity()) throw new Error('Check the items and quantities before saving.');
           if (total <= 0 || total > 999999999999) throw new Error('Enter items with a valid positive sale total.');
           const items = Array.from(lines.children,(line) => {
             const item = itemsById.get(line.querySelector('select').value);
             return { id:item.id, quantity:line.querySelector('input').valueAsNumber, unit_price:item.price };
           });
+          return { data:Object.fromEntries(new FormData(saleForm)),items };
+        }
+        async function savePending(data,items) {
+          await rpc('save_pending_sale',{ draft_key:draftInEditor?.id || saleId,
+            assigned_cashier:waitstaff && data.assigned_cashier !== 'auto' ? data.assigned_cashier : null,
+            server_id:cashier ? Number(data.waitress_id) : null,business_date:data.sale_date ?? today,
+            sale_notes:data.notes,sale_lines:items,expected_version:draftInEditor?.version ?? null });
+          if (draftInEditor) {
+            draftInEditor = { ...draftInEditor,version:draftInEditor.version + 1 };
+            draftChanged = false;
+          }
+        }
+        openPendingSale = async draft => {
+          if (savingSale) return;
+          if (draft && draftInEditor?.id !== draft.id && (draftChanged ||
+            (!draftInEditor && Array.from(lines.querySelectorAll('select')).some(item => item.value))) &&
+            !await confirmAction('Are you sure?','The current form has unsaved items. Save it as pending first if you need to keep it.',
+              'Open pending sale')) return;
+          if (request !== generation || !session) return;
+          saleForm.reset();
+          lines.replaceChildren();
+          draftInEditor = draft;
+          draftChanged = false;
+          if (!draft) {
+            saleId = crypto.randomUUID();
+            addLine();
+          } else {
+            saleForm.elements.waitress_id.value = String(draft.waitress_id);
+            saleForm.elements.sale_date.value = draft.sale_date;
+            saleForm.elements.notes.value = draft.notes;
+            if (draft.notes) saleForm.elements.notes.closest('details').open = true;
+            for (const item of draft.items) {
+              const itemSelect = addLine();
+              itemSelect.value = String(item.id);
+              itemSelect.closest('.sale-line').querySelector('input').value = item.quantity;
+            }
+          }
+          editorTitle.textContent = draft ? 'Pending sale ' + bookingRef(draft.booking_number) : 'Sale details';
+          park.textContent = draft ? 'Save pending changes' : 'Save as pending';
+          startAnother.hidden = !draft;
+          updateTotal();
+          if (draft && (!saleForm.elements.waitress_id.value || draft.items.some(item => !itemsById.has(String(item.id)) ||
+            Number(itemsById.get(String(item.id)).price) !== Number(item.unit_price)))) {
+            draftChanged = true;
+            status.textContent = 'Check the waitstaff, available items and updated prices before finalizing.';
+          }
+          saleForm.scrollIntoView({ block:'start' });
+          saleForm.elements.waitress_id.focus({ preventScroll:true });
+        };
+        if (cashier) {
+          if (!onShift) park.title = 'Check in before saving a pending sale.';
+          startAnother.addEventListener('click',async () => {
+            if (savingSale) return;
+            if (draftChanged && !await confirmAction('Are you sure?','Unsaved changes to this pending sale will be lost.',
+              'Start another sale')) return;
+            openPendingSale(null);
+          });
+          park.addEventListener('click',async () => {
+            if (savingSale) return;
+            savingSale = true;
+            park.disabled = true;
+            try {
+              const { data,items } = collectSale();
+              await savePending(data,items);
+              if (request === generation && session) await show('Sales','Sale saved as pending. You can start another.');
+            } catch (error) {
+              if (request === generation && session) status.textContent = error.message;
+            } finally {
+              savingSale = false;
+              park.disabled = false;
+            }
+          });
+        }
+        submit(saleForm,status,async () => {
+          if (savingSale) return;
+          savingSale = true;
           try {
-            await rpc('record_itemised_sale',{ sale_key:saleId, server_id:waitress_id,
-              payment_method:payment, business_date:sale_date, sale_notes:notes, items });
+            const { data,items } = collectSale();
+            if (waitstaff) {
+              await savePending(data,items);
+              if (request === generation && session) await show('Sales','Booking sent to the cashier. Payment is pending.');
+              return;
+            }
+            if (!data.payment) {
+              saleForm.elements.payment.focus();
+              throw new Error('Choose a payment method before finalizing.');
+            }
+            if (draftInEditor) {
+              if (draftChanged) await savePending(data,items);
+              if (request !== generation || !session) return;
+              const finalized = await rpc('finalize_pending_sale',{ draft_key:draftInEditor.id,
+                payment_method:data.payment,expected_version:draftInEditor.version });
+              if (request === generation && session) lastSaleId = finalized;
+            } else {
+              await rpc('record_itemised_sale',{ sale_key:saleId,server_id:Number(data.waitress_id),
+                payment_method:data.payment,business_date:data.sale_date,sale_notes:data.notes,items });
+              if (request === generation && session) lastSaleId = saleId;
+            }
+            if (request === generation && session) await show('Sales','Sale finalized. Receipt ready.');
           } catch (error) {
             if (error.message === 'Choose an active server.') throw new Error('Choose an active waitstaff member.');
             if (error.message === 'Check the server, payment method, date and notes.') {
               throw new Error('Check the waitstaff selection, payment method, date and notes.');
             }
             throw error;
+          } finally {
+            savingSale = false;
           }
-          if (request === generation && session) lastSaleId = saleId;
-        }, 'Sale saved.');
+        });
+      }
+      function printBookingSlip(draft) {
+        select('.print-receipt')?.remove();
+        const slip = document.createElement('section');
+        slip.className = 'print-receipt';
+        slip.innerHTML = '<header class="receipt-brand"><h1>BiLORB Lounge &amp; Restaurant</h1></header>' +
+          '<h2>Pending sale booking</h2><p class="receipt-print-status">UNPAID · BOOKING SLIP</p>' +
+          '<dl class="receipt-meta"><div><dt>Booking</dt><dd>' + text(bookingRef(draft.booking_number)) +
+          '</dd></div><div><dt>Served by</dt><dd>' + text(draft.server_name) +
+          '</dd></div><div><dt>Cashier</dt><dd>' + text(draft.cashier_name) +
+          '</dd></div><div><dt>Business date</dt><dd>' + text(formatDay.format(new Date(draft.sale_date + 'T00:00:00Z'))) +
+          '</dd></div></dl>' + (draft.notes ? '<p>' + text(draft.notes) + '</p>' : '') +
+          '<table class="receipt-items"><thead><tr><th scope="col">Item</th><th scope="col">Amount</th></tr></thead><tbody>' +
+          draft.items.map(item => '<tr><td>' + text(item.quantity + ' × ' + item.name) + '</td><td>' +
+            text(money.format(item.quantity * item.unit_price)) + '</td></tr>').join('') + '</tbody></table>' +
+          '<p class="receipt-total"><strong>Amount due</strong><strong>' + text(money.format(draft.amount)) + '</strong></p>';
+        document.body.append(slip);
+        const receiptPage = Array.from(select('#staff-styles').sheet.cssRules)
+          .find(rule => rule.selectorText === 'bilorb-receipt');
+        slip.classList.add('receipt-measuring');
+        if (receiptPage) receiptPage.style.setProperty('size','80mm ' + Math.ceil(slip.getBoundingClientRect().height * 25.4 / 96 + 10) + 'mm');
+        slip.classList.remove('receipt-measuring');
+        window.addEventListener('afterprint',() => slip.remove(),{ once:true });
+        window.print();
       }
       let printingReceipt = false;
       async function printReceipt(sale) {
@@ -2386,6 +2608,18 @@ async function staffDashboard() {
         window.print();
       }
       onActions(async ({ action:operation,id }) => {
+        if (operation === 'refresh-pending-sales') return refreshPendingSales(true);
+        if (['resume-pending-sale','print-booking','cancel-pending-sale'].includes(operation)) {
+          const draft = currentPending.find(entry => entry.id === id);
+          if (!draft) return;
+          if (operation === 'resume-pending-sale') return openPendingSale?.(draft);
+          if (operation === 'print-booking') return printBookingSlip(draft);
+          if (!await confirmAction('Are you sure?','This pending booking will be cancelled. No payment or stock movement will be recorded.',
+            'Cancel booking')) return;
+          await rpc('cancel_pending_sale',{ draft_key:id,expected_version:draft.version });
+          if (request === generation && session) await show('Sales','Pending sale cancelled.');
+          return;
+        }
         if (operation === 'open-recipes' && managerCan('stock')) {
           await navigate('Stock Management');
           const recipes = select('#inventory-recipes');
@@ -2501,7 +2735,7 @@ async function staffDashboard() {
           const controls = entry.status === 'pending' ? action('confirmed','Confirm booking',record(entry.id)) +
             action('declined','Decline',record(entry.id)) : entry.status === 'confirmed' && entry.visit_date >= today ?
             action('cancelled','Cancel booking',record(entry.id)) : '';
-          const saleControl = entry.status === 'confirmed' && entry.visit_date <= today && handlesSales() ?
+          const saleControl = entry.status === 'confirmed' && entry.visit_date <= today && staffWorkspace === 'cashier' ?
             action('reservation-sale','Record a sale',record(entry.id)) : '';
           return '<li class="reservation-card" data-reservation-status="' + text(entry.status) + '" data-reservation-id="' +
             text(entry.id) + '"><div class="reservation-card-top"><div><h3>' + text(entry.guest_name) +
@@ -2563,7 +2797,7 @@ async function staffDashboard() {
         }
         const entry = list.find((item) => String(item.id) === id);
         if (next === 'reservation-sale') {
-          if (!handlesSales() || entry?.status !== 'confirmed' || entry.visit_date > today) return;
+          if (staffWorkspace !== 'cashier' || entry?.status !== 'confirmed' || entry.visit_date > today) return;
           const navigation = navigate('Sales');
           const salesRequest = generation;
           await navigation;
@@ -2614,7 +2848,7 @@ async function staffDashboard() {
             '<div class="server-card-main"><div><h3>' + text(entry.name) + '</h3><p>' + account + '</p></div>' +
             '<span class="server-status' + (entry.active ? ' is-active' : '') + '">' + state + '</span></div>' +
             '<div class="server-actions">' +
-            (entry.active && handlesSales() ? action('waitstaff-sale','Record a sale',record(entry.id)) : '') +
+            (entry.active && staffWorkspace === 'cashier' ? action('waitstaff-sale','Record a sale',record(entry.id)) : '') +
             (entry.staff_id ? action('staff-access','Manage staff account') :
               action('rename','Rename',record(entry.id)) +
               action(entry.active ? 'deactivate' : 'activate',entry.active ? 'Deactivate' : 'Activate',record(entry.id))) +
@@ -2633,7 +2867,7 @@ async function staffDashboard() {
         if (change === 'staff-access' && managerCan('accounts')) return navigate('Staff Accounts');
         const entry = list.find((w) => String(w.id) === id);
         if (change === 'waitstaff-sale') {
-          if (!entry?.active || !handlesSales()) return;
+          if (!entry?.active || staffWorkspace !== 'cashier') return;
           const navigation = navigate('Sales');
           const salesRequest = generation;
           await navigation;
@@ -4905,6 +5139,7 @@ async function staffDashboard() {
   async function show(view, message = '') {
     openStockCostEditor = undefined;
     clearTimeout(orderQueueTimer);
+    clearTimeout(pendingSalesTimer);
     if (confirmation.open) confirmation.close('cancel');
     welcomePreview?.stop();
     welcomePreview = undefined;
@@ -5042,7 +5277,7 @@ async function staffDashboard() {
     const groups = [
       ['Overview',[['Dashboard',true]]],
       ['Guest service',[
-        ['Table Orders',handlesOrders()], ['Sales',handlesSales()], ['Reservations',handlesReservations()],
+        ['Table Orders',handlesOrders()], ['Sales',canOpenSales()], ['Reservations',handlesReservations()],
         ['Table Setup',managerCan('orders')], ['Waitstaff Roster',managerCan('roster')]
       ]],
       ['Team',[
@@ -5079,7 +5314,7 @@ async function staffDashboard() {
     const tasks = {
       Dashboard:'overview home quick actions', Attendance:'shift clock in clock out check in check out',
       Messages:'inbox send reply private team communication',
-      Sales:'record payment till', Reservations:'booking table guest', 'Work Log':'handover shift notes',
+      Sales:'record payment till pending sales book receipt park checkout cashier waitstaff', Reservations:'booking table guest', 'Work Log':'handover shift notes',
       'Table Orders':'guest orders waitstaff service bills mark ready serve',
       'Table Setup':'dining tables QR code scan print download enable disable',
       'Weekly Programme':'events schedule', Gallery:'photos captions', 'Team Updates':'staff handovers activity work logs',
@@ -5141,6 +5376,7 @@ async function staffDashboard() {
     stopOrderAlerts();
     notificationBell.stop();
     clearTimeout(orderQueueTimer);
+    clearTimeout(pendingSalesTimer);
     if (confirmation.open) confirmation.close('cancel');
     login.reset();
     login.hidden = true;

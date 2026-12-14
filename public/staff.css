@@ -873,6 +873,11 @@
 }
 .staff-role-choice:is(:hover,:focus-visible) { border-color: #a7e3ed; }
 .staff-role-choice span { color: var(--brand-muted); font-size: .875rem; }
+.pending-sale-section { margin-block: 1rem; }
+.pending-sale-section .sales-history-heading { align-items: center; }
+.pending-sale-state { color: #ffe4a6; background: #382f20; border: 1px solid #886a3b; }
+.pending-sale-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.pending-sale-actions .button, .pending-sale-section .button { min-height: 44px; }
 .staff-email-test { margin-bottom: 1.25rem; }
 .staff-email-history { container-type: inline-size; }
 .staff-email-toolbar { display: flex; align-items: end; flex-wrap: wrap; justify-content: space-between; gap: .8rem 1.25rem; }
