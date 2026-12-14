@@ -898,6 +898,7 @@
 .pending-sale-section { margin-block: 1rem; }
 .pending-sale-section .sales-history-heading { align-items: center; }
 .pending-sale-state { color: #ffe4a6; background: #382f20; border: 1px solid #886a3b; }
+.sale-booking-source { margin: 0; padding: .65rem .8rem; border-inline-start: 3px solid #8cccd5; background: var(--brand-mist); }
 .pending-sale-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 .pending-sale-actions .button, .pending-sale-section .button { min-height: 44px; }
 .staff-email-test { margin-bottom: 1.25rem; }

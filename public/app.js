@@ -1208,8 +1208,8 @@ const quickActionDestinations = {
   reservations:['Reservations','Reservations'],
   sale:['Record sale','Sales','sale'],
   pending:['Pending sales','Sales','pending-sales-heading'],
-  book:['Book a sale','Sales','sale'],
-  bookings:['My bookings','Sales','pending-sales-heading'],
+  book:['Book customer order','Sales','sale'],
+  bookings:['My customer orders','Sales','pending-sales-heading'],
   orders:['Table orders','Table Orders'],
   attendance:['Check in or out','Attendance'],
   messages:['Messages','Messages'],
@@ -1848,7 +1848,7 @@ async function staffDashboard() {
       if (handlesOrders()) shortcuts.push(['Table Orders','Table orders','Review orders sent from table QR codes.']);
       shortcuts.push(['Messages','Staff messages','Send private updates to selected coworkers.']);
       if (canOpenSales()) shortcuts.unshift(staffWorkspace === 'server' ?
-        ['Sales','Book a sale','Send unpaid items to a cashier on shift.'] :
+        ['Sales','Book customer order','Send a customer’s order to a cashier on shift.'] :
         ['Sales',staffWorkspace === 'cashier' ? 'Record a sale' : 'Review sales',
           staffWorkspace === 'cashier' ? 'Park a sale, record payment, or print a receipt.' : 'Review recorded sales and receipts.']);
       if (handlesReservations()) shortcuts.push(['Reservations','Table reservations','Review booking requests and upcoming visits.']);
@@ -2222,8 +2222,8 @@ async function staffDashboard() {
       const onShift = onDuty.some(person => person.cashier_id === profile.id);
       const bookingRef = number => 'BL-P-' + String(number).padStart(6,'0');
       panel.innerHTML = '<div class="sale-heading" id="sale-start"><div><h2>' +
-        (waitstaff ? 'Book a sale' : cashier ? 'Record a sale' : 'Sales history') + '</h2><p>' +
-        (waitstaff ? 'Send the items and receipt reference to a cashier on shift.' :
+        (waitstaff ? 'Book a customer order' : cashier ? 'Record a sale' : 'Sales history') + '</h2><p>' +
+        (waitstaff ? 'Add the customer’s items and send the order to a cashier on shift for payment.' :
           cashier ? 'Save a payment or park an unpaid sale and start another.' : 'Review recorded sales and receipts.') +
         '</p></div>' + (waitstaff ? '' : '<a class="button" href="#sales-history-heading">Recent sales</a>') + '</div>' +
         (latestSale && !latestSale.voided ? '<aside class="sale-receipt-ready" aria-label="Most recent saved sale"><div><strong>Receipt ready</strong><p>' + text(money.format(latestSale.amount)) +
@@ -2233,10 +2233,10 @@ async function staffDashboard() {
           ' menu item needs' : ' menu items need') + ' a stock recipe</strong><p>Only items linked to stock can be sold.</p></div>' +
           (managerCan('stock') ? action('open-recipes','Set up recipes') : '') + '</aside>' : '') +
         (canEnter ? '<section class="sales-history pending-sale-section" aria-labelledby="pending-sales-heading">' +
-          '<div class="sales-history-heading"><h3 id="pending-sales-heading">' + (waitstaff ? 'My pending bookings' : 'Pending sales') +
+          '<div class="sales-history-heading"><h3 id="pending-sales-heading">' + (waitstaff ? 'My pending customer orders' : 'Pending sales') +
           '</h3>' + action('refresh-pending-sales','Refresh queue') + '</div>' +
           '<p id="pending-sales-count" role="status"></p><div id="pending-sales-list"></div></section>' : '') +
-        (hasEditor ? '<div class="sale-entry">' + form('sale',
+        (hasEditor ? '<div class="sale-entry">' + form('sale','<p id="sale-booking-source" class="sale-booking-source" hidden></p>' +
         '<fieldset class="sale-items sale-payment"><legend id="sale-editor-title">' + (waitstaff ? 'Booking details' : 'Sale details') +
         '</legend><div class="sale-fields">' +
         (cashier ?
@@ -2248,13 +2248,14 @@ async function staffDashboard() {
         dropdown('Cashier on shift','assigned_cashier',[option('auto','Assign an available cashier')])) + '</div></fieldset>' +
         '<fieldset class="sale-items"><legend>Items sold</legend><div id="sale-lines"></div>' +
         '<button type="button" id="add-sale-line" class="button">Add another item</button></fieldset>' +
-        '<details class="sale-notes"' + (waitstaff ? ' open' : '') + '><summary>Add a reference or note</summary><label>Receipt reference or notes (optional)' +
+        '<details class="sale-notes"' + (waitstaff ? ' open' : '') + '><summary>Add a reference or note</summary><label>' +
+        (waitstaff ? 'Customer, table, or order reference (optional)' : 'Receipt reference or notes (optional)') +
         '<textarea name="notes" maxlength="500" rows="2" placeholder="e.g. Receipt 1042 or Table 6"></textarea></label></details>' +
         '<div class="sale-preview"><div><span>Sale total</span><p id="sale-unit-count">No items selected</p></div>' +
         '<output id="sale-preview" aria-live="polite">—</output></div>' +
         (cashier ? '<div class="pending-sale-actions"><button type="button" class="button" id="park-sale">Save as pending</button>' +
           '<button type="button" class="button" id="new-sale" hidden>Start another sale</button></div>' : ''),
-        waitstaff ? 'Send to cashier' : 'Finalize sale') + '</div>' : canEnter ?
+        waitstaff ? 'Send order to cashier' : 'Finalize sale') + '</div>' : canEnter ?
         '<p class="sale-entry">' + (cashier && !servers.length ?
           'No active waitstaff are available. Assign the Waitstaff role in Staff Accounts to add someone to Sales.' :
           'No menu items are ready for sale. Ask a manager to set up recipes in Stock Management.') + '</p>' : '') +
@@ -2326,17 +2327,21 @@ async function staffDashboard() {
         if (!queue) return;
         queueCount.textContent = cashier ? currentPending.length + ' of 20 pending sales' :
           currentPending.length + (currentPending.length === 1 ? ' pending booking' : ' pending bookings');
-        queue.innerHTML = currentPending.length ? '<ul class="sales-list">' + currentPending.map(draft =>
-          '<li class="sales-record"><div class="sales-record-top"><div><strong>' + text(bookingRef(draft.booking_number)) +
+        queue.innerHTML = currentPending.length ? '<ul class="sales-list">' + currentPending.map(draft => {
+          const customerOrder = draft.booked_role === 'server';
+          return '<li class="sales-record"><div class="sales-record-top"><div><strong>' +
+          (customerOrder ? 'Customer order ' : 'Parked sale ') + text(bookingRef(draft.booking_number)) +
           '</strong><p>' + text(moment.format(new Date(draft.updated_at))) + '</p></div><strong>' +
           text(money.format(draft.amount)) + '</strong></div><dl class="sales-record-staff"><div><dt>' +
-          (waitstaff ? 'Assigned cashier' : 'Served by') + '</dt><dd>' + text(waitstaff ? draft.cashier_name : draft.server_name) +
+          (customerOrder ? 'Booked by waitstaff' : 'Parked by') + '</dt><dd>' + text(draft.booked_by_name || draft.server_name) +
+          '</dd></div><div><dt>Assigned cashier</dt><dd>' + text(draft.cashier_name) +
           '</dd></div><div><dt>Items</dt><dd>' + text(draft.items.reduce((sum,line) => sum + line.quantity,0)) +
           '</dd></div></dl>' + (draft.notes ? '<p>' + text(draft.notes) + '</p>' : '') +
           '<div class="sales-record-bottom"><span class="sales-state pending-sale-state">Awaiting payment</span>' +
-          (cashier && hasEditor ? action('resume-pending-sale','Resume sale',record(draft.id)) : '') +
+          (cashier && hasEditor ? action('resume-pending-sale',customerOrder ? 'Review customer order' : 'Resume sale',record(draft.id)) : '') +
           action('print-booking','Print booking slip',record(draft.id)) +
-          action('cancel-pending-sale','Cancel booking',record(draft.id)) + '</div></li>').join('') + '</ul>' :
+          action('cancel-pending-sale','Cancel booking',record(draft.id)) + '</div></li>';
+        }).join('') + '</ul>' :
           '<p>' + (cashier ? 'Park a sale or wait for a booking from waitstaff.' : 'Bookings you send to a cashier will appear here.') + '</p>';
       }
       function updateCashierPicker() {
@@ -2447,6 +2452,7 @@ async function staffDashboard() {
         const park = select('#park-sale');
         const startAnother = select('#new-sale');
         const editorTitle = select('#sale-editor-title');
+        const bookingSource = select('#sale-booking-source');
         saleForm.addEventListener('input',event => {
           if (draftInEditor && event.target.name !== 'payment') draftChanged = true;
         });
@@ -2463,7 +2469,8 @@ async function staffDashboard() {
         async function savePending(data,items) {
           await rpc('save_pending_sale',{ draft_key:draftInEditor?.id || saleId,
             assigned_cashier:waitstaff && data.assigned_cashier !== 'auto' ? data.assigned_cashier : null,
-            server_id:cashier ? Number(data.waitress_id) : null,business_date:data.sale_date ?? today,
+            server_id:cashier ? Number(draftInEditor?.booked_role === 'server' ? draftInEditor.waitress_id : data.waitress_id) : null,
+            business_date:data.sale_date ?? today,
             sale_notes:data.notes,sale_lines:items,expected_version:draftInEditor?.version ?? null });
           if (draftInEditor) {
             draftInEditor = { ...draftInEditor,version:draftInEditor.version + 1 };
@@ -2495,17 +2502,22 @@ async function staffDashboard() {
               itemSelect.closest('.sale-line').querySelector('input').value = item.quantity;
             }
           }
-          editorTitle.textContent = draft ? 'Pending sale ' + bookingRef(draft.booking_number) : 'Sale details';
+          const customerOrder = draft?.booked_role === 'server';
+          saleForm.elements.waitress_id.disabled = customerOrder;
+          bookingSource.hidden = !customerOrder;
+          bookingSource.textContent = customerOrder ? 'Booked by ' + (draft.booked_by_name || draft.server_name) + ' · Awaiting payment' : '';
+          editorTitle.textContent = draft ? (customerOrder ? 'Customer order ' : 'Pending sale ') +
+            bookingRef(draft.booking_number) : 'Sale details';
           park.textContent = draft ? 'Save pending changes' : 'Save as pending';
           startAnother.hidden = !draft;
           updateTotal();
-          if (draft && (!saleForm.elements.waitress_id.value || draft.items.some(item => !itemsById.has(String(item.id)) ||
+          if (draft && ((!customerOrder && !saleForm.elements.waitress_id.value) || draft.items.some(item => !itemsById.has(String(item.id)) ||
             Number(itemsById.get(String(item.id)).price) !== Number(item.unit_price)))) {
             draftChanged = true;
             status.textContent = 'Check the waitstaff, available items and updated prices before finalizing.';
           }
           saleForm.scrollIntoView({ block:'start' });
-          saleForm.elements.waitress_id.focus({ preventScroll:true });
+          (customerOrder ? saleForm.elements.payment : saleForm.elements.waitress_id).focus({ preventScroll:true });
         };
         if (cashier) {
           if (!onShift) park.title = 'Check in before saving a pending sale.';
@@ -2538,7 +2550,7 @@ async function staffDashboard() {
             const { data,items } = collectSale();
             if (waitstaff) {
               await savePending(data,items);
-              if (request === generation && session) await show('Sales','Booking sent to the cashier. Payment is pending.');
+              if (request === generation && session) await show('Sales','Customer order sent to the cashier. Payment is pending.');
               return;
             }
             if (!data.payment) {
@@ -2573,9 +2585,10 @@ async function staffDashboard() {
         const slip = document.createElement('section');
         slip.className = 'print-receipt';
         slip.innerHTML = '<header class="receipt-brand"><h1>BiLORB Lounge &amp; Restaurant</h1></header>' +
-          '<h2>Pending sale booking</h2><p class="receipt-print-status">UNPAID · BOOKING SLIP</p>' +
+          '<h2>' + (draft.booked_role === 'server' ? 'Customer order booking' : 'Pending sale booking') +
+          '</h2><p class="receipt-print-status">UNPAID · BOOKING SLIP</p>' +
           '<dl class="receipt-meta"><div><dt>Booking</dt><dd>' + text(bookingRef(draft.booking_number)) +
-          '</dd></div><div><dt>Served by</dt><dd>' + text(draft.server_name) +
+          '</dd></div><div><dt>Booked by</dt><dd>' + text(draft.booked_by_name || draft.server_name) +
           '</dd></div><div><dt>Cashier</dt><dd>' + text(draft.cashier_name) +
           '</dd></div><div><dt>Business date</dt><dd>' + text(formatDay.format(new Date(draft.sale_date + 'T00:00:00Z'))) +
           '</dd></div></dl>' + (draft.notes ? '<p>' + text(draft.notes) + '</p>' : '') +
