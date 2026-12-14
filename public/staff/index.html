@@ -7,8 +7,8 @@
   <title>BiLORB Team Portal</title>
   <link rel="icon" type="image/svg+xml" href="/bilorb-mark.svg">
   <link rel="stylesheet" href="/style.css?v=20261211-pos-laptop">
-  <link rel="stylesheet" id="staff-styles" href="/staff.css?v=20261214-workspace-sections">
-  <script type="module" src="/app.js?v=20261214-workspace-sections"></script>
+  <link rel="stylesheet" id="staff-styles" href="/staff.css?v=20261214-workspace-roles">
+  <script type="module" src="/app.js?v=20261214-workspace-roles"></script>
 </head>
 <body data-page="staff">
   <a class="staff-skip" href="#main">Skip to content</a>
@@ -41,6 +41,7 @@
             <div class="staff-identity-heading"><strong class="staff-identity-name"></strong><span class="staff-identity-role"></span></div>
             <p class="staff-identity-email" hidden></p>
           </div>
+          <button type="button" id="staff-switch-role" class="button" hidden>Switch role</button>
         </section>
         <div id="staff-shortcuts" class="staff-shortcuts" role="group" aria-label="Quick actions" hidden>
           <button type="button" class="button" data-shortcut="menu" hidden><span aria-hidden="true">+</span> Add menu item</button>
@@ -74,6 +75,11 @@
         </div>
         <button class="button" type="submit">Sign in</button>
       </form>
+      <section id="staff-role-chooser" class="staff-access-card staff-role-chooser" aria-labelledby="staff-role-chooser-title" hidden>
+        <h2 id="staff-role-chooser-title" tabindex="-1">Choose your role</h2>
+        <p>Select the workspace you want to use.</p>
+        <div class="staff-role-choices"></div>
+      </section>
       <div id="dashboard" class="team-workspace" hidden>
         <div class="team-navigation">
           <button class="team-menu-toggle" id="team-menu-toggle" type="button" aria-expanded="false" aria-controls="team-menu">

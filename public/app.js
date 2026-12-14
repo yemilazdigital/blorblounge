@@ -11,6 +11,8 @@ const text = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({
 const notConfigured = 'Online services are being set up.';
 let session = null;
 let getStaffSession = async () => session;
+let staffWorkspace = null;
+const workspaceHeader = () => staffWorkspace ? { 'X-Client-Info':'bilorb-role:' + staffWorkspace } : {};
 
 function paginate(container, label, renderPage, recordsPerPage = 5) {
   let pageNumber = 1;
@@ -87,9 +89,11 @@ function paginateElements(container, items, label) {
 
 async function api(path, { method = 'GET', body, token, signal, prefer, cache } = {}) {
   if (!config.url || !config.key) throw new Error(notConfigured);
+  const roleHeaders = workspaceHeader();
   if (token === undefined) token = (await getStaffSession())?.access_token;
   const headers = { apikey: config.key };
   if (token) headers.Authorization = 'Bearer ' + token;
+  if (token && (path.startsWith('/rest/v1/') || path.startsWith('/storage/v1/'))) Object.assign(headers,roleHeaders);
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (prefer) headers.Prefer = prefer;
   const response = await fetch(config.url + path, { method, headers, body: JSON.stringify(body), signal, cache });
@@ -239,10 +243,11 @@ async function uploadDisplayImage(bucket, file) {
   const extension = imageTypes[file.type];
   if (!extension || file.size > 3145728) throw new Error('Choose a JPEG, PNG or WebP image up to 3 MB.');
   const name = crypto.randomUUID() + '.' + extension;
+  const roleHeaders = workspaceHeader();
   const auth = await getStaffSession();
   const response = await fetch(config.url + featureMedia + '/' + bucket + '/' + name, {
     method:'POST', body:file,
-    headers:{ apikey:config.key, Authorization:'Bearer ' + auth.access_token, 'Content-Type':file.type }
+    headers:{ apikey:config.key, Authorization:'Bearer ' + auth.access_token, 'Content-Type':file.type,...roleHeaders }
   });
   if (!response.ok) throw new Error('The picture could not be uploaded. Check the file and try again.');
   return name;
@@ -1366,6 +1371,8 @@ function createStaffNotificationBell(openDestination) {
 
 async function staffDashboard() {
   const login = select('#login');
+  const chooser = select('#staff-role-chooser');
+  const switchRole = select('#staff-switch-role');
   const passwordInput = select('#team-password');
   const passwordToggle = select('#password-toggle');
   if (passwordInput && passwordToggle) {
@@ -1470,8 +1477,13 @@ async function staffDashboard() {
     stopOrderAlerts();
     notificationBell.stop();
     navigationRequest++;
+    generation++;
     if (history.state?.staffSection) history.replaceState(null,'');
     session = null;
+    staffWorkspace = null;
+    profile = undefined;
+    chooser.hidden = true;
+    switchRole.hidden = true;
     login.hidden = false;
     dashboard.hidden = true;
     logout.hidden = true;
@@ -1534,7 +1546,7 @@ async function staffDashboard() {
   let openInventoryTools = new Set();
   let openStockCostEditor;
   const manager = () => admin() ||
-    (profile.role === 'manager' && profile.manager_access_enabled !== false);
+    (staffWorkspace === 'manager' && profile.manager_access_enabled !== false);
   const managerPermissions = {
     sales:'Sales and voids', reservations:'Reservations', orders:'Table orders and QR codes',
     programme:'Weekly programme', gallery:'Gallery', team:'Team updates', roster:'Waitstaff roster',
@@ -1547,14 +1559,19 @@ async function staffDashboard() {
   };
   const managerCan = (permission) => admin() ||
     (manager() && !profile.manager_access_revoked?.includes(permission));
-  const administrator = () => profile.role === 'admin';
-  const admin = () => administrator() || profile.deputy_administrator === true;
-  const job = () => profile.deputy_administrator
+  const administrator = () => staffWorkspace === 'admin';
+  const admin = () => administrator() || staffWorkspace === 'deputy_administrator';
+  const job = () => staffWorkspace === 'deputy_administrator'
     ? { ...jobWorkspaces.admin,label:'Deputy Administrator' }
-    : jobWorkspaces[profile.role] || jobWorkspaces.staff;
-  const handlesSales = () => managerCan('sales') || ['cashier','staff'].includes(profile.role);
-  const handlesReservations = () => managerCan('reservations') || ['cashier','staff'].includes(profile.role);
-  const handlesOrders = () => managerCan('orders') || ['cashier','staff','server'].includes(profile.role);
+    : jobWorkspaces[staffWorkspace] || jobWorkspaces.staff;
+  const workspaceLabel = role => role === 'deputy_administrator' ? 'Deputy Administrator' :
+    jobWorkspaces[role]?.label || role;
+  const assignedWorkspaces = account => account.deputy_administrator
+    ? ['deputy_administrator',account.deputy_workspace_role || account.role]
+    : [account.role,account.secondary_role].filter(Boolean);
+  const handlesSales = () => managerCan('sales') || ['cashier','staff'].includes(staffWorkspace);
+  const handlesReservations = () => managerCan('reservations') || ['cashier','staff'].includes(staffWorkspace);
+  const handlesOrders = () => managerCan('orders') || ['cashier','staff','server'].includes(staffWorkspace);
   const form = (id, fields, label) => '<form id="' + id + '">' + fields + button(label, 'type="submit"') + '</form>';
   const action = (id, label, data = '') => button(label, 'type="button" data-action="' + id + '" ' + data);
   const record = (id) => 'data-id="' + text(id) + '"';
@@ -1711,7 +1728,7 @@ async function staffDashboard() {
         seenOrders.clear();
         orderAlert.hidden = true;
       }
-      orderAlertSettings.hidden = !(shift && profile.role === 'cashier' && supportsOrderVoice);
+      orderAlertSettings.hidden = !(shift && staffWorkspace === 'cashier' && supportsOrderVoice);
       if (!shift) return;
       const [pending,bills] = await Promise.all([
         rows('table_orders','select=id,table_id&status=eq.pending&order=id.asc'),
@@ -1734,7 +1751,7 @@ async function staffDashboard() {
       billRequests.forEach(({ id }) => seenOrders.add('bill:' + id));
       orderAlert.hidden = false;
       orderAlert.querySelector('[role="status"]').textContent = message;
-      if (profile.role === 'cashier' && orderVoiceEnabled) speakOrderAlert(message);
+      if (staffWorkspace === 'cashier' && orderVoiceEnabled) speakOrderAlert(message);
     } catch (error) {
       if (session && run === orderAlertRun) console.warn('Table order alerts are temporarily unavailable.',error.message);
     } finally {
@@ -1748,7 +1765,7 @@ async function staffDashboard() {
   const handleShift = async ({ action: name }) => {
     const view = current;
     await rpc(name, {});
-    if (session && ['cashier','server'].includes(profile.role)) {
+    if (session && ['cashier','server'].includes(staffWorkspace)) {
       clearTimeout(orderAlertTimer);
       if (name === 'clock_out') {
         orderAlert.hidden = orderAlertSettings.hidden = true;
@@ -4028,7 +4045,8 @@ async function staffDashboard() {
       const humanize = (value) => String(value).replaceAll('_',' ').replace(/^./, (letter) => letter.toUpperCase());
       const fieldNames = { staff_id:'Staff account ID', recorded_by:'Recorded by', clock_in:'Checked in', clock_out:'Checked out',
         manager_access_enabled:'Manager access enabled', manager_access_revoked:'Revoked manager permissions',
-        deputy_administrator:'Deputy Administrator access' };
+        deputy_administrator:'Deputy Administrator access', secondary_role:'Second job role',
+        deputy_workspace_role:'Deputy work role' };
       const dateFields = new Set(['clock_in','clock_out','created_at','updated_at']);
       const auditDay = new Intl.DateTimeFormat('en-CA',{ timeZone:'Africa/Lagos' });
       function displayValue(key,value) {
@@ -4645,18 +4663,22 @@ async function staffDashboard() {
       const request = generation;
       const people = await rows('staff_profiles', 'order=name');
       if (request !== generation || !session) return;
-      const supervisoryRoles = ['admin','manager'];
       const deputy = people.find(person => person.deputy_administrator);
+      const hasManagerRole = person => [person.role,person.secondary_role,person.deputy_workspace_role].includes('manager');
       const canManage = (person) => person.id !== profile.id && !person.deputy_administrator &&
-        (administrator() || (admin() ? person.role !== 'admin' : !supervisoryRoles.includes(person.role)));
+        (administrator() || (person.role !== 'admin' && (admin() || !hasManagerRole(person))));
+      const canAssignExtra = person => person.status !== 'archived' &&
+        (administrator() ? person.id !== profile.id : admin() && person.role !== 'admin');
+      const canManageManager = person => admin() && hasManagerRole(person) && person.status !== 'archived' &&
+        (administrator() || canManage(person));
       const others = people.filter((person) => canManage(person) && person.status !== 'archived');
       const roleOptions = Object.entries(jobWorkspaces).filter(([key]) =>
-        administrator() || (admin() ? key !== 'admin' : !supervisoryRoles.includes(key)))
+        administrator() || (key !== 'admin' && (admin() || key !== 'manager')))
         .map(([key,work]) => option(key,work.label));
       const deputyCandidates = people.filter(person => person.role !== 'admin' && person.status === 'active' &&
         person.id !== deputy?.id);
-      const rosterRole = person => person.deputy_administrator ? 'Deputy Administrator' :
-        jobWorkspaces[person.role]?.label || person.role;
+      const rosterRole = person => workspaceLabel(person.deputy_administrator ? 'deputy_administrator' : person.role);
+      const secondRole = person => person.deputy_administrator ? person.deputy_workspace_role || person.role : person.secondary_role;
       const statusLabels = { active:'Active', suspended:'Suspended', archived:'Archived' };
       const statusActions = { suspend:'Suspend', archive:'Archive', reinstate:'Reinstate' };
       const staffFields = (roleId) => input('Work email','work_email','type="email" maxlength="254" required') +
@@ -4686,22 +4708,28 @@ async function staffDashboard() {
           '<label>Account status<select id="staff-account-filter">' + option('','All statuses') +
           Object.entries(statusLabels).map(([value,label]) => option(value,label)).join('') + '</select></label></div>' +
           '<p class="staff-account-results" role="status"></p><ul class="staff-account-list">' + people.map((person) =>
-          '<li data-status="' + text(person.status) + '" data-search-text="' + text([person.name,rosterRole(person),person.status].join(' ')) +
+          '<li data-status="' + text(person.status) + '" data-search-text="' +
+          text([person.name,rosterRole(person),workspaceLabel(secondRole(person)),person.status].join(' ')) +
           '"><div class="staff-account-identity"><strong>' + text(person.name) + '</strong>' +
           (person.id === profile.id ? ' <span class="staff-roster-self">(you)</span>' : '') +
           '<div class="staff-account-tags"><span class="staff-role-tag">' + text(rosterRole(person)) + '</span>' +
+          (secondRole(person) ? '<span class="staff-role-tag">' + text(workspaceLabel(secondRole(person))) + '</span>' : '') +
           '<span class="staff-account-status" data-status="' + text(person.status) + '">' +
           text(statusLabels[person.status] || person.status) + '</span>' +
-          (person.role === 'manager' && !person.deputy_administrator ? '<span class="staff-role-tag">' +
+          (hasManagerRole(person) ? '<span class="staff-role-tag">' +
             (person.manager_access_enabled === false ? 'Manager access paused' : 'Manager access granted') + '</span>' : '') +
           '</div></div>' +
           (canManage(person) ? '<div class="staff-account-actions">' +
             (person.status === 'archived' ? '' : action('edit-staff','Edit',record(person.id))) +
-            (admin() && person.role === 'manager' && person.status !== 'archived' ?
-              action('manager-access',person.manager_access_enabled === false ? 'Grant manager access' : 'Revoke manager access',record(person.id)) : '') +
             (person.status === 'active' ? action('suspend','Suspend',record(person.id)) : action('reinstate','Reinstate',record(person.id))) +
             (person.status === 'archived' ? '' : action('archive','Archive',record(person.id))) + '</div>' : '') +
-          (admin() && canManage(person) && person.role === 'manager' && person.status !== 'archived' ?
+          (canAssignExtra(person) ? '<details class="manager-permission-editor"><summary>Second role</summary>' +
+            '<form data-second-role="' + text(person.id) + '"><label>Additional workspace<select name="additional_role">' +
+            option('',person.deputy_administrator ? 'Use primary job role' : 'No second role') +
+            Object.entries(jobWorkspaces).filter(([key]) => key !== 'admin' && key !== person.role)
+              .map(([key,work]) => option(key,work.label)).join('') +
+            '</select></label>' + button('Save second role','type="submit"') + '</form></details>' : '') +
+          (canManageManager(person) ?
             '<details class="manager-permission-editor"><summary>Individual permissions</summary>' +
             '<form data-manager-permissions="' + text(person.id) + '">' +
             '<p>' + (person.manager_access_enabled === false ? 'All manager access is paused. These choices take effect when access is granted again.' :
@@ -4709,7 +4737,9 @@ async function staffDashboard() {
             '<fieldset><legend>Manager permissions</legend><div class="manager-permission-choices">' +
             Object.entries(managerPermissions).map(([key,label]) => '<label class="check"><input type="checkbox" name="permission" value="' +
               key + '"' + (person.manager_access_revoked?.includes(key) ? '' : ' checked') + '> ' + text(label) + '</label>').join('') +
-            '</div></fieldset>' + button('Save permissions','type="submit"') + '</form></details>' : '') +
+            '</div></fieldset>' + button('Save permissions','type="submit"') + '</form>' +
+            action('manager-access',person.manager_access_enabled === false ? 'Grant manager access' : 'Revoke manager access',record(person.id)) +
+            '</details>' : '') +
           '</li>').join('') + '</ul>' : '<p>No staff accounts found.</p>') + '</section>' +
         '<div class="staff-access-tools">' + (admin() ? '<section class="staff-access-card" aria-labelledby="staff-create-heading">' +
         '<h3 id="staff-create-heading">Create a staff account</h3><p>Set an initial password of at least 6 characters and share it privately with the staff member.</p>' +
@@ -4725,6 +4755,20 @@ async function staffDashboard() {
           input('Display name','display_name','maxlength="100" required') +
           dropdown('Job role','new_role',roleOptions),'Save changes') + '</section>' : '') + '</div>';
       const roster = panel.querySelector('.staff-account-list');
+      for (const editor of panel.querySelectorAll('[data-second-role]')) {
+        const person = people.find(entry => entry.id === editor.dataset.secondRole);
+        editor.elements.additional_role.value = (person.deputy_administrator ? person.deputy_workspace_role : person.secondary_role) || '';
+        submit(editor,status,async ({ additional_role }) => {
+          await rpc('set_staff_secondary_role',{ target:person.id,additional_role:additional_role || null });
+          if (request !== generation || !session) return;
+          if (person.id === profile.id) {
+            const [updated] = await rows('staff_profiles','id=eq.' + encodeURIComponent(profile.id));
+            if (request !== generation || !session) return;
+            if (updated) profile = { ...updated,signInEmail:profile.signInEmail };
+          }
+          await show('Staff Accounts','Second role saved.');
+        });
+      }
       const deputyAssignment = panel.querySelector('#assign-deputy');
       if (deputyAssignment) submit(deputyAssignment,status,async data => {
         const target = deputyCandidates.find(person => person.id === data.deputy_target);
@@ -4768,10 +4812,11 @@ async function staffDashboard() {
         filterRoster();
       }
       if (admin()) register('create-staff', async (data) => {
+        const roleHeaders = workspaceHeader();
         const auth = await getStaffSession();
         const response = await fetch('/api/staff-accounts', {
           method:'POST',
-          headers:{ Authorization:'Bearer ' + auth.access_token, 'Content-Type':'application/json' },
+          headers:{ Authorization:'Bearer ' + auth.access_token, 'Content-Type':'application/json',...roleHeaders },
           body:JSON.stringify(data)
         });
         const result = await response.json().catch(() => ({}));
@@ -4802,8 +4847,7 @@ async function staffDashboard() {
           if (session && current === 'Staff Accounts') await show('Staff Accounts','Deputy access revoked.');
           return;
         }
-        if (!person || !canManage(person)) return;
-        if (operation === 'manager-access' && admin() && person.role === 'manager') {
+        if (operation === 'manager-access' && person && canManageManager(person)) {
           const enabled = person.manager_access_enabled === false;
           await rpc('set_manager_access',{ target:id,enabled });
           if (session && current === 'Staff Accounts') {
@@ -4811,6 +4855,7 @@ async function staffDashboard() {
           }
           return;
         }
+        if (!person || !canManage(person)) return;
         if (operation === 'edit-staff' && assignment) {
           assignment.elements.person_id.value = id;
           assignment.elements.person_id.dispatchEvent(new Event('change'));
@@ -4905,9 +4950,9 @@ async function staffDashboard() {
 
   const canOpenSection = (view) => Array.from(tabs.querySelectorAll('[data-view]'))
     .some((tab) => tab.dataset.view === view);
-  const savedSection = (state) => state?.staffAccount === session?.user.id &&
+  const savedSection = (state) => state?.staffAccount === session?.user.id && state.staffWorkspace === staffWorkspace &&
     canOpenSection(state.staffSection) ? state.staffSection : 'Dashboard';
-  const sectionState = (view) => ({ ...history.state, staffAccount:session.user.id, staffSection:view });
+  const sectionState = (view) => ({ ...history.state, staffAccount:session.user.id, staffWorkspace, staffSection:view });
 
   async function navigate(view, formId, restoring = false) {
     const navigation = ++navigationRequest;
@@ -4975,6 +5020,8 @@ async function staffDashboard() {
     openInventoryTools = new Set();
     login.reset();
     login.hidden = true;
+    chooser.hidden = true;
+    switchRole.hidden = assignedWorkspaces(account).length < 2;
     logout.hidden = false;
     dashboard.hidden = false;
     menuToggle.setAttribute('aria-expanded','false');
@@ -5074,11 +5121,50 @@ async function staffDashboard() {
     };
     filterSections();
     notificationBell.start(account.id);
-    if (['cashier','server'].includes(profile.role)) void checkOrderAlerts(orderAlertRun);
+    if (['cashier','server'].includes(staffWorkspace)) void checkOrderAlerts(orderAlertRun);
     const view = savedSection(history.state);
     history.replaceState(sectionState(view),'');
     await show(view);
   }
+
+  function enterWorkspace(account, selected = null) {
+    const roles = assignedWorkspaces(account);
+    if (roles.includes(selected) || roles.length === 1) {
+      staffWorkspace = roles.includes(selected) ? selected : roles[0];
+      return openDashboard(account);
+    }
+    navigationRequest++;
+    generation++;
+    staffWorkspace = null;
+    current = undefined;
+    profile = account;
+    stopOrderAlerts();
+    notificationBell.stop();
+    clearTimeout(orderQueueTimer);
+    if (confirmation.open) confirmation.close('cancel');
+    login.reset();
+    login.hidden = true;
+    logout.hidden = false;
+    identity.hidden = shortcuts.hidden = dashboard.hidden = switchRole.hidden = true;
+    panel.replaceChildren();
+    status.textContent = '';
+    chooser.querySelector('.staff-role-choices').innerHTML = roles.map(role =>
+      '<button type="button" class="staff-role-choice" data-role-choice="' + text(role) + '"><strong>' +
+      text(workspaceLabel(role)) + '</strong><span>' + text(role === 'deputy_administrator'
+        ? 'Administration tools' : jobWorkspaces[role]?.title || 'Team workspace') +
+      '</span></button>').join('');
+    chooser.hidden = false;
+    chooser.querySelector('h2').focus();
+  }
+
+  chooser.addEventListener('click',event => {
+    const choice = event.target.closest('[data-role-choice]');
+    if (choice && session && profile && !chooser.hidden) void enterWorkspace(profile,choice.dataset.roleChoice);
+  });
+  switchRole.addEventListener('click',async () => {
+    if (!session || !profile) return;
+    if (!await refreshStaffAccess() && session && profile) void enterWorkspace(profile);
+  });
 
   async function refreshStaffAccess() {
     if (!session || !profile) return false;
@@ -5091,9 +5177,10 @@ async function staffDashboard() {
         return true;
       }
       if (updated.role !== account.role || updated.deputy_administrator !== account.deputy_administrator ||
-        (updated.role === 'manager' && (updated.manager_access_enabled !== account.manager_access_enabled ||
-        String(updated.manager_access_revoked) !== String(account.manager_access_revoked)))) {
-        await openDashboard({ ...updated, signInEmail:account.signInEmail });
+        updated.secondary_role !== account.secondary_role || updated.deputy_workspace_role !== account.deputy_workspace_role ||
+        updated.manager_access_enabled !== account.manager_access_enabled ||
+        String(updated.manager_access_revoked) !== String(account.manager_access_revoked)) {
+        await enterWorkspace({ ...updated,signInEmail:account.signInEmail },staffWorkspace);
         status.textContent = 'Your staff permissions have changed.';
         return true;
       }
@@ -5130,7 +5217,7 @@ async function staffDashboard() {
     const auth = await api('/auth/v1/token?grant_type=password',{ method:'POST',body:{ email,password },token:null });
     const account = await getAccount(auth);
     await withSessionLock(() => saveSession(auth));
-    await openDashboard(account);
+    await enterWorkspace(account);
   });
   logout.addEventListener('click',async () => {
     logout.disabled = true;
@@ -5158,7 +5245,7 @@ async function staffDashboard() {
     try {
       const auth = await getStaffSession();
       const account = await getAccount(auth);
-      if (session) await openDashboard(account);
+      if (session) await enterWorkspace(account);
     } catch (error) {
       if (error.inactiveStaff) {
         await withSessionLock(() => saveSession(null));

@@ -850,6 +850,29 @@
 .staff-access-card p, .staff-roster-heading > span, .staff-roster-self { color: var(--brand-muted); }
 .staff-deputy-seat { margin-bottom: 1rem; }
 .staff-deputy-seat .staff-account-actions { margin-top: .75rem; }
+.staff-role-chooser { max-width: 40rem; margin: 1rem auto; }
+.staff-role-chooser h2 { margin: 0; }
+#staff-switch-role { min-height: 44px; margin-inline-start: auto; }
+@media (max-width: 480px) {
+  .staff-identity-card:has(#staff-switch-role:not([hidden])) { flex-wrap: wrap; }
+  #staff-switch-role { flex: 1 0 100%; margin: 0; }
+}
+.staff-role-chooser p { margin: .4rem 0 1rem; }
+.staff-role-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: .8rem; }
+.staff-role-choice {
+  display: grid;
+  gap: .25rem;
+  min-height: 64px;
+  padding: .8rem 1rem;
+  text-align: start;
+  color: var(--brand-cream);
+  background: var(--brand-mist);
+  border: 1px solid var(--brand-line);
+  border-radius: .65rem;
+  cursor: pointer;
+}
+.staff-role-choice:is(:hover,:focus-visible) { border-color: #a7e3ed; }
+.staff-role-choice span { color: var(--brand-muted); font-size: .875rem; }
 .staff-email-test { margin-bottom: 1.25rem; }
 .staff-email-history { container-type: inline-size; }
 .staff-email-toolbar { display: flex; align-items: end; flex-wrap: wrap; justify-content: space-between; gap: .8rem 1.25rem; }

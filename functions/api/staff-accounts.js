@@ -13,7 +13,10 @@ export async function onRequestPost({ request, env }) {
   const { SUPABASE_URL:url, SUPABASE_PUBLISHABLE_KEY:key, SUPABASE_SERVICE_ROLE_KEY:serviceKey } = env;
   if (!url || !key || !serviceKey) return reply(503,'Staff account creation still needs server configuration.');
   const base = url.replace(/\/$/,'');
+  const workspaceHeader = request.headers.get('X-Client-Info') || '';
+  const workspaceRole = /^bilorb-role:([a-z_]+)$/.exec(workspaceHeader)?.[1];
   const authHeaders = { apikey:key, Authorization:authorization };
+  if (workspaceRole) authHeaders['X-Client-Info'] = workspaceHeader;
 
   try {
     const userResponse = await fetch(base + '/auth/v1/user', { headers:authHeaders });
@@ -49,7 +52,7 @@ export async function onRequestPost({ request, env }) {
       headers:{ apikey:serviceKey, Authorization:'Bearer ' + serviceKey, 'Content-Type':'application/json' },
       body:JSON.stringify({
         email, password, email_confirm:true,
-        app_metadata:{ bilorb_staff_setup:{ name, role, created_by:user.id } }
+        app_metadata:{ bilorb_staff_setup:{ name, role, created_by:user.id, workspace_role:workspaceRole } }
       })
     });
     if (created.ok) return reply(201,'Staff account created. They can sign in with their work email and initial password.');
