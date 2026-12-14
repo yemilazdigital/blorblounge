@@ -3910,7 +3910,12 @@ async function staffDashboard() {
         delivery_delayed:'Delivery delayed', bounced:'Bounced', failed:'Failed',
         complained:'Marked as spam', suppressed:'Suppressed'
       };
-      const date = value => value ? moment.format(new Date(value)) : '—';
+      const emailDate = new Intl.DateTimeFormat('en-NG', {
+        month:'short',day:'numeric',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23',
+        timeZone:'Africa/Lagos'
+      });
+      const timestamp = value => value
+        ? '<time datetime="' + text(value) + '">' + text(emailDate.format(new Date(value))) + '</time>' : '—';
       panel.innerHTML = '<div class="staff-access-heading"><div><h2>Email delivery</h2>' +
         '<p>Track staff account emails and test delivery to your registered inbox.</p></div>' +
         action('reload-email-delivery','Refresh status') + '</div>' +
@@ -3920,26 +3925,35 @@ async function staffDashboard() {
           'Send to the registered email for this account.') + '</p>' +
         form('send-staff-test-email','','Send test email') + '</section>' +
         '<section class="staff-email-history" aria-labelledby="staff-email-history-title">' +
-        '<h3 id="staff-email-history-title">Recent emails</h3>' +
-        '<p>Sent to Resend means the provider accepted the message. Delivered means the receiving mail server accepted it.</p>' +
-        dropdown('Delivery status','email_delivery_status',Object.entries(labels).map(([value,label]) => option(value,label))) +
+        '<div class="staff-email-toolbar"><div><h3 id="staff-email-history-title">Recent emails</h3>' +
+        '<p class="staff-email-count" role="status"></p></div>' +
+        dropdown('Delivery status','email_delivery_status',Object.entries(labels).map(([value,label]) => option(value,label))) + '</div>' +
+        '<details class="staff-email-help"><summary>What do these statuses mean?</summary>' +
+        '<p>Sent to Resend means Resend accepted the message. Delivered means the receiving mail server accepted it.</p></details>' +
         '<div class="staff-email-results"></div></section>';
       const results = panel.querySelector('.staff-email-results');
       const filter = panel.querySelector('[name="email_delivery_status"]');
+      const count = panel.querySelector('.staff-email-count');
       filter.options[0].textContent = 'All statuses';
       const pages = paginate(results,'Emails',entries => {
-        results.innerHTML = table(['Email','Recipient','Delivery status','Attempts','Queued','Last update'],entries.map(email => [
-          text(email.subject),text(email.recipient),
-          '<span class="staff-account-status" data-email-status="' + text(email.delivery_status) + '">' +
-            text(labels[email.delivery_status] || email.delivery_status) + '</span>' +
-            (email.last_error ? '<small class="staff-email-detail">' + text(email.last_error) + '</small>' : '') +
-            (email.delivery_status === 'retrying' ?
-              '<small class="staff-email-detail">Next attempt ' + text(date(email.next_attempt_at)) + '</small>' : ''),
-          text(email.attempts),text(date(email.created_at)),text(date(email.updated_at))
-        ]));
+        results.innerHTML = entries.length ? '<ul class="staff-email-list" role="list">' + entries.map(email =>
+          '<li class="staff-email-record"><div class="staff-email-record-heading"><div class="staff-email-identity">' +
+          '<h4>' + text(email.subject) + '</h4><p><span>To</span> ' + text(email.recipient) + '</p></div>' +
+          '<span class="staff-email-status" data-email-status="' + text(email.delivery_status) + '">' +
+          text(labels[email.delivery_status] || email.delivery_status) + '</span></div>' +
+          '<dl class="staff-email-record-meta"><div><dt>Queued</dt><dd>' + timestamp(email.created_at) +
+          '</dd></div><div><dt>Last update</dt><dd>' + timestamp(email.updated_at) +
+          '</dd></div><div><dt>Attempts</dt><dd>' + text(email.attempts) + '</dd></div></dl>' +
+          (email.last_error || email.delivery_status === 'retrying' ? '<div class="staff-email-detail">' +
+            (email.last_error ? '<p>' + text(email.last_error) + '</p>' : '') +
+            (email.delivery_status === 'retrying' ? '<p>Next attempt ' + timestamp(email.next_attempt_at) + '</p>' : '') +
+            '</div>' : '') + '</li>').join('') + '</ul>' :
+          '<p class="staff-email-empty">' + (filter.value ? 'No emails match this status.' : 'No emails have been queued yet.') + '</p>';
       },10);
       function filterEmails() {
-        pages(emails.filter(email => !filter.value || email.delivery_status === filter.value));
+        const matches = emails.filter(email => !filter.value || email.delivery_status === filter.value);
+        count.textContent = matches.length + (matches.length === 1 ? ' email' : ' emails');
+        pages(matches);
       }
       filter.addEventListener('change',filterEmails);
       filterEmails();
