@@ -3901,6 +3901,54 @@ async function staffDashboard() {
         results.querySelector('#report-download').onclick = () => businessExport(report,start_day,end_day);
       });
     },
+    async 'Email Delivery'() {
+      const request = generation;
+      const emails = await rpc('staff_email_delivery_log',{});
+      if (request !== generation || !session) return;
+      const labels = {
+        queued:'Queued', retrying:'Retry queued', sent:'Sent to Resend', delivered:'Delivered',
+        delivery_delayed:'Delivery delayed', bounced:'Bounced', failed:'Failed',
+        complained:'Marked as spam', suppressed:'Suppressed'
+      };
+      const date = value => value ? moment.format(new Date(value)) : '—';
+      panel.innerHTML = '<div class="staff-access-heading"><div><h2>Email delivery</h2>' +
+        '<p>Track staff account emails and test delivery to your registered inbox.</p></div>' +
+        action('reload-email-delivery','Refresh status') + '</div>' +
+        '<section class="staff-access-card staff-email-test" aria-labelledby="staff-email-test-title">' +
+        '<h3 id="staff-email-test-title">Send a test email</h3>' +
+        '<p>' + (profile.signInEmail ? 'Send to <strong>' + text(profile.signInEmail) + '</strong>.' :
+          'Send to the registered email for this account.') + '</p>' +
+        form('send-staff-test-email','','Send test email') + '</section>' +
+        '<section class="staff-email-history" aria-labelledby="staff-email-history-title">' +
+        '<h3 id="staff-email-history-title">Recent emails</h3>' +
+        '<p>Sent to Resend means the provider accepted the message. Delivered means the receiving mail server accepted it.</p>' +
+        dropdown('Delivery status','email_delivery_status',Object.entries(labels).map(([value,label]) => option(value,label))) +
+        '<div class="staff-email-results"></div></section>';
+      const results = panel.querySelector('.staff-email-results');
+      const filter = panel.querySelector('[name="email_delivery_status"]');
+      filter.options[0].textContent = 'All statuses';
+      const pages = paginate(results,'Emails',entries => {
+        results.innerHTML = table(['Email','Recipient','Delivery status','Attempts','Queued','Last update'],entries.map(email => [
+          text(email.subject),text(email.recipient),
+          '<span class="staff-account-status" data-email-status="' + text(email.delivery_status) + '">' +
+            text(labels[email.delivery_status] || email.delivery_status) + '</span>' +
+            (email.last_error ? '<small class="staff-email-detail">' + text(email.last_error) + '</small>' : '') +
+            (email.delivery_status === 'retrying' ?
+              '<small class="staff-email-detail">Next attempt ' + text(date(email.next_attempt_at)) + '</small>' : ''),
+          text(email.attempts),text(date(email.created_at)),text(date(email.updated_at))
+        ]));
+      },10);
+      function filterEmails() {
+        pages(emails.filter(email => !filter.value || email.delivery_status === filter.value));
+      }
+      filter.addEventListener('change',filterEmails);
+      filterEmails();
+      register('send-staff-test-email',async () => { await rpc('queue_staff_test_email',{}); },
+        'Test email queued. Refresh status in about a minute.');
+      onActions(({ action }) => {
+        if (action === 'reload-email-delivery') return show('Email Delivery');
+      });
+    },
     async 'Audit Trail'() {
       const pageSize = 50;
       const request = generation;
@@ -4882,7 +4930,8 @@ async function staffDashboard() {
       (view === 'Business Reports' ? canViewBusinessReports() : managerCan(permission)) &&
         (!admin() || !['Menu Management','Staff Accounts'].includes(view))).map(([view]) => view);
     if (management.length) groups.push(['Management',management]);
-    if (admin()) groups.push(['Administration',['Menu Management','Menu Welcome','Homepage Editor','Homepage Slideshow','Staff Accounts','Payroll']]);
+    if (admin()) groups.push(['Administration',['Menu Management','Menu Welcome','Homepage Editor','Homepage Slideshow','Staff Accounts','Payroll',
+      'Email Delivery']]);
     groups.push(['Account',admin() ? ['Change password'] : ['Payroll','Change password']]);
     tabs.innerHTML = groups.map(([label,views]) => '<div class="team-nav-group"><p>' + label + '</p>' +
       views.map((view) => '<button type="button" data-view="' + view + '">' + view + '</button>').join('') + '</div>').join('');
@@ -4901,7 +4950,8 @@ async function staffDashboard() {
       'Audit Trail':'changes history audit log', 'Menu Management':'food drinks prices items categories qr',
       'Menu Welcome':'audio spoken greeting voice qr', 'Homepage Editor':'public display featured content announcements',
       'Homepage Slideshow':'hero header slideshow pictures', 'Staff Accounts':'access team roster job roles permissions',
-      Payroll:'my pay salary wages bonus debt payment', 'Change password':'account security'
+      Payroll:'my pay salary wages bonus debt payment', 'Change password':'account security',
+      'Email Delivery':'staff notifications outbox resend test mail queue retries failures'
     };
     function filterSections() {
       const query = sectionSearch.value.trim();

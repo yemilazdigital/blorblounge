@@ -1,5 +1,5 @@
 {
   "version": 1,
-  "include": ["/api/staff-accounts", "/api/staff-email-dispatch", "/api/menu-stock-photo", "/google0ed3e5e3b3be20a4.html"],
+  "include": ["/api/staff-accounts", "/api/staff-email-dispatch", "/api/staff-email-events", "/api/menu-stock-photo", "/google0ed3e5e3b3be20a4.html"],
   "exclude": []
 }

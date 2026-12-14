@@ -824,6 +824,12 @@
 .staff-access-card p, .staff-roster-heading > span, .staff-roster-self { color: var(--brand-muted); }
 .staff-deputy-seat { margin-bottom: 1rem; }
 .staff-deputy-seat .staff-account-actions { margin-top: .75rem; }
+.staff-email-test { margin-bottom: 1.25rem; }
+.staff-email-history .field { max-width: 20rem; margin-bottom: 1rem; }
+.staff-email-detail { display: block; margin-top: .35rem; color: var(--brand-muted); }
+.staff-email-results [data-email-status="delivered"] { color: #b2edc8; }
+.staff-email-results :is([data-email-status="failed"],[data-email-status="bounced"],[data-email-status="suppressed"],
+  [data-email-status="complained"]) { color: #ffd0be; }
 .staff-access-tools {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
