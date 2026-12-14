@@ -774,6 +774,32 @@
   border-color: #7299a2;
   box-shadow: inset 3px 0 #a7e3ed;
 }
+.workspace-related {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .45rem;
+  margin-block: .3rem 1rem;
+}
+.workspace-related .button {
+  min-height: 44px;
+  padding: .42rem .7rem;
+  border-color: var(--brand-line);
+  background: var(--brand-canvas);
+  color: var(--brand-cream);
+  font-size: .875rem;
+}
+.workspace-related .button:is(:hover,:focus-visible) { background: var(--brand-mist); }
+.inventory-heading + .workspace-related { margin-inline: 1rem; }
+.workspace-jump-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .2rem .55rem;
+  padding: .45rem .65rem;
+  margin-block: 0 .75rem;
+  border-inline-start: 3px solid #7299a2;
+  background: var(--brand-mist);
+}
+.workspace-jump-links a { display: inline-flex; align-items: center; min-height: 44px; padding-inline: .25rem; font-size: .875rem; }
 .staff-content #panel { min-width: 0; }
 .team-navigation { display: grid; gap: .6rem; min-width: 0; }
 .team-menu-toggle { display: none; }

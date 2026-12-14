@@ -1405,12 +1405,13 @@ async function staffDashboard() {
     const destination = {
       payroll:['Payroll'], menu:[admin() || managerCan('menu') ? 'Menu Management' :
         handlesSales() ? 'Sales' : handlesOrders() ? 'Table Orders' : 'Dashboard'],
-      dashboard:['Dashboard'], stock:['Stock Management'], orders:['Table Orders'], bills:['Table Orders','bill-requests'],
+      dashboard:['Dashboard'], stock:[notice.kind === 'stock-received' && managerCan('inventory_purchases') ?
+        'Purchases & Suppliers' : 'Stock Management'], orders:['Table Orders'], bills:['Table Orders','bill-requests'],
       access:[admin() || managerCan('accounts') ? 'Staff Accounts' : 'Dashboard'],
       reservations:['Reservations'], messages:['Messages'], attendance:['Attendance'],
-      'stock-losses':['Business Reports','stock_losses-heading'], 'stock-counts':['Business Reports','stock-count-heading'],
-      cash:['Business Reports','cash-reconciliation-heading'], corrections:['Business Reports','purchase-corrections-heading'],
-      'day-close':['Business Reports','business-day-close-heading']
+      'stock-losses':['Business Reports','stock_losses-heading'], 'stock-counts':['Stock Counts','stock-count-heading'],
+      cash:['Day Close','cash-reconciliation-heading'], corrections:['Purchases & Suppliers','purchase-corrections-heading'],
+      'day-close':['Day Close','business-day-close-heading']
     }[notice.destination];
     if (!destination || !session) return;
     const [view,anchor] = destination;
@@ -1544,16 +1545,8 @@ async function staffDashboard() {
     day_close:'Close business days', operating_expenses:'Operating expenses',
     supplier_balances:'Supplier balances and payments', purchase_corrections:'Purchase corrections'
   };
-  const managementViews = {
-    'Weekly Programme':'programme', Gallery:'gallery', 'Team Updates':'team', 'Waitstaff Roster':'roster',
-    'Stock Management':'stock', 'Business Reports':'reports', 'Audit Trail':'audit',
-    'Menu Management':'menu', 'Staff Accounts':'accounts'
-  };
   const managerCan = (permission) => admin() ||
     (manager() && !profile.manager_access_revoked?.includes(permission));
-  const financialReportPermissions = ['inventory_purchases','daily_profit','stock_losses','cost_history','stock_counts','cash_reconciliation',
-    'day_close','operating_expenses','supplier_balances','purchase_corrections'];
-  const canViewBusinessReports = () => managerCan('reports') || financialReportPermissions.some(managerCan);
   const administrator = () => profile.role === 'admin';
   const admin = () => administrator() || profile.deputy_administrator === true;
   const job = () => profile.deputy_administrator
@@ -1565,6 +1558,11 @@ async function staffDashboard() {
   const form = (id, fields, label) => '<form id="' + id + '">' + fields + button(label, 'type="submit"') + '</form>';
   const action = (id, label, data = '') => button(label, 'type="button" data-action="' + id + '" ' + data);
   const record = (id) => 'data-id="' + text(id) + '"';
+  const workspaceLinks = (destinations) => {
+    const links = destinations.filter(canOpenSection);
+    return links.length ? '<nav class="workspace-related" aria-label="Related sections">' +
+      links.map(view => button(view,'type="button" data-workspace-link="' + text(view) + '"')).join('') + '</nav>' : '';
+  };
   const register = (id, callback, success) => submit(document.getElementById(id), status, async (data) => {
     const view = current;
     const message = await callback(data);
@@ -1792,9 +1790,10 @@ async function staffDashboard() {
       const management = [
         ['Stock Management','Manage stock','Check quantities and record stock movements.'],
         ['Team Updates','Review team updates','See reports and handovers submitted by the team.'],
-        ['Business Reports','Business reports','Review sales and attendance totals.'],
+        ['Day Close','Review the business day','Check cash and complete the day’s sign-off.'],
+        ['Business Reports','Business reports','Review sales, profit and staff activity.'],
         ['Staff Accounts','Staff accounts','Edit staff details and manage account access.']
-      ].filter(([view]) => managerCan(managementViews[view]));
+      ].filter(([view]) => canOpenSection(view));
       if (admin()) management.push(['Payroll','Staff payroll','Set base pay, record bonuses and review staff balances.']);
       const shortcutGroup = (heading,links,featured = false) =>
         '<section class="team-shortcut-group"><h3 class="team-shortcuts-title">' + text(heading) +
@@ -1937,23 +1936,21 @@ async function staffDashboard() {
       const fields = 'select=id,table_id,items,total,status,created_at,ready_at&order=id.desc';
       const readOpen = () => rows('table_orders',fields + '&status=in.(pending,accepted)');
       const readBills = () => rows('table_bill_requests','select=id,table_id,requested_at&handled_at=is.null&order=id.asc');
-      const [open,closed,labels,tables,bills,menuStates] = await Promise.all([
+      const [open,closed,labels,bills] = await Promise.all([
         readOpen(),
         rows('table_orders',fields + '&status=in.(served,cancelled)&limit=50'),
         rpc('order_table_labels',{}),
-        managerCan('orders') ? rows('dining_tables','select=id,label,scan_token,active&order=label,id') : [],
-        readBills(),
-        managerCan('menu') ? rpc('menu_order_states',{}) : []
+        readBills()
       ]);
       if (request !== generation || !session) return;
       const names = new Map(labels.map(({ id,label }) => [String(id),label]));
-      const tablesById = new Map(tables.map((entry) => [String(entry.id),entry]));
       const orderCount = open.filter((order) => order.status === 'pending').length;
       const queue = [...open].sort((first,second) => (first.status === 'accepted') - (second.status === 'accepted') ||
         Date.parse(first.created_at) - Date.parse(second.created_at));
       panel.innerHTML = '<div class="table-orders-heading"><div><h2>Table orders</h2>' +
         '<p class="table-queue-update" role="status"></p></div>' +
         action('order-refresh','Refresh orders') + '</div>' +
+        workspaceLinks(['Table Setup','Menu Management','Day Close']) +
         '<section class="table-order-section" id="bill-requests"><h3>Bill requests <span>' + bills.length + '</span></h3>' +
         (bills.length ? '<ul class="menu-management-list bill-request-list">' + bills.map((bill) =>
           '<li><div><strong>' + text(names.get(String(bill.table_id)) ?? 'Table') + '</strong><p>Requested ' +
@@ -1971,22 +1968,7 @@ async function staffDashboard() {
           '<p class="table-order-results" role="status"></p>' : '') + orderList(queue,'No open table orders.') + '</section>' +
         '<details class="table-order-section table-order-history"><summary>Recent closed orders <span>' + closed.length + '</span></summary>' +
         orderList(closed,'No served or cancelled orders.') + '</details>' +
-        (managerCan('menu') ? '<details class="table-order-section"><summary>Menu availability</summary>' +
-          (menuStates.length ? '<ul class="menu-management-list order-menu-availability">' + menuStates.map((item) =>
-            '<li><div><strong>' + text(item.name) + '</strong><p>' +
-            (item.ordering_paused ? 'Ordering paused' : item.sold_out ? 'Sold out' : 'Ordering open for visible items') +
-            '</p></div>' + action('pause-menu-ordering',item.ordering_paused ? 'Resume ordering' : 'Pause ordering',record(item.id)) +
-            '</li>').join('') + '</ul>' : '<p>No items to manage.</p>') + '</details>' : '') +
-        (managerCan('orders') ? '<section class="display-editor table-order-section"><h3>Table QR codes</h3>' +
-          '<p>Print a branded A5 card for each table. Choose Save as PDF in the print dialog to save a PDF copy.</p>' +
-          form('dining-table',input('Table name or number','label','maxlength="40" placeholder="e.g. Table 1" required'),'Add table') +
-          (tables.length ? '<ul class="menu-management-list">' + tables.map((entry) =>
-            '<li><div><strong>' + text(entry.label) + '</strong><p>' +
-            (entry.active ? 'Ordering enabled' : 'Ordering paused') + '</p></div><div class="menu-item-actions">' +
-            action('print-table-qr','Print QR card',record(entry.id)) +
-            action('download-table-qr','Download SVG',record(entry.id)) +
-            action('toggle-table',entry.active ? 'Pause orders' : 'Enable orders',record(entry.id)) +
-            '</div></li>').join('') + '</ul>' : '') + '</section>' : '');
+        workspaceLinks(['Table Setup','Menu Management','Day Close']);
 
       function orderList(orders,empty) {
         if (!orders.length) return '<p class="table-order-empty">' + empty + '</p>';
@@ -2063,11 +2045,8 @@ async function staffDashboard() {
       if (closedList) addListSearch(closedList,closedList.children,'Search closed orders');
       const tableList = panel.querySelector('.display-editor .menu-management-list');
       if (tableList) addListSearch(tableList,tableList.children,'Search tables');
-      for (const [selector,label] of [['.bill-request-list','Bill requests'],['.order-menu-availability','Menu availability']]) {
-        const list = panel.querySelector(selector);
-        if (list) addListSearch(list,list.children,label);
-      }
-      if (managerCan('orders')) register('dining-table',({ label }) => insert('dining_tables',{ label:label.trim() }),'Table added.');
+      const billList = panel.querySelector('.bill-request-list');
+      if (billList) addListSearch(billList,billList.children,'Bill requests');
 
       onActions(async ({ action:operation,id }) => {
         if (operation === 'order-refresh') return show('Table Orders');
@@ -2076,25 +2055,41 @@ async function staffDashboard() {
           if (request === generation && session) await show('Table Orders','Bill request marked handled.');
           return;
         }
-        if (operation === 'pause-menu-ordering') {
-          const item = menuStates.find((entry) => String(entry.id) === id);
-          if (!item) return;
-          await rpc('set_menu_ordering_pause',{ menu_id:Number(id),paused:!item.ordering_paused });
-          if (request === generation && session) {
-            await show('Table Orders',item.ordering_paused ? 'Ordering resumed.' : 'Ordering paused.');
-            if (current === 'Table Orders') {
-              const section = panel.querySelector('.order-menu-availability')?.closest('details');
-              if (section) section.open = true;
-            }
-          }
-          return;
-        }
+        const next = { 'accept-order':'accepted','ready-order':'ready','serve-order':'served','cancel-order':'cancelled' }[operation];
+        if (!next || (next === 'cancelled' && !await confirmAction('Cancel order #' + id + '?',
+          'The order will be marked cancelled and removed from the active queue.','Cancel order'))) return;
+        await rpc('set_table_order_status',{ order_id:Number(id),next_status:next });
+        if (request === generation && session) await show('Table Orders','Order ' + next + '.');
+      });
+    },
+    async 'Table Setup'() {
+      const request = generation;
+      const tables = await rows('dining_tables','select=id,label,scan_token,active&order=label,id');
+      if (request !== generation || !session) return;
+      const tablesById = new Map(tables.map(entry => [String(entry.id),entry]));
+      panel.innerHTML = '<div class="report-heading"><div><h2>Table setup</h2>' +
+        '<p>Manage dining tables and their guest ordering QR codes.</p></div></div>' +
+        workspaceLinks(['Table Orders','Menu Management']) +
+        '<section class="display-editor table-order-section"><h3>Table QR codes</h3>' +
+          '<p>Print a branded A5 card for each table. Choose Save as PDF in the print dialog to save a PDF copy.</p>' +
+          form('dining-table',input('Table name or number','label','maxlength="40" placeholder="e.g. Table 1" required'),'Add table') +
+          (tables.length ? '<ul class="menu-management-list">' + tables.map((entry) =>
+            '<li><div><strong>' + text(entry.label) + '</strong><p>' +
+            (entry.active ? 'Ordering enabled' : 'Ordering paused') + '</p></div><div class="menu-item-actions">' +
+            action('print-table-qr','Print QR card',record(entry.id)) +
+            action('download-table-qr','Download SVG',record(entry.id)) +
+            action('toggle-table',entry.active ? 'Pause orders' : 'Enable orders',record(entry.id)) +
+            '</div></li>').join('') + '</ul>' : '') + '</section>';
+      const list = panel.querySelector('.menu-management-list');
+      if (list) addListSearch(list,list.children,'Find a table');
+      register('dining-table',({ label }) => insert('dining_tables',{ label:label.trim() }),'Table added.');
+      onActions(async ({ action:operation,id }) => {
         if (['print-table-qr','download-table-qr','toggle-table'].includes(operation)) {
           const entry = tablesById.get(id);
           if (!entry) return;
           if (operation === 'toggle-table') {
             await update('dining_tables',id,{ active:!entry.active });
-            if (request === generation && session) await show('Table Orders',entry.active ? 'Ordering paused.' : 'Ordering enabled.');
+            if (request === generation && session) await show('Table Setup',entry.active ? 'Ordering paused.' : 'Ordering enabled.');
           } else {
             const { createTableQrCard } = await import('/table-qr-card.js');
             const destination = 'https://bilorblounge.com/menu/#table=' + entry.scan_token;
@@ -2120,11 +2115,6 @@ async function staffDashboard() {
           }
           return;
         }
-        const next = { 'accept-order':'accepted','ready-order':'ready','serve-order':'served','cancel-order':'cancelled' }[operation];
-        if (!next || (next === 'cancelled' && !await confirmAction('Cancel order #' + id + '?',
-          'The order will be marked cancelled and removed from the active queue.','Cancel order'))) return;
-        await rpc('set_table_order_status',{ order_id:Number(id),next_status:next });
-        if (request === generation && session) await show('Table Orders','Order ' + next + '.');
       });
     },
     async Sales() {
@@ -2702,6 +2692,7 @@ async function staffDashboard() {
       panel.innerHTML = '<div class="inventory-heading"><div><h2>Stock management</h2>' +
         '<p>View stock levels, record movements, and manage menu recipes.</p></div>' +
         '<div class="inventory-heading-actions">' + action('new-item','Add stock item') + '</div></div>' +
+        workspaceLinks(['Purchases & Suppliers','Stock Counts','Stock Costs']) +
         '<dl class="inventory-metrics"><div><dt>Stock items</dt><dd>' + stock.length + '</dd></div>' +
         '<div data-alert="' + Boolean(lowCount) + '"><dt>Running low</dt><dd>' + lowCount +
         '</dd></div><div data-alert="' + Boolean(outCount) + '"><dt>Out of stock</dt><dd>' + outCount + '</dd></div></dl>' +
@@ -2715,14 +2706,6 @@ async function staffDashboard() {
         '<p id="inventory-filter-status" class="staff-search-status" role="status"></p>' +
         '<div id="stock-results"></div></section><section class="inventory-management" aria-labelledby="inventory-tools-title">' +
         '<h3 id="inventory-tools-title">Stock tools</h3><div class="inventory-tool-grid">' +
-        (stock.length && canEditStockCost ? tool('inventory-purchase','Record supplier invoice',
-          '<p>Enter the supplier and reference once, then add each item received.</p>' +
-          form('inventory-purchase-form',input('Supplier','supplier_name','maxlength="120" required') +
-            input('Invoice reference','invoice_reference','maxlength="120" required') +
-            '<div id="invoice-lines" class="invoice-lines"></div>' +
-            '<button type="button" class="button" id="invoice-add-line">Add invoice item</button>' +
-            '<p id="invoice-total" class="invoice-total" aria-live="polite"></p>',
-          'Save invoice and receive stock')) : '') +
         (stock.length ? tool('inventory-loss','Record missing stock',
           '<p>Record the missing quantity and why it was removed from stock.</p>' +
           form('stock-loss',dropdown('Stock item','loss_item',stockOptions) +
@@ -2747,7 +2730,7 @@ async function staffDashboard() {
           '<div id="inventory-opening-stock">' + input('Quantity available','opening_quantity',
             'type="number" inputmode="decimal" min="0" max="999999999.999" step="0.001" value="0" required') + '</div>' +
           (canEditStockCost ? stockCostField() +
-            '<p class="report-note">Set the cost for future sales and losses. Leave it blank to keep the current cost. Use Record inventory purchase for a supplier delivery.</p>' : '') +
+            '<p class="report-note">Set the cost for future sales and losses. Leave it blank to keep the current cost. Use Purchases &amp; Suppliers for a supplier delivery.</p>' : '') +
           input('Photo (optional)','photo','type="file" accept="image/jpeg,image/png,image/webp"') +
           '<p id="inventory-photo-note" hidden></p><label id="inventory-photo-remove" class="check" hidden>' +
           '<input name="remove_photo" type="checkbox"> Remove current photo</label>', 'Add stock item') +
@@ -2947,58 +2930,6 @@ async function staffDashboard() {
       }
       if (stock.length) register('adjust-stock', ({ item,change,direction,note }) =>
         rpc('adjust_stock',{ item:Number(item),change:Number(change) * (direction === 'out' ? -1 : 1),note }), 'Stock adjusted.');
-      const purchaseForm = select('#inventory-purchase-form');
-      if (purchaseForm) {
-        const invoiceKey = crypto.randomUUID();
-        const lines = select('#invoice-lines');
-        const addLine = select('#invoice-add-line');
-        const invoiceTotal = select('#invoice-total');
-        let nextLine = 0;
-        function showInvoiceTotal() {
-          let cents = 0;
-          for (const line of lines.children) {
-            const amount = Number(line.querySelector('[data-invoice-quantity]').value);
-            const unitCost = Number(line.querySelector('[data-invoice-cost]').value);
-            cents += Math.round(amount * Math.round(unitCost * 100));
-            line.querySelector('[data-remove-invoice-line]').disabled = lines.children.length === 1;
-          }
-          invoiceTotal.textContent = 'Invoice total ' + money.format(cents / 100);
-          addLine.disabled = lines.children.length >= 100;
-        }
-        function addInvoiceLine(focus) {
-          const line = document.createElement('fieldset');
-          line.className = 'invoice-line staff-menu-form-group';
-          line.innerHTML = '<legend>Invoice item</legend><div class="staff-menu-fields">' +
-            dropdown('Stock item','stock_item',stockOptions,'invoice-stock-' + ++nextLine) +
-            input('Quantity received','quantity','data-invoice-quantity type="number" inputmode="decimal" min="0.001" max="999999999.999" step="0.001" required') +
-            input('Cost per stock unit (₦)','unit_cost','data-invoice-cost type="number" inputmode="decimal" min="0.01" max="9999999999.99" step="0.01" required') +
-            '</div><button type="button" class="button" data-remove-invoice-line>Remove item</button>';
-          lines.append(line);
-          showInvoiceTotal();
-          if (focus) line.querySelector('select').focus();
-        }
-        addInvoiceLine(false);
-        addLine.addEventListener('click',() => addInvoiceLine(true));
-        lines.addEventListener('input',showInvoiceTotal);
-        lines.addEventListener('click',event => {
-          const remove = event.target.closest('[data-remove-invoice-line]');
-          if (!remove || lines.children.length < 2) return;
-          remove.closest('fieldset').remove();
-          showInvoiceTotal();
-          addLine.focus();
-        });
-        register('inventory-purchase-form',async ({ supplier_name,invoice_reference }) => {
-          const invoice_lines = Array.from(lines.children,line => ({
-            stock_item:line.querySelector('select').value,
-            quantity:line.querySelector('[data-invoice-quantity]').value,
-            unit_cost:line.querySelector('[data-invoice-cost]').value
-          }));
-          if (new Set(invoice_lines.map(line => line.stock_item)).size !== invoice_lines.length) {
-            throw new Error('Combine duplicate stock items on one invoice line.');
-          }
-          await rpc('record_inventory_invoice',{ invoice_key:invoiceKey,supplier_name,invoice_reference,invoice_lines });
-        },'Supplier invoice saved and stock updated.');
-      }
       const lossForm = select('#stock-loss');
       if (lossForm) {
         const lossId = crypto.randomUUID();
@@ -3197,25 +3128,39 @@ async function staffDashboard() {
         }), 'Payroll entry saved.');
       }
     },
-    async 'Business Reports'() {
+    'Business Reports': () => views.renderBusinessWorkspace('Business Reports'),
+    'Day Close': () => views.renderBusinessWorkspace('Day Close'),
+    'Operating Expenses': () => views.renderBusinessWorkspace('Operating Expenses'),
+    'Purchases & Suppliers': () => views.renderBusinessWorkspace('Purchases & Suppliers'),
+    'Stock Counts': () => views.renderBusinessWorkspace('Stock Counts'),
+    'Stock Costs': () => views.renderBusinessWorkspace('Stock Costs'),
+    async renderBusinessWorkspace(view) {
       const request = generation;
-      const canViewOperations = managerCan('reports');
+      const reporting = view === 'Business Reports';
+      const closing = view === 'Day Close';
+      const purchasing = view === 'Purchases & Suppliers';
+      const canViewOperations = reporting && managerCan('reports');
+      const canViewShiftSummary = closing && managerCan('reports');
       const financialReports = [
-        ['inventory_purchases','Inventory purchases','inventory_purchases_report'],
-        ['daily_profit','Daily gross profit','daily_profit_report'],
-        ['operating_expenses','Operating expense activity','operating_expenses_report'],
-        ['stock_losses','Stock losses','stock_losses_report'],
-        ['cost_history','Cost price history','inventory_cost_history_report']
-      ].filter(([permission]) => managerCan(permission));
-      const showMissingCosts = managerCan('inventory_purchases');
-      const canCountStock = managerCan('stock_counts');
+        [purchasing,'inventory_purchases','Inventory purchases','inventory_purchases_report'],
+        [reporting,'daily_profit','Daily gross profit','daily_profit_report'],
+        [view === 'Operating Expenses','operating_expenses','Operating expense activity','operating_expenses_report'],
+        [reporting,'stock_losses','Stock losses','stock_losses_report'],
+        [view === 'Stock Costs','cost_history','Cost price history','inventory_cost_history_report']
+      ].filter(([inView,permission]) => inView && managerCan(permission)).map(([, ...report]) => report);
+      const showMissingCosts = view === 'Stock Costs' && managerCan('inventory_purchases');
+      const canCountStock = view === 'Stock Counts' && managerCan('stock_counts');
       const canReviewCounts = canCountStock && managerCan('stock');
-      const canReconcileCash = managerCan('cash_reconciliation');
-      const canCloseDay = managerCan('day_close');
-      const canManageExpenses = managerCan('operating_expenses');
-      const canManageSupplierBalances = managerCan('supplier_balances');
-      const canCorrectPurchases = managerCan('purchase_corrections');
-      const people = canViewOperations ? await rows('staff_profiles','select=id,name,role,status&order=name,id') : [];
+      const canReconcileCash = closing && managerCan('cash_reconciliation');
+      const canCloseDay = closing && managerCan('day_close');
+      const canManageExpenses = view === 'Operating Expenses' && managerCan('operating_expenses');
+      const canManageSupplierBalances = purchasing && managerCan('supplier_balances');
+      const canCorrectPurchases = purchasing && managerCan('purchase_corrections');
+      const canReceive = purchasing && managerCan('stock') && managerCan('inventory_purchases');
+      const [people,incomingStock] = await Promise.all([
+        canViewOperations ? rows('staff_profiles','select=id,name,role,status&order=name,id') : [],
+        canReceive ? rows('inventory','select=id,name,unit&archived_at=is.null&order=name,id') : []
+      ]);
       if (request !== generation || !session) return;
       const peopleById = new Map(people.map((person) => [person.id,person]));
       const today = localDay();
@@ -3250,13 +3195,53 @@ async function staffDashboard() {
         index === 1 || index === 3 ? money.format(value) : index === 6 ? hours.format(value) : number.format(value));
       const staffLabel = ({ name,role,status }) => name + ' · ' + (jobWorkspaces[role]?.label || role) +
         (status && status !== 'active' ? ' · ' + status : '');
-      panel.innerHTML = '<div class="report-heading"><div><h2>Business reports</h2><p>Review business activity by Ibadan date.</p></div></div>' +
-        (canCloseDay ? '<section class="report-setup" aria-labelledby="business-day-close-heading"><h3 id="business-day-close-heading">End-of-day close</h3>' +
-          '<p>Review payments, cash, stock counts, and the open service queue before signing off.</p>' +
-          form('business-day-close-form',dateField('Ibadan business date','day_to_check') +
-            '<div id="business-day-close-results" aria-live="polite"></div>' +
-            '<label id="business-day-close-note">Close note<textarea name="reason" rows="2" maxlength="300"></textarea></label>',
-          'Close business day') + '<p id="business-day-close-status" class="status" role="status"></p></section>' : '') +
+      const introductions = {
+        'Business Reports':'Review sales, profit, stock losses and staff activity by Ibadan date.',
+        'Day Close':'Review the shift, reconcile cash and sign off the business day.',
+        'Operating Expenses':'Record and review non-inventory expenses.',
+        'Purchases & Suppliers':'Receive invoices, review purchases and manage supplier balances.',
+        'Stock Counts':'Record physical inventory and review submitted counts.',
+        'Stock Costs':'Review missing costs and changes to item costs.'
+      };
+      const pageSections = [
+        [canViewOperations,'report-setup-title','Build a report'],
+        [canViewShiftSummary,'shift-close-title','Shift summary'],
+        [canReconcileCash,'cash-reconciliation-heading','Cash reconciliation'],
+        [canCloseDay,'business-day-close-heading','Sign off the day'],
+        [canReceive && incomingStock.length,'receive-invoice-title','Receive an invoice'],
+        [canManageSupplierBalances,'supplier-balance-heading','Supplier balances'],
+        [canCorrectPurchases,'purchase-corrections-heading','Purchase corrections'],
+        [canManageExpenses,'expense-entry-heading','Record an expense'],
+        [showMissingCosts,'missing-cost-heading','Missing stock costs'],
+        ...financialReports.map(([permission,title]) => [true,permission + '-heading',title])
+      ].filter(([visible]) => visible);
+      panel.innerHTML = '<div class="report-heading"><div><h2>' + text(view) + '</h2><p>' +
+        text(introductions[view]) + '</p></div></div>' +
+        (pageSections.length > 1 ? '<nav class="workspace-jump-links" aria-label="On this page">' +
+          pageSections.map(([,id,title]) => '<a href="#' + id + '">' + text(title) + '</a>').join('') + '</nav>' : '') +
+        workspaceLinks({
+          'Business Reports':['Purchases & Suppliers','Stock Costs','Day Close','Operating Expenses'],
+          'Day Close':['Sales','Table Orders','Stock Counts'],
+          'Purchases & Suppliers':['Stock Management','Stock Costs','Business Reports'],
+          'Operating Expenses':['Day Close','Business Reports'],
+          'Stock Counts':['Stock Management','Day Close'],
+          'Stock Costs':['Stock Management','Purchases & Suppliers','Business Reports']
+        }[view]) +
+        (canReceive && incomingStock.length ? '<section class="report-setup" aria-labelledby="receive-invoice-title"><h3 id="receive-invoice-title">Receive a supplier invoice</h3>' +
+          '<p>Enter the supplier and reference once, then add each item received.</p>' +
+          form('inventory-purchase-form',input('Supplier','supplier_name','maxlength="120" required') +
+            input('Invoice reference','invoice_reference','maxlength="120" required') +
+            '<div id="invoice-lines" class="invoice-lines"></div>' +
+            '<button type="button" class="button" id="invoice-add-line">Add invoice item</button>' +
+            '<p id="invoice-total" class="invoice-total" aria-live="polite"></p>',
+          'Save invoice and receive stock') + '</section>' :
+          canReceive ? '<p class="report-note">Add a stock item in Stock Management before receiving an invoice.</p>' : '') +
+
+        (canViewShiftSummary ? '<section class="report-setup" aria-labelledby="shift-close-title"><h3 id="shift-close-title">Shift summary</h3>' +
+          '<p>Sales use the selected Ibadan business date. Open orders and bills show the current queue.</p>' +
+          form('shift-close',dateField('Business date','business_day'),'Refresh summary') +
+          '<div id="shift-close-results" aria-live="polite"></div></section>' : '') +
+
         (canManageExpenses ? '<section class="report-setup" aria-labelledby="expense-entry-heading"><h3 id="expense-entry-heading">Operating expenses</h3>' +
           '<p>Record non-inventory costs such as fuel, rent and utilities. Review the totals below in Operating expense activity.</p>' +
           form('expense-entry','<div class="staff-menu-fields">' + dateField('Expense date','expense_day') +
@@ -3264,7 +3249,7 @@ async function staffDashboard() {
             input('Amount (₦)','expense_amount',amountAttributes) + dropdown('Payment method','payment_method',paymentOptions,'expense-payment') +
             '</div>' + input('Description','expense_description','maxlength="300" required'),'Record expense') +
           '<p id="expense-entry-status" class="status" role="status"></p>' +
-          '<details class="count-review"><summary>Void an expense</summary><p>Run the date-range report below to select an expense from an open day.</p>' +
+          '<details class="count-review"><summary>Void an expense</summary><p>Use the date range on this page to find expenses from an open day.</p>' +
           form('expense-void',dropdown('Expense','expense_key',[],'expense-to-void') +
             input('Reason for voiding','reason','maxlength="300" required'),'Void expense') +
           '<p id="expense-void-status" class="status" role="status"></p></details></section>' : '') +
@@ -3303,18 +3288,20 @@ async function staffDashboard() {
             '<button class="button" type="button" id="cash-refresh-sales">Refresh cash sales</button>' +
             '<div id="cash-reconcile-preview" aria-live="polite"></div>','Save reconciliation') +
           '<p id="cash-reconcile-status" class="status" role="status"></p><div id="cash-reconcile-history"></div></section>' : '') +
-        (financialReports.length ? '<section class="report-setup" aria-labelledby="inventory-report-title"><h3 id="inventory-report-title">Inventory &amp; profit reports</h3>' +
+        (canCloseDay ? '<section class="report-setup" aria-labelledby="business-day-close-heading"><h3 id="business-day-close-heading">End-of-day close</h3>' +
+          '<p>Review payments, cash, stock counts, and the open service queue before signing off.</p>' +
+          form('business-day-close-form',dateField('Ibadan business date','day_to_check') +
+            '<div id="business-day-close-results" aria-live="polite"></div>' +
+            '<label id="business-day-close-note">Close note<textarea name="reason" rows="2" maxlength="300"></textarea></label>',
+          'Close business day') + '<p id="business-day-close-status" class="status" role="status"></p></section>' : '') +
+        (financialReports.length ? '<section class="report-setup" aria-labelledby="inventory-report-title"><h3 id="inventory-report-title">Date range</h3>' +
           form('inventory-report-dates','<div class="report-dates">' +
             input('From','start_day','type="date" value="' + today.slice(0,8) + '01" required') +
             input('To','end_day','type="date" value="' + today + '" required') + '</div>','Run reports') +
           '<p id="inventory-report-status" class="status" role="status"></p></section>' +
           financialReports.map(([permission,title]) => '<section class="report-setup financial-report" aria-labelledby="' + permission +
             '-heading"><h3 id="' + permission + '-heading">' + title + '</h3><div id="' + permission + '-results"></div></section>').join('') : '') +
-        (canViewOperations ? '<section class="report-setup" aria-labelledby="shift-close-title"><h3 id="shift-close-title">Shift close</h3>' +
-        '<p>Sales use the selected Ibadan business date. Open orders and bills show the current queue.</p>' +
-        form('shift-close',dateField('Business date','business_day'),'Refresh summary') +
-        '<div id="shift-close-results" aria-live="polite"></div></section>' +
-        '<section class="report-setup" aria-labelledby="report-setup-title"><h3 id="report-setup-title">Build a report</h3>' +
+        (canViewOperations ? '<section class="report-setup" aria-labelledby="report-setup-title"><h3 id="report-setup-title">Build a report</h3>' +
         '<p>Choose who to report on and a date range. Dates use Ibadan time.</p>' +
         form('report', '<div class="field"><label for="report-staff">Report for</label><select id="report-staff" name="staff_id">' +
           option('','Whole business') + people.map((person) => option(person.id,staffLabel(person))).join('') +
@@ -3467,7 +3454,6 @@ async function staffDashboard() {
           if (dayField.value === day_to_check) dayForm.elements.reason.value = '';
           dayStatus.textContent = reopening ? 'Business day reopened.' : 'Business day closed.';
           await loadBusinessDay();
-          if (canManageExpenses) await refreshFinancialReports();
         });
         void loadBusinessDay();
       }
@@ -3494,6 +3480,59 @@ async function staffDashboard() {
           voidStatus.textContent = 'Expense voided.';
           await refreshFinancialReports();
         });
+      }
+      const stockOptions = incomingStock.map(({ id,name,unit }) => option(id,name + ' (' + unit + ')'));
+      const purchaseForm = select('#inventory-purchase-form');
+      if (purchaseForm) {
+        const invoiceKey = crypto.randomUUID();
+        const lines = select('#invoice-lines');
+        const addLine = select('#invoice-add-line');
+        const invoiceTotal = select('#invoice-total');
+        let nextLine = 0;
+        function showInvoiceTotal() {
+          let cents = 0;
+          for (const line of lines.children) {
+            const amount = Number(line.querySelector('[data-invoice-quantity]').value);
+            const unitCost = Number(line.querySelector('[data-invoice-cost]').value);
+            cents += Math.round(amount * Math.round(unitCost * 100));
+            line.querySelector('[data-remove-invoice-line]').disabled = lines.children.length === 1;
+          }
+          invoiceTotal.textContent = 'Invoice total ' + money.format(cents / 100);
+          addLine.disabled = lines.children.length >= 100;
+        }
+        function addInvoiceLine(focus) {
+          const line = document.createElement('fieldset');
+          line.className = 'invoice-line staff-menu-form-group';
+          line.innerHTML = '<legend>Invoice item</legend><div class="staff-menu-fields">' +
+            dropdown('Stock item','stock_item',stockOptions,'invoice-stock-' + ++nextLine) +
+            input('Quantity received','quantity','data-invoice-quantity type="number" inputmode="decimal" min="0.001" max="999999999.999" step="0.001" required') +
+            input('Cost per stock unit (₦)','unit_cost','data-invoice-cost type="number" inputmode="decimal" min="0.01" max="9999999999.99" step="0.01" required') +
+            '</div><button type="button" class="button" data-remove-invoice-line>Remove item</button>';
+          lines.append(line);
+          showInvoiceTotal();
+          if (focus) line.querySelector('select').focus();
+        }
+        addInvoiceLine(false);
+        addLine.addEventListener('click',() => addInvoiceLine(true));
+        lines.addEventListener('input',showInvoiceTotal);
+        lines.addEventListener('click',event => {
+          const remove = event.target.closest('[data-remove-invoice-line]');
+          if (!remove || lines.children.length < 2) return;
+          remove.closest('fieldset').remove();
+          showInvoiceTotal();
+          addLine.focus();
+        });
+        register('inventory-purchase-form',async ({ supplier_name,invoice_reference }) => {
+          const invoice_lines = Array.from(lines.children,line => ({
+            stock_item:line.querySelector('select').value,
+            quantity:line.querySelector('[data-invoice-quantity]').value,
+            unit_cost:line.querySelector('[data-invoice-cost]').value
+          }));
+          if (new Set(invoice_lines.map(line => line.stock_item)).size !== invoice_lines.length) {
+            throw new Error('Combine duplicate stock items on one invoice line.');
+          }
+          await rpc('record_inventory_invoice',{ invoice_key:invoiceKey,supplier_name,invoice_reference,invoice_lines });
+        },'Supplier invoice saved and stock updated.');
       }
       let refreshSupplierBalances;
       let refreshPurchaseCorrections;
@@ -3760,40 +3799,45 @@ async function staffDashboard() {
           await refreshCountHistory();
         }
       });
+      if (canViewShiftSummary) {
+        const closeForm = select('#shift-close');
+        const closeResults = select('#shift-close-results');
+        let summaryRequest = 0;
+        async function showShiftClose(day) {
+          const load = ++summaryRequest;
+          closeResults.textContent = 'Loading shift summary…';
+          try {
+            const summary = await rpc('shift_close_summary',{ business_day:day });
+            if (request !== generation || !session) return;
+            if (load !== summaryRequest) return;
+            closeResults.innerHTML = '<dl class="shift-close-metrics">' +
+              ['Cash','Transfer','POS','Other'].map((payment) =>
+                '<div><dt>' + payment + '</dt><dd>' + text(money.format(summary.payments[payment] ?? 0)) + '</dd></div>'
+              ).join('') + [
+                ['Voided sales',summary.voids],...(summary.losses == null ? [] : [['Stock loss incidents',summary.losses]]),
+                ['Open orders',summary.orders],['Unresolved bills',summary.bills]
+              ].map(([label,value]) => '<div><dt>' + label + '</dt><dd>' + text(value) + '</dd></div>').join('') + '</dl>' +
+              (summary.recent_losses?.length ? '<details><summary>Recent stock losses</summary><ul class="menu-management-list">' +
+                summary.recent_losses.map((loss) => '<li><div><strong>' + text(loss.name) + '</strong><p>' +
+                  text(loss.quantity + ' ' + loss.unit + ' · ' + loss.reason) + '</p></div><time>' +
+                  text(moment.format(new Date(loss.created_at))) + '</time></li>').join('') + '</ul></details>' : '') +
+              '<div class="table-order-actions">' + (handlesOrders() ? action('close-orders','Review orders and bills') : '') +
+              (managerCan('stock') && managerCan('stock_losses') ? action('close-stock','Review stock losses') : '') + '</div>';
+          } catch (error) {
+            if (request === generation && load === summaryRequest && session) closeResults.textContent = error.message;
+          }
+        }
+        submit(closeForm,closeResults,({ business_day }) => showShiftClose(business_day));
+        closeResults.addEventListener('click',(event) => {
+          const target = event.target.closest('[data-action]')?.dataset.action;
+          if (target === 'close-orders') void navigate('Table Orders');
+          if (target === 'close-stock') void navigate('Stock Management');
+        });
+        void showShiftClose(today);
+      }
       if (!canViewOperations) return;
       const editor = select('#report');
       const results = select('#report-results');
-      const closeForm = select('#shift-close');
-      const closeResults = select('#shift-close-results');
-      async function showShiftClose(day) {
-        closeResults.textContent = 'Loading shift summary…';
-        try {
-          const summary = await rpc('shift_close_summary',{ business_day:day });
-          if (request !== generation || !session) return;
-          closeResults.innerHTML = '<dl class="shift-close-metrics">' +
-            ['Cash','Transfer','POS','Other'].map((payment) =>
-              '<div><dt>' + payment + '</dt><dd>' + text(money.format(summary.payments[payment] ?? 0)) + '</dd></div>'
-            ).join('') + [
-              ['Voided sales',summary.voids],...(summary.losses == null ? [] : [['Stock loss incidents',summary.losses]]),
-              ['Open orders',summary.orders],['Unresolved bills',summary.bills]
-            ].map(([label,value]) => '<div><dt>' + label + '</dt><dd>' + text(value) + '</dd></div>').join('') + '</dl>' +
-            (summary.recent_losses?.length ? '<details><summary>Recent stock losses</summary><ul class="menu-management-list">' +
-              summary.recent_losses.map((loss) => '<li><div><strong>' + text(loss.name) + '</strong><p>' +
-                text(loss.quantity + ' ' + loss.unit + ' · ' + loss.reason) + '</p></div><time>' +
-                text(moment.format(new Date(loss.created_at))) + '</time></li>').join('') + '</ul></details>' : '') +
-            '<div class="table-order-actions">' + action('close-orders','Review orders and bills') +
-            (managerCan('stock') && managerCan('stock_losses') ? action('close-stock','Review stock losses') : '') + '</div>';
-        } catch (error) {
-          closeResults.textContent = error.message;
-        }
-      }
-      submit(closeForm,closeResults,({ business_day }) => showShiftClose(business_day));
-      closeResults.addEventListener('click',(event) => {
-        const target = event.target.closest('[data-action]')?.dataset.action;
-        if (target === 'close-orders') void navigate('Table Orders');
-        if (target === 'close-stock') void navigate('Stock Management');
-      });
-      void showShiftClose(today);
       addPickerSearch(editor.elements.staff_id,'Find a staff member');
       editor.querySelector('.report-presets').addEventListener('click',(event) => {
         const preset = event.target.closest('[data-period]')?.dataset.period;
@@ -4239,8 +4283,12 @@ async function staffDashboard() {
     async 'Menu Management'() {
       const request = generation;
       const canEditStockCost = managerCan('inventory_purchases');
-      const [categories, items] = await Promise.all([rows('menu_categories','order=id'),rows('menu_items','order=name')]);
+      const [categories, items, orderingStates] = await Promise.all([
+        rows('menu_categories','order=id'),rows('menu_items','order=name'),
+        rpc('menu_order_states',{}).catch(() => [])
+      ]);
       if (request !== generation || !session) return;
+      const soldOut = new Set(orderingStates.filter(item => item.sold_out).map(item => String(item.id)));
       const categoryNames = new Map(categories.map(({ id, name }) => [id, name]));
       const categoryOptions = Object.entries(menuGroups).map(([group,label]) => {
         const entries = categories.filter(category => !category.merged_into && menuGroup(category) === group);
@@ -4282,7 +4330,8 @@ async function staffDashboard() {
         (items.length ? '<ul class="menu-management-list staff-menu-items">' + items.map((item) => {
           const category = categoryNames.get(item.category_id) || '';
           const photo = publishedImage('menu-media',item.photo_path) || menuArtwork(category);
-          const state = item.available ? (item.ordering_paused ? 'Ordering paused' : 'Visible') : 'Hidden';
+          const state = !item.available ? 'Hidden' : item.ordering_paused ? 'Ordering paused' :
+            soldOut.has(String(item.id)) ? 'Sold out' : 'Visible';
           return '<li data-search-text="' + text([item.name,category,item.description,money.format(item.price),state].join(' ')) +
           '"><div class="staff-menu-item"><div class="staff-menu-item-info">' +
           '<img src="' + text(photo) + '" width="56" height="56" alt="" loading="lazy" decoding="async">' +
@@ -4292,8 +4341,8 @@ async function staffDashboard() {
           state + '</span></div><div class="menu-item-actions">' + (admin() ?
           action('edit','Edit',record(item.id)) +
           action('visibility',item.available ? 'Hide' : 'Show',record(item.id)) +
-          action('delete','Delete',record(item.id)) :
-          action('menu-ordering',item.ordering_paused ? 'Resume ordering' : 'Pause ordering',record(item.id))) + '</div></li>';
+          action('delete','Delete',record(item.id)) : '') +
+          action('menu-ordering',item.ordering_paused ? 'Resume ordering' : 'Pause ordering',record(item.id)) + '</div></li>';
         }).join('') + '</ul>' : '<p>No menu items yet.</p>') + '</section>';
       register('category',({ name,menu_group }) => insert('menu_categories',{ name:name.trim(),menu_group }),'Subcategory added.');
       let selected;
@@ -4876,9 +4925,12 @@ async function staffDashboard() {
     if (!session || request !== generation || navigation !== navigationRequest) return;
     const target = formId && panel.querySelector('#' + formId);
     if (target) {
-      const disclosure = target.closest('details');
-      if (disclosure) disclosure.open = true;
-      target.querySelector('[name="name"]').focus({ preventScroll:true });
+      for (let disclosure = target.closest('details'); disclosure; disclosure = disclosure.parentElement.closest('details')) {
+        disclosure.open = true;
+      }
+      const focus = target.querySelector('[name="name"]') || target;
+      if (focus === target && target.tabIndex < 0) target.tabIndex = -1;
+      focus.focus({ preventScroll:true });
       target.scrollIntoView({ block:'center' });
     } else {
       panel.focus();
@@ -4891,6 +4943,11 @@ async function staffDashboard() {
 
   panel.addEventListener('click',(event) => {
     if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+    const shortcut = event.target.closest('[data-workspace-link]');
+    if (shortcut) {
+      void navigate(shortcut.dataset.workspaceLink);
+      return;
+    }
     const anchor = event.target.closest('a[href^="#"]');
     const target = anchor && document.getElementById(anchor.hash.slice(1));
     if (!target || !panel.contains(target)) return;
@@ -4934,21 +4991,40 @@ async function staffDashboard() {
       control.hidden = !managerCan(control.dataset.shortcut);
     }
     shortcuts.hidden = !shortcuts.querySelector('button:not([hidden])');
-    const daily = ['Dashboard','Attendance','Messages'];
-    if (handlesOrders()) daily.push('Table Orders');
-    if (handlesSales()) daily.push('Sales');
-    if (handlesReservations()) daily.push('Reservations');
-    if (job().entries) daily.push('Work Log');
-    const groups = [['Daily work',daily]];
-    const management = Object.entries(managementViews).filter(([view,permission]) =>
-      (view === 'Business Reports' ? canViewBusinessReports() : managerCan(permission)) &&
-        (!admin() || !['Menu Management','Staff Accounts'].includes(view))).map(([view]) => view);
-    if (management.length) groups.push(['Management',management]);
-    if (admin()) groups.push(['Administration',['Menu Management','Menu Welcome','Homepage Editor','Homepage Slideshow','Staff Accounts','Payroll',
-      'Email Delivery']]);
-    groups.push(['Account',admin() ? ['Change password'] : ['Payroll','Change password']]);
-    tabs.innerHTML = groups.map(([label,views]) => '<div class="team-nav-group"><p>' + label + '</p>' +
-      views.map((view) => '<button type="button" data-view="' + view + '">' + view + '</button>').join('') + '</div>').join('');
+    const hasAny = (...permissions) => permissions.some(managerCan);
+    const groups = [
+      ['Overview',[['Dashboard',true]]],
+      ['Guest service',[
+        ['Table Orders',handlesOrders()], ['Sales',handlesSales()], ['Reservations',handlesReservations()],
+        ['Table Setup',managerCan('orders')], ['Waitstaff Roster',managerCan('roster')]
+      ]],
+      ['Team',[
+        ['Attendance',true], ['Messages',true], ['Work Log',Boolean(job().entries)],
+        ['Team Updates',managerCan('team')], ['Payroll',admin() || managerCan('shortfalls')]
+      ]],
+      ['Inventory',[
+        ['Stock Management',managerCan('stock')], ['Purchases & Suppliers',hasAny('inventory_purchases','supplier_balances','purchase_corrections')],
+        ['Stock Counts',managerCan('stock_counts')], ['Stock Costs',hasAny('inventory_purchases','cost_history')]
+      ]],
+      ['Finance',[
+        ['Day Close',hasAny('reports','cash_reconciliation','day_close')], ['Operating Expenses',managerCan('operating_expenses')],
+        ['Business Reports',hasAny('reports','daily_profit','stock_losses')]
+      ]],
+      ['Website',[
+        ['Menu Management',managerCan('menu')], ['Menu Welcome',admin()], ['Weekly Programme',managerCan('programme')],
+        ['Gallery',managerCan('gallery')], ['Homepage Editor',admin()], ['Homepage Slideshow',admin()]
+      ]],
+      ['Administration',[
+        ['Staff Accounts',managerCan('accounts')], ['Audit Trail',managerCan('audit')], ['Email Delivery',admin()]
+      ]],
+      ['My account',[['Payroll',!admin() && !managerCan('shortfalls')], ['Change password',true]]]
+    ];
+    tabs.innerHTML = groups.map(([label,entries]) => {
+      const links = entries.filter(([,allowed]) => allowed);
+      return links.length ? '<div class="team-nav-group"><p>' + text(label) + '</p>' +
+        links.map(([view]) => '<button type="button" data-view="' + text(view) + '">' + text(view) + '</button>').join('') +
+        '</div>' : '';
+    }).join('');
     tabs.onclick = (event) => {
       const button = event.target.closest('[data-view]');
       if (button) void navigate(button.dataset.view);
@@ -4957,10 +5033,16 @@ async function staffDashboard() {
       Dashboard:'overview home quick actions', Attendance:'shift clock in clock out check in check out',
       Messages:'inbox send reply private team communication',
       Sales:'record payment till', Reservations:'booking table guest', 'Work Log':'handover shift notes',
-      'Table Orders':'guest orders table QR code scan',
+      'Table Orders':'guest orders waitstaff service bills mark ready serve',
+      'Table Setup':'dining tables QR code scan print download enable disable',
       'Weekly Programme':'events schedule', Gallery:'photos captions', 'Team Updates':'staff handovers activity work logs',
-      'Waitstaff Roster':'register server waiter waitress table service', 'Stock Management':'inventory stock goods quantities purchases',
-      'Business Reports':'revenue staff performance csv inventory purchases daily gross profit margins stock losses close day operating expenses supplier balances invoice corrections',
+      'Waitstaff Roster':'register server waiter waitress table service', 'Stock Management':'inventory stock goods quantities adjust threshold recipes missing stock',
+      'Purchases & Suppliers':'receive goods inventory buying invoices due date supplier balances payments purchase corrections reverse invoice',
+      'Stock Counts':'physical inventory quantity discrepancy count review approve',
+      'Stock Costs':'missing cost unit cost price history inventory costing',
+      'Day Close':'end of day close reopen sign off shift summary daily cash reconciliation till drawer variance',
+      'Operating Expenses':'record void cost fuel rent utilities payments operating costs',
+      'Business Reports':'revenue staff performance csv daily gross profit margins stock losses activity attendance',
       'Audit Trail':'changes history audit log', 'Menu Management':'food drinks prices items categories qr',
       'Menu Welcome':'audio spoken greeting voice qr', 'Homepage Editor':'public display featured content announcements',
       'Homepage Slideshow':'hero header slideshow pictures', 'Staff Accounts':'access team roster job roles permissions',
