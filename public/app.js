@@ -140,6 +140,15 @@ const imageTypes = { 'image/jpeg':'jpg', 'image/png':'png', 'image/webp':'webp' 
 const validImageName = /^[0-9a-f-]{36}\.(jpg|png|webp)$/;
 const receiptTokenPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const saleReference = (number) => number == null ? '' : 'BL-S-' + String(number).padStart(6,'0');
+function pendingSaleBlock(cashiers, accountId, creating) {
+  const cashier = cashiers.find(entry => entry.cashier_id === accountId);
+  if (!cashier) return 'shift';
+  return creating && Number(cashier.pending_count) >= 20 ? 'capacity' : null;
+}
+const pendingSaleMessages = {
+  shift:'You’re signed in as Cashier. Check in for your shift to save or finalize a pending sale.',
+  capacity:'Your queue has 20 pending sales. Finalize or cancel one before saving another.'
+};
 function movementSale(reason) {
   const match = /^(Sale|Voided sale) (\S+)$/i.exec(reason?.trim() || '');
   if (!match || !receiptTokenPattern.test(match[2])) return null;
@@ -2219,7 +2228,6 @@ async function staffDashboard() {
       const receiptNumber = (id) => String(id).replaceAll('-','').slice(0,12).toUpperCase();
       const recordedBy = (sale) => sale.cashier?.name || (sale.recorded_by === profile.id ? profile.name : '—');
       const hasEditor = canEnter && (waitstaff || servers.length) && sellable.length;
-      const onShift = onDuty.some(person => person.cashier_id === profile.id);
       const bookingRef = number => 'BL-P-' + String(number).padStart(6,'0');
       panel.innerHTML = '<div class="sale-heading" id="sale-start"><div><h2>' +
         (waitstaff ? 'Book a customer order' : cashier ? 'Record a sale' : 'Sales history') + '</h2><p>' +
@@ -2253,7 +2261,10 @@ async function staffDashboard() {
         '<textarea name="notes" maxlength="500" rows="2" placeholder="e.g. Receipt 1042 or Table 6"></textarea></label></details>' +
         '<div class="sale-preview"><div><span>Sale total</span><p id="sale-unit-count">No items selected</p></div>' +
         '<output id="sale-preview" aria-live="polite">—</output></div>' +
-        (cashier ? '<div class="pending-sale-actions"><button type="button" class="button" id="park-sale">Save as pending</button>' +
+        (cashier ? '<div class="sale-pending-eligibility" id="sale-pending-eligibility" hidden>' +
+          '<p id="sale-pending-message" role="status"></p>' +
+          '<button type="button" class="button" id="sale-cashier-check-in" hidden>Check in for shift</button></div>' +
+          '<div class="pending-sale-actions"><button type="button" class="button" id="park-sale">Save as pending</button>' +
           '<button type="button" class="button" id="new-sale" hidden>Start another sale</button></div>' : ''),
         waitstaff ? 'Send order to cashier' : 'Finalize sale') + '</div>' : canEnter ?
         '<p class="sale-entry">' + (cashier && !servers.length ?
@@ -2323,6 +2334,8 @@ async function staffDashboard() {
       const queueCount = select('#pending-sales-count');
       const cashierPicker = panel.querySelector('[name="assigned_cashier"]');
       let refreshingPending = false;
+      let cashierChoiceRequest = 0;
+      let showCashierEligibility = () => {};
       function renderPendingSales() {
         if (!queue) return;
         queueCount.textContent = cashier ? currentPending.length + ' of 20 pending sales' :
@@ -2353,22 +2366,28 @@ async function staffDashboard() {
         cashierPicker.value = Array.from(cashierPicker.options).some(entry => entry.value === previous && !entry.disabled) ?
           previous : 'auto';
       }
+      async function refreshCashierChoices() {
+        const load = ++cashierChoiceRequest;
+        const choices = await rpc('pending_sale_cashiers',{});
+        if (request !== generation || !session || load !== cashierChoiceRequest) return;
+        if (JSON.stringify(cashierChoices) !== JSON.stringify(choices)) {
+          cashierChoices = choices;
+          updateCashierPicker();
+        }
+        showCashierEligibility();
+      }
       async function refreshPendingSales(showError = false) {
         clearTimeout(pendingSalesTimer);
         if (refreshingPending || request !== generation || !session) return;
         refreshingPending = true;
         try {
-          const [updated,choices] = await Promise.all([
-            rpc('list_pending_sales',{}),waitstaff ? rpc('pending_sale_cashiers',{}) : cashierChoices
+          const [updated] = await Promise.all([
+            rpc('list_pending_sales',{}),refreshCashierChoices()
           ]);
           if (request !== generation || !session) return;
           if (JSON.stringify(currentPending) !== JSON.stringify(updated)) {
             currentPending = updated;
             renderPendingSales();
-          }
-          if (JSON.stringify(cashierChoices) !== JSON.stringify(choices)) {
-            cashierChoices = choices;
-            updateCashierPicker();
           }
         } catch (error) {
           if (showError && request === generation && session) status.textContent = error.message;
@@ -2453,6 +2472,36 @@ async function staffDashboard() {
         const startAnother = select('#new-sale');
         const editorTitle = select('#sale-editor-title');
         const bookingSource = select('#sale-booking-source');
+        const eligibility = select('#sale-pending-eligibility');
+        const eligibilityMessage = select('#sale-pending-message');
+        const checkIn = select('#sale-cashier-check-in');
+        if (cashier) showCashierEligibility = (message = '') => {
+          const block = pendingSaleBlock(cashierChoices,profile.id,!draftInEditor);
+          const notice = message || pendingSaleMessages[block] || '';
+          eligibility.hidden = !notice;
+          checkIn.hidden = block !== 'shift';
+          if (eligibilityMessage.textContent !== notice) eligibilityMessage.textContent = notice;
+        };
+        async function canSavePending() {
+          if (!cashier) return true;
+          if (!pendingSaleBlock(cashierChoices,profile.id,!draftInEditor)) return true;
+          await refreshCashierChoices();
+          if (request !== generation || !session) return false;
+          const block = pendingSaleBlock(cashierChoices,profile.id,!draftInEditor);
+          if (!block) return true;
+          showCashierEligibility();
+          if (block === 'shift') checkIn.focus({ preventScroll:true });
+          return false;
+        }
+        async function explainPendingError(error) {
+          if (!cashier || request !== generation || !session ||
+            !/check in|cashier has checked out/i.test(error.message)) return false;
+          try { await refreshCashierChoices(); } catch { return false; }
+          if (request !== generation || !session || !pendingSaleBlock(cashierChoices,profile.id,!draftInEditor)) return false;
+          showCashierEligibility();
+          return true;
+        }
+        showCashierEligibility();
         saleForm.addEventListener('input',event => {
           if (draftInEditor && event.target.name !== 'payment') draftChanged = true;
         });
@@ -2510,6 +2559,7 @@ async function staffDashboard() {
             bookingRef(draft.booking_number) : 'Sale details';
           park.textContent = draft ? 'Save pending changes' : 'Save as pending';
           startAnother.hidden = !draft;
+          showCashierEligibility();
           updateTotal();
           if (draft && ((!customerOrder && !saleForm.elements.waitress_id.value) || draft.items.some(item => !itemsById.has(String(item.id)) ||
             Number(itemsById.get(String(item.id)).price) !== Number(item.unit_price)))) {
@@ -2520,7 +2570,26 @@ async function staffDashboard() {
           (customerOrder ? saleForm.elements.payment : saleForm.elements.waitress_id).focus({ preventScroll:true });
         };
         if (cashier) {
-          if (!onShift) park.title = 'Check in before saving a pending sale.';
+          checkIn.addEventListener('click',async () => {
+            checkIn.disabled = true;
+            try {
+              await rpc('clock_in',{});
+              if (request !== generation || !session) return;
+              // Refresh the queue eligibility without rebuilding the active sale.
+              await refreshCashierChoices();
+              if (request !== generation || !session) return;
+              if (pendingSaleBlock(cashierChoices,profile.id,false) === 'shift') {
+                showCashierEligibility('Check-in could not be confirmed for this cashier. Refresh the queue and try again.');
+                return;
+              }
+              showCashierEligibility('Shift started. Your items are still in the form.');
+              park.focus({ preventScroll:true });
+            } catch (error) {
+              if (request === generation && session) showCashierEligibility(error.message);
+            } finally {
+              checkIn.disabled = false;
+            }
+          });
           startAnother.addEventListener('click',async () => {
             if (savingSale) return;
             if (draftChanged && !await confirmAction('Are you sure?','Unsaved changes to this pending sale will be lost.',
@@ -2532,11 +2601,12 @@ async function staffDashboard() {
             savingSale = true;
             park.disabled = true;
             try {
+              if (!await canSavePending()) return;
               const { data,items } = collectSale();
               await savePending(data,items);
               if (request === generation && session) await show('Sales','Sale saved as pending. You can start another.');
             } catch (error) {
-              if (request === generation && session) status.textContent = error.message;
+              if (!await explainPendingError(error) && request === generation && session) status.textContent = error.message;
             } finally {
               savingSale = false;
               park.disabled = false;
@@ -2558,6 +2628,7 @@ async function staffDashboard() {
               throw new Error('Choose a payment method before finalizing.');
             }
             if (draftInEditor) {
+              if (!await canSavePending()) return;
               if (draftChanged) await savePending(data,items);
               if (request !== generation || !session) return;
               const finalized = await rpc('finalize_pending_sale',{ draft_key:draftInEditor.id,
@@ -2570,6 +2641,7 @@ async function staffDashboard() {
             }
             if (request === generation && session) await show('Sales','Sale finalized. Receipt ready.');
           } catch (error) {
+            if (await explainPendingError(error)) return;
             if (error.message === 'Choose an active server.') throw new Error('Choose an active waitstaff member.');
             if (error.message === 'Check the server, payment method, date and notes.') {
               throw new Error('Check the waitstaff selection, payment method, date and notes.');
