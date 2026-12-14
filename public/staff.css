@@ -493,22 +493,44 @@
   font-weight: 750;
 }
 .staff-identity-card .staff-identity-email { margin: .15rem 0 0; color: #d1e7e8; font-size: .875rem; line-height: 1.4; }
-.staff-shortcuts:not([hidden]) {
-  display: flex;
-  flex-wrap: wrap;
+.staff-shortcuts {
+  grid-column: 1 / -1;
+  min-width: 0;
+  padding: .8rem 1rem;
+  border: 1px solid var(--brand-line);
+  border-radius: .75rem;
+  background: var(--brand-surface);
+}
+.staff-shortcuts h2 {
+  margin: 0 0 .6rem;
+  font: inherit;
+  font-weight: 750;
+}
+.staff-shortcut-buttons {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
   gap: .5rem;
-  margin-top: .65rem;
 }
 .staff-shortcuts .button {
-  min-height: 44px;
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 48px;
+  padding: .55rem .7rem;
+  gap: .4rem;
   border: 1px solid #a1d1d880;
   border-radius: .55rem;
   background: #123a43;
   color: #f6f2e7;
+  text-align: start;
 }
 .staff-shortcuts .button:hover { background: #1b4d58; }
 .staff-shortcuts .button:focus-visible { outline: 2px solid #c1edf0; outline-offset: 3px; }
-.staff-shortcuts .button span { color: #a9e6eb; font-size: 1.15em; }
+.staff-shortcuts .button [aria-hidden] { color: #a9e6eb; flex: none; }
+@media (max-width: 520px) {
+  .staff-shortcut-buttons { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .staff-shortcuts .button { overflow-wrap: anywhere; }
+}
 @media (max-width: 520px) {
   .staff-banner:has(.staff-identity-card:not([hidden])) .staff-banner-mark { display: none; }
 }

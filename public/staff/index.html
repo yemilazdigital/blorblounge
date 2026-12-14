@@ -7,8 +7,8 @@
   <title>BiLORB Team Portal</title>
   <link rel="icon" type="image/svg+xml" href="/bilorb-mark.svg">
   <link rel="stylesheet" href="/style.css?v=20261211-pos-laptop">
-  <link rel="stylesheet" id="staff-styles" href="/staff.css?v=20261214-pending-sales">
-  <script type="module" src="/app.js?v=20261214-pending-sales"></script>
+  <link rel="stylesheet" id="staff-styles" href="/staff.css?v=20261214-quick-actions">
+  <script type="module" src="/app.js?v=20261214-quick-actions"></script>
 </head>
 <body data-page="staff">
   <a class="staff-skip" href="#main">Skip to content</a>
@@ -43,10 +43,6 @@
           </div>
           <button type="button" id="staff-switch-role" class="button" hidden>Switch role</button>
         </section>
-        <div id="staff-shortcuts" class="staff-shortcuts" role="group" aria-label="Quick actions" hidden>
-          <button type="button" class="button" data-shortcut="menu" hidden><span aria-hidden="true">+</span> Add menu item</button>
-          <button type="button" class="button" data-shortcut="stock" hidden><span aria-hidden="true">+</span> Add stock item</button>
-        </div>
       </div>
       <span class="staff-banner-mark"><img src="/bilorb-mark.svg" width="122" height="122" alt=""></span>
     </div>
@@ -81,6 +77,10 @@
         <div class="staff-role-choices"></div>
       </section>
       <div id="dashboard" class="team-workspace" hidden>
+        <section id="staff-shortcuts" class="staff-shortcuts" aria-labelledby="staff-quick-actions-title" hidden>
+          <h2 id="staff-quick-actions-title">Quick actions</h2>
+          <div class="staff-shortcut-buttons"></div>
+        </section>
         <div class="team-navigation">
           <button class="team-menu-toggle" id="team-menu-toggle" type="button" aria-expanded="false" aria-controls="team-menu">
             <span><span class="team-menu-label">Workspace menu</span><strong id="team-current-section">Dashboard</strong></span>

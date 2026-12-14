@@ -1197,6 +1197,50 @@ const jobWorkspaces = {
     guidance:'Record kitchen updates, ingredient shortages and shift handovers.' }
 };
 
+const quickActionDestinations = {
+  addMenu:['Add menu item','Menu Management','item'],
+  addStock:['Add stock item','Stock Management','add-stock'],
+  accounts:['Staff accounts','Staff Accounts'],
+  reports:['Business reports','Business Reports'],
+  close:['Day close','Day Close'],
+  purchases:['Supplier purchases','Purchases & Suppliers'],
+  counts:['Stock counts','Stock Counts'],
+  reservations:['Reservations','Reservations'],
+  sale:['Record sale','Sales','sale'],
+  pending:['Pending sales','Sales','pending-sales-heading'],
+  book:['Book a sale','Sales','sale'],
+  bookings:['My bookings','Sales','pending-sales-heading'],
+  orders:['Table orders','Table Orders'],
+  attendance:['Check in or out','Attendance'],
+  messages:['Messages','Messages'],
+  pay:['My pay','Payroll'],
+  work:['Work log','Work Log','job-log'],
+  kitchen:['Kitchen log','Work Log','job-log'],
+  bar:['Bar log','Work Log','job-log'],
+  patrol:['Patrol & incidents','Work Log','job-log'],
+  trips:['Trip log','Work Log','job-log'],
+  snooker:['Snooker sessions','Work Log','job-log']
+};
+
+function workspaceQuickActions(role, canOpen) {
+  const priorities = {
+    admin:['addMenu','addStock','accounts','reports'],
+    deputy_administrator:['addMenu','addStock','close','accounts'],
+    manager:['addMenu','addStock','reports','close','purchases','counts','reservations','orders','accounts'],
+    cashier:['sale','pending','orders','attendance'],
+    server:['book','bookings','orders','attendance'],
+    staff:['attendance','reservations','orders','work'],
+    cook:['kitchen','attendance','messages','pay'],
+    chef:['kitchen','attendance','messages','pay'],
+    bartender:['bar','attendance','messages','pay'],
+    security:['patrol','attendance','messages','pay'],
+    driver:['trips','attendance','messages','pay'],
+    snooker_attendant:['snooker','attendance','messages','pay']
+  };
+  return [...new Set([...(priorities[role] ?? []),'attendance','messages','work','pay'])]
+    .filter(key => canOpen(quickActionDestinations[key][1])).slice(0,4);
+}
+
 function createStaffNotificationBell(openDestination) {
   const bell = select('#staff-notification-bell');
   const badge = select('#staff-notification-count');
@@ -5208,7 +5252,9 @@ async function staffDashboard() {
       for (let disclosure = target.closest('details'); disclosure; disclosure = disclosure.parentElement.closest('details')) {
         disclosure.open = true;
       }
-      const focus = target.querySelector('[name="name"]') || target;
+      const focus = target.querySelector('[name="name"]') ||
+        (target.matches('form') && target.querySelector('input:not([type="hidden"]):enabled,select:enabled,textarea:enabled')) ||
+        target;
       if (focus === target && target.tabIndex < 0) target.tabIndex = -1;
       focus.focus({ preventScroll:true });
       target.scrollIntoView({ block:'center' });
@@ -5238,10 +5284,12 @@ async function staffDashboard() {
   });
 
   shortcuts.addEventListener('click', (event) => {
-    const control = event.target.closest('button[data-shortcut]:not([hidden])');
+    const control = event.target.closest('button[data-shortcut]');
     if (!control || shortcuts.hidden) return;
-    if (control.dataset.shortcut === 'menu') void navigate('Menu Management','item');
-    if (control.dataset.shortcut === 'stock') void navigate('Stock Management','add-stock');
+    const key = control.dataset.shortcut;
+    if (!workspaceQuickActions(staffWorkspace,canOpenSection).includes(key)) return;
+    const [,view,target] = quickActionDestinations[key];
+    void navigate(view,target);
   });
 
   async function openDashboard(account) {
@@ -5269,10 +5317,6 @@ async function staffDashboard() {
     email.textContent = profile.signInEmail || '';
     email.hidden = !profile.signInEmail;
     identity.hidden = false;
-    for (const control of shortcuts.querySelectorAll('[data-shortcut]')) {
-      control.hidden = !managerCan(control.dataset.shortcut);
-    }
-    shortcuts.hidden = !shortcuts.querySelector('button:not([hidden])');
     const hasAny = (...permissions) => permissions.some(managerCan);
     const groups = [
       ['Overview',[['Dashboard',true]]],
@@ -5307,6 +5351,11 @@ async function staffDashboard() {
         links.map(([view]) => '<button type="button" data-view="' + text(view) + '">' + text(view) + '</button>').join('') +
         '</div>' : '';
     }).join('');
+    const quickActions = workspaceQuickActions(staffWorkspace,canOpenSection);
+    shortcuts.querySelector('.staff-shortcut-buttons').innerHTML = quickActions.map(key =>
+      '<button type="button" class="button" data-shortcut="' + key + '">' +
+      '<span>' + text(quickActionDestinations[key][0]) + '</span><span aria-hidden="true">→</span></button>').join('');
+    shortcuts.hidden = !quickActions.length;
     tabs.onclick = (event) => {
       const button = event.target.closest('[data-view]');
       if (button) void navigate(button.dataset.view);
