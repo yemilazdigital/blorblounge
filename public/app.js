@@ -1486,7 +1486,7 @@ async function staffDashboard() {
         search.dispatchEvent(new Event('input'));
       }
     }
-    if (notice.destination === 'payroll' && admin()) {
+      if (notice.destination === 'payroll' && managerCan('payroll_payments')) {
       const picker = panel.querySelector('[name="payroll-staff"]');
       if (picker && Array.from(picker.options).some(option => option.value === notice.reference)) {
         picker.value = notice.reference;
@@ -1581,7 +1581,7 @@ async function staffDashboard() {
     if ((event.key === storageKey || event.key === null) && session &&
         readSession()?.user?.id !== session.user.id) showSignIn('Signed out on this device.');
   });
-  let profile, current, generation = 0, programmeDay, payrollStaff, lastSaleId, recipeMenuId, inventoryFilter = 'all';
+  let profile, current, generation = 0, programmeDay, payrollStaff, payrollMonth, lastSaleId, recipeMenuId, inventoryFilter = 'all';
   let orderQueueFilter = '';
   function confirmAction(title, detail, label, destructive = true) {
     if (confirmation.open || !session) return Promise.resolve(false);
@@ -1608,6 +1608,7 @@ async function staffDashboard() {
     programme:'Weekly programme', gallery:'Gallery', team:'Team updates', roster:'Waitstaff roster',
     stock:'Stock management', reports:'Business reports', audit:'Audit trail', menu:'Menu management',
     accounts:'Staff accounts', attendance:'Team attendance history', shortfalls:'Payroll stock shortfalls',
+    payroll_payments:'View staff bank details and mark salary paid',
     inventory_purchases:'Inventory purchase costs', daily_profit:'Daily gross profit and margins', stock_losses:'Stock loss reports',
     cost_history:'Cost price history', stock_counts:'End-of-day stock counts', cash_reconciliation:'Daily cash reconciliation',
     day_close:'Close business days', operating_expenses:'Operating expenses',
@@ -3367,16 +3368,49 @@ async function staffDashboard() {
           'Stock ingredient saved.');
       }
     },
+    async 'Payment Details'() {
+      const request = generation;
+      const [account] = await rpc('staff_payment_account',{ target:profile.id });
+      if (request !== generation || !session) return;
+      panel.innerHTML = '<div class="staff-access-heading"><div><h2>Payment details</h2>' +
+        '<p>Manage the bank account BiLORB uses to pay you.</p></div></div>' +
+        '<section class="payroll-section" aria-labelledby="payroll-bank-title"><h3 id="payroll-bank-title">' +
+        (account ? 'Update bank account' : 'Add bank account') + '</h3>' +
+        (account ? '<p>Current account ending in <strong>' + text(account.last_four) + '</strong></p>' : '') +
+        '<p>Only you and staff with permission to handle your payroll can see these details.</p>' +
+        form('my-payment-account','<div class="staff-menu-fields">' +
+          input('Bank name','bank','maxlength="100" autocomplete="off" required') +
+          input('Account holder name','holder','maxlength="120" autocomplete="off" required') +
+          input('Account number','account','inputmode="numeric" pattern="[0-9]{10}" minlength="10" maxlength="10" autocomplete="off" required') +
+          '</div>','Save bank account') + '</section>';
+      const editor = select('#my-payment-account');
+      editor.elements.bank.value = account?.bank_name ?? '';
+      editor.elements.holder.value = account?.account_holder ?? '';
+      register(editor.id,(data) => rpc('save_my_payment_account',data),'Bank account saved.');
+    },
     async Payroll() {
       const request = generation;
-      const people = managerCan('shortfalls') ? await rows('staff_profiles','select=id,name,role,status&order=name,id') : [profile];
+      const managesPayments = managerCan('payroll_payments');
+      const [paymentStaff,shortfallPeople] = await Promise.all([
+        managesPayments ? rpc('payroll_payment_staff',{}) : [],
+        managerCan('shortfalls') ? rows('staff_profiles','select=id,name,role,status&order=name,id') : []
+      ]);
       if (request !== generation || !session) return;
-      const person = admin() ? people.find(({ id }) => id === payrollStaff) || people[0] || profile : profile;
-      const [summary, entries, shortfallStock, shortfalls] = await Promise.all([
+      const people = Array.from(new Map([[profile.id,profile],...paymentStaff.map(person => [person.id,person])]).values());
+      const person = people.find(({ id }) => id === payrollStaff) || profile;
+      const canPaySelected = paymentStaff.some(({ id }) => id === person.id);
+      const currentMonth = localDay().slice(0,7);
+      const selectedMonth = payrollMonth || currentMonth;
+      const next = new Date(currentMonth + '-01T00:00:00Z');
+      next.setUTCMonth(next.getUTCMonth() + 1);
+      const nextMonth = next.toISOString().slice(0,7);
+      const [summary, entries, shortfallStock, shortfalls, initialMonth, banks] = await Promise.all([
         rpc('payroll_summary',{ target:person.id }),
         rows('payroll_entries','staff_id=eq.' + encodeURIComponent(person.id) + '&' + recent()),
         managerCan('shortfalls') ? rpc('payroll_shortfall_stock',{}) : [],
-        managerCan('shortfalls') ? rpc('payroll_stock_shortfalls',{}) : []
+        managerCan('shortfalls') ? rpc('payroll_stock_shortfalls',{}) : [],
+        rpc('staff_payroll_month',{ target:person.id,period:selectedMonth + '-01' }),
+        canPaySelected ? rpc('staff_payment_account',{ target:person.id }) : []
       ]);
       if (request !== generation || !session) return;
       const entryLabels = { salary:'Base pay set', bonus:'Weekly bonus', debt:'Shortfall or missing goods',
@@ -3389,18 +3423,21 @@ async function staffDashboard() {
         ['bonus','Award a weekly bonus',amount('Bonus (₦)') + dateField('Week ending','week') + period + reason('Reason for bonus'),'Save bonus'],
         ['debt','Record a non-stock shortfall','<p>Use the stock shortfall form above for missing goods.</p>' +
           amount('Outstanding amount (₦)') + reason('Incident details or reference'),'Record shortfall'],
-        ['repayment','Record a debt repayment',amount('Amount repaid (₦)') + reason('Repayment reference or note'),'Record repayment'],
-        ['payment','Record a salary payment',period + input('Approved deduction from outstanding balance (₦)','value',
-          'type="number" inputmode="decimal" min="0" max="9999999999.99" step="0.01" value="0" required') +
-          reason('Payment reference') + '<p>Record a completed payment. The net amount uses the current monthly salary plus bonuses assigned to that month, less the deduction entered here.</p>',
-        'Mark month paid']
+        ['repayment','Record a debt repayment',amount('Amount repaid (₦)') + reason('Repayment reference or note'),'Record repayment']
       ];
-      const chargeable = people.filter(({ status,role }) => status === 'active' && (admin() || !['admin','manager'].includes(role)));
-      panel.innerHTML = '<div class="payroll"><div class="payroll-heading"><h2>' + (admin() ? 'Staff payroll' : 'My pay') + '</h2>' +
-        '<p>' + (admin() ? 'Manage base pay, bonuses, balances and payment records.' :
+      const chargeable = shortfallPeople.filter(({ status,role }) => status === 'active' && (admin() || !['admin','manager'].includes(role)));
+      panel.innerHTML = '<div class="payroll"><div class="payroll-heading"><h2>' + (managesPayments ? 'Staff payroll' : 'My pay') + '</h2>' +
+        '<p>' + (managesPayments ? 'Review salary accrual and record completed bank payments.' :
           'Review your base pay, adjustments and recorded payments.') + '</p></div>' +
-        (admin() ? '<div class="payroll-person">' + dropdown('Staff member','payroll-staff',people.map(({ id,name,role }) =>
+        (managesPayments ? '<div class="payroll-person">' + dropdown('Staff member','payroll-staff',people.map(({ id,name,role }) =>
           option(id,name + ' · ' + (jobWorkspaces[role]?.label || role)))) + '</div>' : '') +
+        workspaceLinks(['Payment Details']) +
+        '<section class="payroll-section" aria-labelledby="payroll-month-title"><h3 id="payroll-month-title">Monthly salary</h3>' +
+        input('Payroll month','salary_month','type="month" min="2000-01" max="' + nextMonth + '" required') +
+        '<div id="salary-month-summary" aria-live="polite"></div></section>' +
+        (canPaySelected ? '<section class="payroll-section" aria-labelledby="payroll-payment-title">' +
+          '<h3 id="payroll-payment-title">Bank payment</h3><div id="payroll-bank-account"></div>' +
+          '<div id="payroll-payment-editor"></div></section>' : '') +
         (managerCan('shortfalls') ? '<section class="payroll-section" aria-labelledby="payroll-shortfall-title"><h3 id="payroll-shortfall-title">Record a stock shortfall</h3>' +
           (shortfallStock.length && chargeable.length ? form('payroll-stock-shortfall',
             '<p>Choose an item and enter the missing quantity. A matching menu price fills in automatically. Review the total before saving.</p>' +
@@ -3441,9 +3478,110 @@ async function staffDashboard() {
           (entry.pay_month ? '<span>Pay month ' + text(entry.pay_month.slice(0,7)) + '</span>' : '') +
           (entry.week_ending ? '<span>Week ending ' + text(entry.week_ending) + '</span>' : '') +
           (entry.kind === 'payment' ? '<span>Base ' + money.format(entry.base_salary) + '</span><span>Bonus ' +
-            money.format(entry.bonus_total) + '</span><span>Deduction ' + money.format(entry.deducted) + '</span>' : '') +
-          '</div>' + (entry.note ? '<p>' + text(entry.note) + '</p>' : '') + '</li>').join('') +
+            money.format(entry.bonus_total) + '</span><span>Deduction ' + money.format(entry.deducted) + '</span><span>' +
+            (entry.acknowledged_at ? 'Acknowledged ' + text(moment.format(new Date(entry.acknowledged_at))) : 'Awaiting staff acknowledgment') +
+            '</span>' : '') +
+          '</div>' + (entry.note ? '<p>' + text(entry.note) + '</p>' : '') +
+          (entry.kind === 'payment' && !entry.acknowledged_at && person.id === profile.id ?
+            action('acknowledge-salary','Acknowledge receipt',record(entry.id)) : '') + '</li>').join('') +
           '</ul>' : '<p class="payroll-empty">No payroll entries yet.</p>') + '</section></div>';
+      const monthField = panel.querySelector('[name="salary_month"]');
+      const monthSummary = select('#salary-month-summary');
+      const paymentEditor = select('#payroll-payment-editor');
+      const bankView = select('#payroll-bank-account');
+      const monthLabel = new Intl.DateTimeFormat('en-NG',{ month:'long',year:'numeric',timeZone:'UTC' });
+      let bankAccount = banks[0];
+      let monthRequest = 0;
+      const asMonth = value => monthLabel.format(new Date(value + 'T00:00:00Z'));
+      monthField.value = selectedMonth;
+      function renderBank(account, visible = false) {
+        if (!bankView) return;
+        bankView.innerHTML = account ?
+          '<dl class="payroll-bank-summary"><div><dt>Bank</dt><dd>' + text(account.bank_name) +
+          '</dd></div><div><dt>Account holder</dt><dd>' + text(account.account_holder) +
+          '</dd></div><div><dt>Account number</dt><dd>' +
+          text(visible ? account.account_number : '••••••' + account.last_four) + '</dd></div></dl>' +
+          action(visible ? 'hide-bank-account' : 'show-bank-account',visible ? 'Hide account number' : 'Show account number') :
+          '<p>This staff member hasn’t added a bank account in Payment Details.</p>';
+      }
+      function renderSalaryMonth(month) {
+        const paid = Boolean(month.paid_at);
+        const current = month.month === currentMonth + '-01';
+        const future = month.month > currentMonth + '-01';
+        monthSummary.innerHTML = '<p class="payroll-month-status"><strong>' +
+          (paid ? 'Paid' : 'Pending') + '</strong> · ' + text(asMonth(month.month)) +
+          (paid ? ' · ' + text(moment.format(new Date(month.paid_at))) : '') + '</p>' +
+          '<dl class="payroll-bank-summary">' + (paid ?
+            [['Paid amount',money.format(month.amount_paid)],['Acknowledgment',month.acknowledged_at ?
+              moment.format(new Date(month.acknowledged_at)) : 'Awaiting staff acknowledgment']] :
+            [['Base pay accrued',money.format(month.accrued)],['Expected base for month',money.format(month.monthly_base)],
+              ['Bonus',money.format(month.bonus)],...(current ? [['Today’s accrual',money.format(month.daily_amount)]] : [])])
+            .map(([label,value]) => '<div><dt>' + label + '</dt><dd>' + text(value) + '</dd></div>').join('') + '</dl>' +
+          (!paid ? '<p>' + text(month.days_earned) + ' of ' + text(month.days_in_month) +
+            ' calendar days accrued. Salary is calculated using Ibadan time.</p>' : '') +
+          (current && paid ? '<p>Next payroll month · <strong>Pending</strong> · ' + text(asMonth(nextMonth + '-01')) + '</p>' : '') +
+          (paid && !month.acknowledged_at && person.id === profile.id ?
+            action('acknowledge-salary','Acknowledge receipt',record(month.payment_id)) : '');
+        if (!paymentEditor) return;
+        paymentEditor.innerHTML = !paid && !future && Number(month.monthly_base) > 0 && bankAccount ?
+          form('mark-staff-paid','<p>Record the full month’s payment after completing the bank transfer.</p>' +
+            input('Approved deduction (₦)','deduction','type="number" min="0" max="9999999999.99" step="0.01" inputmode="decimal" value="0" required') +
+            input('Bank payment reference','payment_reference','maxlength="500" required') +
+            '<p>Net payment <strong id="payroll-net-payment"></strong></p>', 'Mark paid') :
+          !paid && !future && Number(month.monthly_base) <= 0 ? '<p>Base salary needs to be set for this month.</p>' : '';
+        const paymentForm = select('#mark-staff-paid');
+        if (!paymentForm) return;
+        const net = value => ((Math.round(Number(month.monthly_base)*100) + Math.round(Number(month.bonus)*100)) -
+          Math.round(Number(value)*100)) / 100;
+        const preview = select('#payroll-net-payment');
+        const updateNet = () => { preview.textContent = money.format(net(paymentForm.elements.deduction.value)); };
+        paymentForm.addEventListener('input',updateNet);
+        updateNet();
+        submit(paymentForm,status,async ({ deduction,payment_reference }) => {
+          const expected_net = net(deduction);
+          if (expected_net <= 0) throw new Error('The net payment must be greater than zero.');
+          if (!await confirmAction('Are you sure?', 'Record ' + money.format(expected_net) + ' as paid to ' +
+            person.name + ' for ' + asMonth(month.month) + '?','Mark paid',false)) return;
+          if (request !== generation || !session) return;
+          await rpc('mark_staff_salary_paid',{ target:person.id,period:month.month,deduction,
+            payment_reference,bank_revision:bankAccount.revision,expected_net });
+          if (request === generation && session) await show('Payroll','Salary marked paid. Awaiting staff acknowledgment.');
+        });
+      }
+      let viewedMonth = initialMonth;
+      monthField.addEventListener('change',async () => {
+        if (!monthField.validity.valid) return;
+        const load = ++monthRequest;
+        monthSummary.textContent = 'Loading payroll month…';
+        paymentEditor?.replaceChildren();
+        try {
+          const result = await rpc('staff_payroll_month',{ target:person.id,period:monthField.value + '-01' });
+          if (request !== generation || load !== monthRequest || !session) return;
+          payrollMonth = result.month.slice(0,7);
+          viewedMonth = result;
+          renderSalaryMonth(viewedMonth);
+        } catch (error) {
+          if (request === generation && load === monthRequest && session) monthSummary.textContent = error.message;
+        }
+      });
+      renderBank(bankAccount);
+      renderSalaryMonth(viewedMonth);
+      onActions(async ({ action:operation,id }) => {
+        if (operation === 'show-bank-account' || operation === 'hide-bank-account') {
+          const [account] = await rpc('staff_payment_account',{ target:person.id,reveal:operation === 'show-bank-account' });
+          if (request !== generation || !session) return;
+          const changed = account?.revision !== bankAccount?.revision;
+          bankAccount = account;
+          renderBank(bankAccount,operation === 'show-bank-account');
+          if (changed) renderSalaryMonth(viewedMonth);
+          return;
+        }
+        if (operation !== 'acknowledge-salary' || person.id !== profile.id) return;
+        if (!await confirmAction('Are you sure?','Confirm that you received this salary payment.','Acknowledge receipt',false)) return;
+        if (request !== generation || !session) return;
+        await rpc('acknowledge_staff_salary_payment',{ payment_id:id });
+        if (request === generation && session) await show('Payroll','Salary payment acknowledged.');
+      });
       const history = panel.querySelector('[aria-labelledby="payroll-history-title"] .payroll-history');
       const shortfallHistory = select('#stock-shortfall-history');
       addListSearch(shortfallHistory,shortfallHistory?.children,'Search stock shortfalls');
@@ -3493,15 +3631,16 @@ async function staffDashboard() {
         kind.addEventListener('change',filterHistory);
         filterHistory();
       }
-      if (!admin()) return;
       const staffPicker = panel.querySelector('[name="payroll-staff"]');
-      staffPicker.value = person.id;
-      staffPicker.onchange = ({ target }) => {
-        if (!target.value) { target.value = person.id; return; }
-        payrollStaff = target.value;
-        void show('Payroll');
-      };
-      for (const [kind] of editors) {
+      if (staffPicker) {
+        staffPicker.value = person.id;
+        staffPicker.onchange = ({ target }) => {
+          if (!target.value) { target.value = person.id; return; }
+          payrollStaff = target.value;
+          void show('Payroll');
+        };
+      }
+      if (admin()) for (const [kind] of editors) {
         register('payroll-' + kind, ({ value,reason,month,week }) => rpc('record_payroll_entry',{
           target:person.id, entry_kind:kind, value, reason,
           period:month ? month + '-01' : null, earned_week:week || null
@@ -5381,6 +5520,7 @@ async function staffDashboard() {
     stopOrderAlerts();
     profile = account;
     payrollStaff = undefined;
+    payrollMonth = undefined;
     lastSaleId = undefined;
     recipeMenuId = undefined;
     inventoryFilter = 'all';
@@ -5411,7 +5551,7 @@ async function staffDashboard() {
       ]],
       ['Team',[
         ['Attendance',true], ['Messages',true], ['Work Log',Boolean(job().entries)],
-        ['Team Updates',managerCan('team')], ['Payroll',admin() || managerCan('shortfalls')]
+        ['Team Updates',managerCan('team')], ['Payroll',managerCan('payroll_payments') || managerCan('shortfalls')]
       ]],
       ['Inventory',[
         ['Stock Management',managerCan('stock')], ['Purchases & Suppliers',hasAny('inventory_purchases','supplier_balances','purchase_corrections')],
@@ -5428,7 +5568,8 @@ async function staffDashboard() {
       ['Administration',[
         ['Staff Accounts',managerCan('accounts')], ['Audit Trail',managerCan('audit')], ['Email Delivery',admin()]
       ]],
-      ['My account',[['Payroll',!admin() && !managerCan('shortfalls')], ['Change password',true]]]
+      ['My account',[['Payroll',!managerCan('payroll_payments') && !managerCan('shortfalls')],
+        ['Payment Details',true], ['Change password',true]]]
     ];
     tabs.innerHTML = groups.map(([label,entries]) => {
       const links = entries.filter(([,allowed]) => allowed);
@@ -5462,7 +5603,8 @@ async function staffDashboard() {
       'Audit Trail':'changes history audit log', 'Menu Management':'food drinks prices items categories qr',
       'Menu Welcome':'audio spoken greeting voice qr', 'Homepage Editor':'public display featured content announcements',
       'Homepage Slideshow':'hero header slideshow pictures', 'Staff Accounts':'access team roster job roles permissions',
-      Payroll:'my pay salary wages bonus debt payment', 'Change password':'account security',
+      Payroll:'my pay salary wages bonus debt payment acknowledge daily accrual', 'Change password':'account security',
+      'Payment Details':'bank account number account holder salary payment details',
       'Email Delivery':'staff notifications outbox resend test mail queue retries failures'
     };
     function filterSections() {

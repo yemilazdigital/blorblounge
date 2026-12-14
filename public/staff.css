@@ -905,6 +905,17 @@
 .pending-sale-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 .pending-sale-actions .button, .pending-sale-section .button { min-height: 44px; }
 .staff-email-test { margin-bottom: 1.25rem; }
+.payroll-bank-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(100%,10rem),1fr));
+  gap: .6rem;
+  margin: .75rem 0;
+}
+.payroll-bank-summary > div { padding: .65rem .8rem; border: 1px solid var(--brand-line); border-radius: .55rem; }
+.payroll-bank-summary dt { color: var(--brand-muted); font-size: .85rem; }
+.payroll-bank-summary dd { margin: .15rem 0 0; font-weight: 700; overflow-wrap: anywhere; }
+.payroll-month-status { color: #b8f0f7; }
+#payroll-payment-editor:not(:empty) { margin-top: 1rem; }
 .staff-email-history { container-type: inline-size; }
 .staff-email-toolbar { display: flex; align-items: end; flex-wrap: wrap; justify-content: space-between; gap: .8rem 1.25rem; }
 .staff-email-toolbar h3 { margin: 0; }
