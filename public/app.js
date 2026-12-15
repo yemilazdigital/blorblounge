@@ -752,7 +752,9 @@ async function loadGuestMenu() {
     const linkedCategory = requestedCategory?.merged_into ? categoryById.get(String(requestedCategory.merged_into)) : requestedCategory;
     const firstPopulatedGroup = Object.keys(menuGroups).find(group =>
       listedCategories.some(category => menuGroup(category) === group));
-    let activeGroup = linkedCategory ? menuGroup(linkedCategory) : (firstPopulatedGroup ?? 'food');
+    const requestedGroup = new URLSearchParams(location.search).get('group');
+    let activeGroup = linkedCategory ? menuGroup(linkedCategory) :
+      (Object.hasOwn(menuGroups,requestedGroup) ? requestedGroup : firstPopulatedGroup ?? 'food');
     let active = linkedCategory && itemsByCategory.has(linkedCategory.id) ? String(linkedCategory.id) : 'all';
     const refreshCart = tableLabel ? setupGuestOrder(menu,items,tableToken,tableLabel,availabilityOf) : null;
     const activeCategories = () => listedCategories.filter(category => menuGroup(category) === activeGroup);
@@ -1241,6 +1243,10 @@ const quickActionDestinations = {
   pay:['My pay','Payroll'],
   work:['Work log','Work Log','job-log'],
   kitchen:['Kitchen log','Work Log','job-log'],
+  kitchenOrders:['Kitchen orders','Kitchen Orders'],
+  foodTransactions:['Food transactions','Food Transactions','kitchen-transaction-filters'],
+  kitchenStock:['Kitchen stock','Kitchen Stock','chef-add-stock'],
+  foodMenu:['Food menu','Food Menu','chef-food'],
   bar:['Bar log','Work Log','job-log'],
   patrol:['Patrol & incidents','Work Log','job-log'],
   trips:['Trip log','Work Log','job-log'],
@@ -1256,7 +1262,7 @@ function workspaceQuickActions(role, canOpen) {
     server:['book','bookings','orders','attendance'],
     staff:['attendance','reservations','orders','work'],
     cook:['kitchen','attendance','messages','pay'],
-    chef:['kitchen','attendance','messages','pay'],
+    chef:['kitchenOrders','foodTransactions','kitchenStock','foodMenu'],
     bartender:['bar','attendance','messages','pay'],
     security:['patrol','attendance','messages','pay'],
     driver:['trips','attendance','messages','pay'],
@@ -1489,7 +1495,8 @@ async function staffDashboard() {
       reservations:['Reservations'], messages:['Messages'], attendance:['Attendance'],
       'stock-losses':['Business Reports','stock_losses-heading'], 'stock-counts':['Stock Counts','stock-count-heading'],
       cash:['Day Close','cash-reconciliation-heading'], corrections:['Purchases & Suppliers','purchase-corrections-heading'],
-      'day-close':['Day Close','business-day-close-heading']
+      'day-close':['Day Close','business-day-close-heading'],
+      'kitchen-orders':['Kitchen Orders'], 'kitchen-stock':['Kitchen Stock']
     }[notice.destination];
     if (!destination || !session) return;
     const [view,anchor] = destination;
@@ -1553,6 +1560,7 @@ async function staffDashboard() {
     if (history.state?.staffSection) history.replaceState(null,'');
     session = null;
     staffWorkspace = null;
+    select('#chef-footer-menu').hidden = true;
     profile = undefined;
     chooser.hidden = true;
     switchRole.hidden = true;
@@ -2025,6 +2033,260 @@ async function staffDashboard() {
       typeFilter.addEventListener('change',filterUpdates);
       filterUpdates();
     },
+    async 'Kitchen Orders'() {
+      const request = generation;
+      const today = localDay();
+      panel.innerHTML = '<div class="table-orders-heading"><h2>Kitchen orders</h2>' +
+        action('refresh-kitchen','Refresh orders') + '</div>' +
+        '<section class="table-order-section"><h3>Live food orders</h3><div id="kitchen-open"></div></section>' +
+        '<section class="table-order-section"><h3>Order history</h3>' +
+        input('Completed on','kitchen_history_day','type="date" value="' + today + '" max="' + today + '"') +
+        '<div id="kitchen-closed"></div></section>';
+      const day = panel.querySelector('[name="kitchen_history_day"]');
+      const open = select('#kitchen-open');
+      const closed = select('#kitchen-closed');
+      let loadSequence = 0;
+      const orderCards = (orders,empty) => orders.length ? '<ul class="table-orders-list">' + orders.map(order =>
+        '<li class="table-order-card"><div class="table-order-card-heading"><div><strong>' +
+        text(order.label) + ' · Order #' + text(order.id) + '</strong><p>' +
+        text(moment.format(new Date(order.created_at))) + '</p></div><div class="table-order-state">' +
+        text({ new:'New',preparing:'Preparing',ready:'Ready to serve',served:'Served',cancelled:'Cancelled' }[order.stage]) +
+        '</div></div><ul class="table-order-items">' + order.items.map(item =>
+          '<li><span>' + text(item.quantity) + ' ×</span> ' + text(item.name) + '</li>').join('') + '</ul>' +
+        (order.stage === 'new' ? action('preparing','Start preparing',record(order.id)) :
+          order.stage === 'preparing' ? action('ready','Mark ready',record(order.id)) : '') + '</li>').join('') +
+        '</ul>' : '<p>' + text(empty) + '</p>';
+      async function refresh() {
+        const sequence = ++loadSequence;
+        clearTimeout(orderQueueTimer);
+        try {
+          const orders = await rpc('kitchen_orders',{ history_day:day.value || today });
+          if (request !== generation || !session || sequence !== loadSequence) return;
+          const live = orderCards(orders.filter(order => !['served','cancelled'].includes(order.stage)).reverse(),'No open food orders.');
+          const history = orderCards(orders.filter(order => ['served','cancelled'].includes(order.stage)),'No completed food orders on this date.');
+          if (open.innerHTML !== live) open.innerHTML = live;
+          if (closed.innerHTML !== history) closed.innerHTML = history;
+        } catch (error) {
+          if (request === generation && sequence === loadSequence) status.textContent = error.message;
+        } finally {
+          if (request === generation && session && sequence === loadSequence) orderQueueTimer = setTimeout(refresh,8000);
+        }
+      }
+      day.addEventListener('change',refresh);
+      onActions(async ({action: operation,id}) => {
+        if (operation !== 'refresh-kitchen') {
+          await rpc('kitchen_set_order',{ order_key:id,next_stage:operation });
+          if (request !== generation || !session) return;
+          status.textContent = operation === 'ready' ? 'Food marked ready for service.' : 'Kitchen preparation started.';
+        }
+        await refresh();
+      });
+      await refresh();
+    },
+    async 'Food Transactions'() {
+      const request = generation;
+      const catalog = await rpc('kitchen_catalog',{});
+      if (request !== generation || !session) return;
+      const today = localDay();
+      panel.innerHTML = '<h2>Food transactions</h2>' +
+        form('kitchen-transaction-filters','<div class="staff-menu-fields">' +
+          input('From','first_day','type="date" required max="' + today + '" value="' + today + '"') +
+          input('To','last_day','type="date" required max="' + today + '" value="' + today + '"') +
+          dropdown('Food item','food_item',[option('all','All food'),...catalog.menu.map(item => option(item.id,item.name))]) +
+          '</div>','Apply filters') + '<div id="kitchen-transaction-results"></div>' +
+          action('older-kitchen-sales','Load older transactions','id="kitchen-older-sales" hidden');
+      const filters = select('#kitchen-transaction-filters');
+      filters.elements.food_item.options[0].remove();
+      addPickerSearch(filters.elements.food_item,'Find a food item');
+      const results = select('#kitchen-transaction-results');
+      const older = select('#kitchen-older-sales');
+      let activeFilters;
+      let last;
+      let markup = '';
+      const load = async (data,append = false) => {
+        const sales = await rpc('kitchen_transactions',{ ...data,
+          food_item:data.food_item === 'all' ? null : data.food_item,
+          before_day:append ? last.business_day : null,before_sale:append ? last.sale_id : null });
+        if (request !== generation || !session) return;
+        const page = sales.slice(0,50);
+        last = page.at(-1);
+        const entries = page.map(sale => '<li class="sales-record"><div class="sales-record-top"><div><strong>' +
+          text(saleReference(sale.sale_number) || sale.sale_id.slice(0,8)) + '</strong><p>' + text(sale.business_day) +
+          ' · ' + text(sale.cashier || 'Cashier unavailable') + '</p></div><strong>' +
+          text(money.format(sale.food_total)) + '</strong></div><ul>' + sale.items.map(item =>
+            '<li>' + text(item.quantity + ' × ' + item.name) + '</li>').join('') +
+          '</ul><span class="sales-state">' + (sale.voided ? 'Voided' : 'Finalized') + '</span></li>').join('');
+        markup = append ? markup + entries : entries;
+        results.innerHTML = markup ? '<ul class="sales-list">' + markup + '</ul>' : '<p>No food transactions match these filters.</p>';
+        older.hidden = sales.length <= 50;
+        activeFilters = data;
+      };
+      submit(filters,status,data => load(data));
+      onActions(() => load(activeFilters,true));
+      await load(Object.fromEntries(new FormData(filters)));
+    },
+    async 'Kitchen Stock'() {
+      const request = generation;
+      const catalog = await rpc('kitchen_catalog',{});
+      if (request !== generation || !session) return;
+      const today = localDay();
+      const stockOptions = catalog.stock.map(item => option(item.id,item.name + ' (' + item.unit + ')'));
+      const plates = catalog.stock.filter(item => /^(plates?|portions?|servings?)$/i.test(item.unit.trim()));
+      const number = new Intl.NumberFormat('en-NG',{ maximumFractionDigits:3 });
+      const qty = 'type="number" min="0.001" max="999999999.999" step="0.001" required';
+      panel.innerHTML = '<h2>Kitchen stock</h2><section class="stock-summary"><h3>Food stock on hand</h3>' +
+        table(['Item','On hand','Low-stock threshold','Status'],catalog.stock.map(item => [
+          item.name,number.format(item.quantity) + ' ' + item.unit,
+          item.reorder_level == null ? 'At zero' : number.format(item.reorder_level) + ' ' + item.unit,
+          Number(item.quantity) === 0 ? 'Out of stock' : item.needs_restock ? 'Low stock' : 'In stock'
+        ])) + '</section><section class="inventory-management"><h3>Kitchen stock tools</h3><div class="inventory-tool-grid">' +
+        '<details class="inventory-tool"><summary>Add food stock</summary>' +
+        form('chef-add-stock',nameField() + input('Stock unit','unit','maxlength="30" placeholder="plates, kg, portions" required') +
+          input('Opening quantity','quantity','type="number" min="0" max="999999999.999" step="0.001" value="0" required'),'Add stock') + '</details>' +
+        (stockOptions.length ? '<details class="inventory-tool"><summary>Record stock movement or waste</summary>' +
+          form('chef-movement',dropdown('Food stock','stock_id',stockOptions) +
+            dropdown('Movement','direction',[option('in','Stock in'),option('out','Stock out'),option('waste','Waste')]) +
+            input('Quantity','quantity',qty) + input('Reason','note','maxlength="185" required'),'Save movement') + '</details>' +
+          '<details class="inventory-tool"><summary>Low-stock alerts</summary>' +
+          form('chef-threshold',dropdown('Food stock','stock_id',stockOptions,'chef-threshold-item') +
+            input('Alert at or below (blank for zero)','threshold','type="number" min="0.001" max="999999999.999" step="0.001"'),'Save threshold') +
+          '</details>' : '') +
+        (plates.length ? '<details class="inventory-tool"><summary>Record kitchen batch</summary>' +
+          form('chef-batch',dropdown('Prepared stock','output_stock',plates.map(item => option(item.id,item.name))) +
+            dropdown('Ingredient recipe','recipe_menu',[option('none','Count prepared plates only'),
+              ...catalog.menu.filter(item => catalog.recipes.some(link => link.menu_item_id === item.id)).map(item => option(item.id,item.name))]) +
+            input('Plates prepared','plate_count','type="number" min="1" max="100000" step="1" required') +
+            input('Batch note','batch_note','maxlength="120" required'),'Record batch') + '</details>' : '') +
+        '</div></section><section class="inventory-movements"><h3>Food stock history</h3>' +
+        form('chef-stock-history','<div class="staff-menu-fields">' +
+          input('From','first_day','type="date" required value="' + today + '"') +
+          input('To','last_day','type="date" required value="' + today + '"') + '</div>','Apply dates') +
+        '<div id="chef-stock-history-results"></div></section>';
+      const stockForm = (id,operation,transform,message) => {
+        const key = crypto.randomUUID();
+        register(id,data => rpc('kitchen_save_stock',{ request_key:key,details:{ operation,...transform(data) } }),message);
+      };
+      stockForm('chef-add-stock','add',data => data,'Food stock added.');
+      if (stockOptions.length) {
+        stockForm('chef-movement','movement',({ stock_id,quantity:amount,direction,note }) => ({
+          stock_id,quantity:Number(amount)*(direction === 'in' ? 1 : -1),note:direction === 'waste' ? 'Kitchen waste: ' + note : note
+        }),'Food stock movement saved.');
+        stockForm('chef-threshold','threshold',({ stock_id,threshold }) => ({ stock_id,threshold:threshold || null }),'Kitchen alert threshold saved.');
+        const threshold = select('#chef-threshold');
+        threshold.elements.stock_id.addEventListener('change',() => {
+          threshold.elements.threshold.value = catalog.stock.find(item => String(item.id) === threshold.elements.stock_id.value)?.reorder_level ?? '';
+        });
+      }
+      if (plates.length) {
+        const key = crypto.randomUUID();
+        select('#chef-batch').elements.recipe_menu.options[0].remove();
+        register('chef-batch',data => rpc('kitchen_record_batch',{ ...data,batch_id:key,
+          recipe_menu:data.recipe_menu === 'none' ? null : data.recipe_menu }), 'Kitchen batch recorded.');
+      }
+      const historyForm = select('#chef-stock-history');
+      const load = async data => {
+        const history = await rpc('kitchen_stock_history',data);
+        if (request !== generation || !session) return;
+        select('#chef-stock-history-results').innerHTML = table(['Date','Food stock','Movement','Balance','Reason'],history.map(row => [
+          moment.format(new Date(row.created_at)),row.item_name,number.format(row.delta) + ' ' + row.unit,number.format(row.balance),row.reason
+        ]));
+      };
+      submit(historyForm,status,load);
+      await load(Object.fromEntries(new FormData(historyForm)));
+    },
+    async 'Food Menu'() {
+      const request = generation;
+      const [catalog,orderStates] = await Promise.all([rpc('kitchen_catalog',{}),rpc('menu_order_states',{})]);
+      if (request !== generation || !session) return;
+      const soldOut = new Set(orderStates.filter(item => item.sold_out).map(item => String(item.id)));
+      const categories = new Map(catalog.categories.map(item => [String(item.id),item.name]));
+      const stock = new Map(catalog.stock.map(item => [String(item.id),item]));
+      panel.innerHTML = '<div class="staff-menu-heading"><h2>Food menu</h2>' +
+        '<a class="button" href="/menu/?group=food" target="_blank" rel="noopener">View public Food menu ↗</a></div>' +
+        '<details class="staff-menu-section"><summary>Add a food category</summary>' +
+        form('chef-category',input('Category name','category_name','maxlength="100" required'),'Add category') + '</details>' +
+        '<section class="staff-menu-section"><h3 id="chef-food-title">Add a dish</h3>' +
+        form('chef-food','<div class="staff-menu-fields">' + nameField() +
+          dropdown('Food category','category_id',catalog.categories.map(item => option(item.id,item.name))) +
+          dropdown('Selling unit','selling_unit',['plate','serving','platter','each'].map(unit => option(unit,unit))) +
+          input('Price (₦)','price','type="number" min="0" max="9999999999.99" step="0.01" required') + '</div>' +
+          '<label>Description<textarea name="description" maxlength="500" rows="3"></textarea></label>' +
+          input('Photo (optional)','photo','type="file" accept="image/jpeg,image/png,image/webp"') +
+          '<label class="check"><input name="is_extra" type="checkbox"> Offer as an extra or side</label>' +
+          '<label class="check"><input name="ordering_paused" type="checkbox"> Pause table ordering</label>' +
+          '<p>New dishes start with ordering paused. Add a stock recipe, then edit the dish to resume ordering.</p>' +
+          '<label class="check"><input name="available" type="checkbox" checked> Show on the public menu</label>','Save dish') +
+          action('cancel-food-edit','Cancel edit','id="chef-food-cancel" hidden') + '</section>' +
+        '<section class="staff-menu-section"><h3>Food items</h3><ul class="menu-management-list" id="chef-food-list">' +
+        catalog.menu.map(item => '<li><div><strong>' + text(item.name) + '</strong><p>' +
+          text((categories.get(String(item.category_id)) || 'Food') + ' · ' + money.format(item.price) + ' / ' + item.selling_unit) +
+          ' · ' + (!item.available ? 'Hidden' : item.ordering_paused ? 'Ordering paused' : soldOut.has(String(item.id)) ? 'Sold out' : 'Visible') +
+          '</p></div>' + action('edit-food','Edit dish',record(item.id)) + '</li>').join('') + '</ul></section>' +
+        (catalog.menu.length && stock.size ? '<section class="staff-menu-section" id="chef-recipes"><h3>Food recipes</h3>' +
+          form('chef-recipe',dropdown('Dish','food_id',catalog.menu.map(item => option(item.id,item.name))) +
+            dropdown('Food stock','stock_id',catalog.stock.map(item => option(item.id,item.name + ' (' + item.unit + ')'))) +
+            input('Quantity per serving','units','type="number" min="0.001" max="999999999.999" step="0.001" required'),'Save ingredient') +
+          '<div id="chef-recipe-preview"></div></section>' : '') ;
+      const editor = select('#chef-food');
+      editor.elements.selling_unit.options[0].remove();
+      let selected;
+      let uploaded;
+      register('chef-category',data => rpc('kitchen_food_category',data),'Food category added.');
+      register('chef-food',async ({ photo,...data }) => {
+        const details = { ...data,available:data.available === 'on',is_extra:data.is_extra === 'on',
+          ordering_paused:data.ordering_paused === 'on',spice_level:selected?.spice_level ?? '',allergen_notes:selected?.allergen_notes ?? '' };
+        if (photo?.size) {
+          if (!uploaded || uploaded.name !== photo.name || uploaded.modified !== photo.lastModified) {
+            uploaded = { name:photo.name,modified:photo.lastModified,path:
+              await uploadDisplayImage('menu-media',await compressUploadPhoto(photo,true)) };
+          }
+          details.photo_path = uploaded.path;
+        }
+        await rpc('kitchen_save_food',{ food_id:selected?.id ?? null,details });
+      },'Food menu item saved.');
+      const listing = select('#chef-food-list');
+      addListSearch(listing,listing.children,'Find a dish');
+      const recipe = select('#chef-recipe');
+      let previewRecipe;
+      if (recipe) {
+        addPickerSearch(recipe.elements.food_id,'Find a dish');
+        addPickerSearch(recipe.elements.stock_id,'Find food stock');
+        previewRecipe = () => {
+          const ingredients = catalog.recipes.filter(link => String(link.menu_item_id) === recipe.elements.food_id.value);
+          select('#chef-recipe-preview').innerHTML = ingredients.length ? '<h4>Deducted per serving</h4><ul class="stock-recipe-list">' +
+            ingredients.map(link => {
+              const item = stock.get(String(link.inventory_id));
+              return '<li>' + text(link.units_per_sale + ' ' + item.unit + ' · ' + item.name) +
+                action('remove-ingredient','Remove',record(item.id)) + '</li>';
+            }).join('') + '</ul>' : '<p>Choose a dish with a recipe to see its deductions.</p>';
+        };
+        recipe.elements.food_id.addEventListener('change',previewRecipe);
+        register('chef-recipe',data => rpc('kitchen_recipe',data),'Ingredient saved.');
+      }
+      onActions(async ({ action:operation,id }) => {
+        if (operation === 'remove-ingredient') {
+          if (!await confirmAction('Remove ingredient?','Future sales will stop deducting this stock for the selected dish.','Remove ingredient')) return;
+          await rpc('kitchen_recipe',{ food_id:recipe.elements.food_id.value,stock_id:id,units:null });
+          if (request === generation && session) await show('Food Menu','Ingredient removed.');
+          return;
+        }
+        selected = catalog.menu.find(item => String(item.id) === id);
+        uploaded = undefined;
+        editor.reset();
+        select('#chef-food-title').textContent = selected ? 'Edit ' + selected.name : 'Add a dish';
+        select('#chef-food-cancel').hidden = !selected;
+        if (selected) {
+          for (const field of ['name','category_id','price','description','selling_unit']) editor.elements[field].value = selected[field];
+          for (const field of ['available','ordering_paused','is_extra']) editor.elements[field].checked = selected[field];
+          if (recipe) {
+            recipe.elements.food_id.value = selected.id;
+            previewRecipe();
+          }
+        }
+        editor.elements.name.focus();
+      });
+    },
+
     async 'Table Orders'() {
       const request = generation;
       const fields = 'select=id,table_id,items,total,status,created_at,ready_at&order=id.desc';
@@ -2036,7 +2298,9 @@ async function staffDashboard() {
         rpc('order_table_labels',{}),
         readBills()
       ]);
+      const kitchenProgress = await rpc('kitchen_order_progress',{ order_ids:open.map(order => order.id) });
       if (request !== generation || !session) return;
+      const kitchenStates = new Map(kitchenProgress.map(item => [String(item.order_id),item.stage]));
       const names = new Map(labels.map(({ id,label }) => [String(id),label]));
       const orderCount = open.filter((order) => order.status === 'pending').length;
       const queue = [...open].sort((first,second) => (first.status === 'accepted') - (second.status === 'accepted') ||
@@ -2079,7 +2343,9 @@ async function staffDashboard() {
           '</span><strong>' + text(money.format(order.total)) + '</strong></div></div>' +
           '<ul class="table-order-items" aria-label="Items ordered">' + order.items.map((item) =>
           '<li><span>' + text(item.quantity) + ' ×</span> ' + text(item.name) + '</li>').join('') +
-          '</ul><div class="table-order-actions">' +
+          '</ul>' + (kitchenStates.has(String(order.id)) ?
+            '<p>Kitchen: ' + (kitchenStates.get(String(order.id)) === 'ready' ? 'Food ready' : 'Preparing food') + '</p>' : '') +
+          '<div class="table-order-actions">' +
           (order.status === 'pending' ? action('accept-order','Accept order',record(order.id)) :
             order.status === 'accepted' ?
               (order.ready_at ? '' : action('ready-order','Mark ready',record(order.id))) +
@@ -2113,7 +2379,7 @@ async function staffDashboard() {
       const queueStatus = panel.querySelector('.table-queue-update');
       const liveSummary = 'Live queue · ' + orderCount + ' new · ' + bills.length + ' bill requests';
       queueStatus.textContent = liveSummary;
-      const snapshot = JSON.stringify([open,bills]);
+      const snapshot = JSON.stringify([open,bills,kitchenProgress]);
       function canRefreshQueue() {
         return request === generation && session && !document.hidden && !confirmation.open &&
           (document.activeElement === panel || !panel.contains(document.activeElement)) &&
@@ -2125,6 +2391,7 @@ async function staffDashboard() {
         try {
           if (!canRefreshQueue()) return;
           const next = await Promise.all([readOpen(),readBills()]);
+          next.push(await rpc('kitchen_order_progress',{ order_ids:next[0].map(order => order.id) }));
           if (!canRefreshQueue()) return;
           if (JSON.stringify(next) !== snapshot) await show('Table Orders');
           else if (queueStatus.textContent !== liveSummary) queueStatus.textContent = liveSummary;
@@ -5615,7 +5882,7 @@ async function staffDashboard() {
   const canOpenSection = (view) => Array.from(tabs.querySelectorAll('[data-view]'))
     .some((tab) => tab.dataset.view === view);
   const savedSection = (state) => state?.staffAccount === session?.user.id && state.staffWorkspace === staffWorkspace &&
-    canOpenSection(state.staffSection) ? state.staffSection : 'Dashboard';
+    canOpenSection(state.staffSection) ? state.staffSection : staffWorkspace === 'chef' ? 'Kitchen Orders' : 'Dashboard';
   const sectionState = (view) => ({ ...history.state, staffAccount:session.user.id, staffWorkspace, staffSection:view });
 
   async function navigate(view, formId, restoring = false) {
@@ -5703,8 +5970,14 @@ async function staffDashboard() {
     email.textContent = profile.signInEmail || '';
     email.hidden = !profile.signInEmail;
     identity.hidden = false;
+    const chefFooter = select('#chef-footer-menu');
+    chefFooter.hidden = staffWorkspace !== 'chef';
+    chefFooter.onclick = () => void navigate('Food Menu');
     const hasAny = (...permissions) => permissions.some(managerCan);
-    const groups = [
+    const groups = staffWorkspace === 'chef' ? [
+      ['Kitchen',[['Kitchen Orders',true],['Food Transactions',true],['Kitchen Stock',true],['Food Menu',true]]],
+      ['My account',[['Change password',true]]]
+    ] : [
       ['Overview',[['Dashboard',true]]],
       ['Guest service',[
         ['Table Orders',handlesOrders()], ['Sales',canOpenSales()], ['Reservations',handlesReservations()],
@@ -5748,6 +6021,10 @@ async function staffDashboard() {
       if (button) void navigate(button.dataset.view);
     };
     const tasks = {
+      'Kitchen Orders':'food order queue prepare ready serve',
+      'Food Transactions':'food sales receipts dates voids cashier',
+      'Kitchen Stock':'ingredients inventory batches plates waste stock counts',
+      'Food Menu':'dishes prices plates extras meals recipes',
       Dashboard:'overview home quick actions', Attendance:'shift clock in clock out check in check out',
       Messages:'inbox send reply private team communication',
       Sales:'record payment till pending sales book receipt park checkout cashier waitstaff', Reservations:'booking table guest', 'Work Log':'handover shift notes',
@@ -5808,6 +6085,7 @@ async function staffDashboard() {
     navigationRequest++;
     generation++;
     staffWorkspace = null;
+    select('#chef-footer-menu').hidden = true;
     current = undefined;
     profile = account;
     stopOrderAlerts();
