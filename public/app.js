@@ -814,7 +814,8 @@ async function loadGuestMenu() {
             (item.allergen_notes ? '<p class="menu-item-detail"><strong>Allergens</strong> ' + text(item.allergen_notes) + '</p>' : '') +
             '<p class="menu-item-unavailable"' + (availability ? '' : ' hidden') + '>' + availability + '</p>' +
             '</div>' + (tableLabel ? '<div class="menu-item-order">' : '') +
-            '<strong class="menu-price">' + guestPrice.format(item.price) + '</strong>' +
+            '<strong class="menu-price">' + guestPrice.format(item.price) +
+              (item.selling_unit && item.selling_unit !== 'each' ? ' / ' + text(item.selling_unit) : '') + '</strong>' +
             (tableLabel ? '<button class="button" type="button" data-order-add="' + text(item.id) +
               '" aria-label="Add ' + text(item.name) + ' to order"' + (availability ? ' disabled' : '') +
               '>Add</button></div>' : '') + '</li>';
@@ -1062,6 +1063,10 @@ function setupGuestOrder(menu,items,tableToken,tableLabel,availabilityOf) {
   window.addEventListener('pagehide',() => clearTimeout(trackingTimer));
   const byId = new Map(items.map((item) => [String(item.id),item]));
   const cart = new Map();
+  const extras = items.filter(item => item.is_extra);
+  const extraChoices = document.createElement('details');
+  extraChoices.innerHTML = '<summary>Extras and sides</summary><ul class="guest-order-items"></ul>';
+  if (extras.length) list.after(extraChoices);
   let sending = false;
   const unavailable = form.querySelector('.guest-order-unavailable');
 
@@ -1075,6 +1080,17 @@ function setupGuestOrder(menu,items,tableToken,tableLabel,availabilityOf) {
     total.textContent = pendingOrder ? 'Retry to confirm your previous order.' :
       units ? 'Order total ' + money.format(sum / 100) : 'Add items from the menu to get started.';
     viewOrder.textContent = units ? 'View order (' + units + ')' : 'View order';
+    if (extras.length) {
+      extraChoices.hidden = !units || Boolean(pendingOrder);
+      const choices = extraChoices.querySelector('ul');
+      const markup = extras.map(item => {
+        const availability = availabilityOf(item);
+        return '<li><strong>' + text(item.name) + '</strong><span>' + text(money.format(item.price)) +
+          '</span><button type="button" class="button" data-order-add="' + text(item.id) + '"' +
+          (availability ? ' disabled' : '') + '>' + (availability || 'Add') + '</button></li>';
+      }).join('');
+      if (choices.innerHTML !== markup) choices.innerHTML = markup;
+    }
     const blocked = [...cart.keys()].map(id => byId.get(id)).filter(availabilityOf);
     unavailable.textContent = blocked.length
       ? 'Remove unavailable items to send your order: ' + blocked.map(item => item.name).join(', ') + '.'
@@ -1086,8 +1102,8 @@ function setupGuestOrder(menu,items,tableToken,tableLabel,availabilityOf) {
   function render() {
     list.innerHTML = Array.from(cart,([id,quantity]) => {
       const item = byId.get(id);
-      return '<li><strong>' + text(item.name) + '</strong><span>' + text(money.format(item.price)) +
-        ' each</span><label>Quantity <input type="number" min="1" max="20" step="1" inputmode="numeric" required value="' +
+      return '<li><strong>' + text(item.name) + '</strong><span>' + text(money.format(item.price) +
+        (item.selling_unit && item.selling_unit !== 'each' ? ' / ' + item.selling_unit : ' each')) + '</span><label>Quantity <input type="number" min="1" max="20" step="1" inputmode="numeric" required value="' +
         quantity + '" data-order-quantity="' + id + '"></label><button type="button" class="button" data-order-remove="' +
         id + '" aria-label="Remove ' + text(item.name) + '">Remove</button></li>';
     }).join('');
@@ -3103,6 +3119,7 @@ async function staffDashboard() {
       const outCount = stock.filter((item) => Number(item.quantity) === 0).length;
       const lowCount = stock.filter((item) => Number(item.quantity) > 0 && item.needs_restock).length;
       const stockOptions = stock.map(({ id,name,unit }) => option(id,name + ' (' + unit + ')'));
+      const plateStock = stock.filter(item => /^(plates?|portions?|servings?)$/i.test(item.unit.trim()));
       const quantityFormat = new Intl.NumberFormat('en-NG',{maximumFractionDigits:3});
       const linkedMenuIds = new Set(links.map((link) => String(link.menu_item_id)));
       const menuEntries = menu.map(({ id,name,available }) =>
@@ -3160,6 +3177,16 @@ async function staffDashboard() {
           '<p>Set a threshold in the item’s stock unit. Leave it blank to alert only when stock reaches zero.</p>' +
           form('stock-threshold',dropdown('Stock item','threshold_item',stockOptions) +
             input('Alert at or below','level','type="number" inputmode="decimal" min="0.001" max="999999999.999" step="0.001"'),'Save threshold')) : '') +
+        (plateStock.length ? tool('inventory-kitchen-batch','Record kitchen batch',
+          '<p>Add prepared plates to stock. Choose a recipe to deduct its ingredients for every plate produced.</p>' +
+          form('kitchen-batch',
+            dropdown('Prepared plate stock','output_stock',plateStock.map(item => option(item.id,item.name + ' (' + item.unit + ')'))) +
+            dropdown('Ingredient recipe','recipe_menu',[option('none','Count prepared plates only'),
+              ...menu.filter(item => linksByMenu.has(String(item.id))).map(item => option(item.id,item.name))]) +
+            input('Plates prepared','plate_count','type="number" min="1" max="100000" step="1" required') +
+            input('Batch reference or note','batch_note','maxlength="120" required') +
+            '<p id="kitchen-batch-preview" aria-live="polite"></p>',
+            'Record batch')) : '') +
         tool('inventory-recipes','Menu stock recipes',
         '<p>Set what one serving uses. A bottled drink can use 1 bottle. A plate of peppered meat can use 1 prepared portion, or separate measured ingredients from the kitchen.</p>' +
         (stock.length && menu.length ? form('menu-stock-link',
@@ -3351,6 +3378,25 @@ async function staffDashboard() {
       }
       if (stock.length) register('adjust-stock', ({ item,change,direction,note }) =>
         rpc('adjust_stock',{ item:Number(item),change:Number(change) * (direction === 'out' ? -1 : 1),note }), 'Stock adjusted.');
+      if (plateStock.length) {
+        const batchKey = crypto.randomUUID();
+        const batchForm = select('#kitchen-batch');
+        batchForm.elements.recipe_menu.options[0].remove();
+        addPickerSearch(batchForm.elements.output_stock,'Find prepared plate stock');
+        addPickerSearch(batchForm.elements.recipe_menu,'Find ingredient recipe');
+        batchForm.addEventListener('input',() => {
+          const count = batchForm.elements.plate_count.valueAsNumber;
+          const recipe = linksByMenu.get(batchForm.elements.recipe_menu.value) ?? [];
+          const parts = Number.isFinite(count) && count > 0 ? recipe.map(link => {
+            const item = byId.get(String(link.inventory_id));
+            return quantityFormat.format(Number(link.units_per_sale) * count) + ' ' + item.unit + ' of ' + item.name;
+          }) : [];
+          select('#kitchen-batch-preview').textContent = parts.length ? 'Uses ' + parts.join(', ') + '.' : '';
+        });
+        register('kitchen-batch',({ output_stock,recipe_menu,plate_count,batch_note }) =>
+          rpc('record_kitchen_batch',{ batch_id:batchKey,output_stock,plate_count,
+            recipe_menu:recipe_menu === 'none' ? null : recipe_menu,batch_note }), 'Kitchen batch recorded.');
+      }
       const lossForm = select('#stock-loss');
       if (lossForm) {
         const lossId = crypto.randomUUID();
@@ -4054,6 +4100,18 @@ async function staffDashboard() {
             const amount = Number(line.querySelector('[data-invoice-quantity]').value);
             const unitCost = Number(line.querySelector('[data-invoice-cost]').value);
             cents += Math.round(amount * Math.round(unitCost * 100));
+            const bulk = Boolean(line.querySelector('[name="pack_kind"]').value);
+            const units = line.querySelector('[name="units_per_pack"]');
+            const quantityField = line.querySelector('[data-invoice-quantity]');
+            units.disabled = units.closest('label').hidden = !bulk;
+            quantityField.step = bulk ? '1' : '0.001';
+            quantityField.min = quantityField.step;
+            quantityField.previousSibling.textContent = bulk ? 'Packages received' : 'Quantity received';
+            const costField = line.querySelector('[data-invoice-cost]');
+            costField.previousSibling.textContent = bulk ? 'Cost per package (₦)' : 'Cost per stock unit (₦)';
+            line.querySelector('[data-pack-preview]').textContent = bulk && amount > 0 && units.valueAsNumber > 0 ?
+              (amount * units.valueAsNumber).toLocaleString('en-NG') + ' base units received' +
+                (unitCost > 0 ? ' · ' + money.format(unitCost / units.valueAsNumber) + ' per base unit' : '') : '';
             line.querySelector('[data-remove-invoice-line]').disabled = lines.children.length === 1;
           }
           invoiceTotal.textContent = 'Invoice total ' + money.format(cents / 100);
@@ -4064,9 +4122,12 @@ async function staffDashboard() {
           line.className = 'invoice-line staff-menu-form-group';
           line.innerHTML = '<legend>Invoice item</legend><div class="staff-menu-fields">' +
             dropdown('Stock item','stock_item',stockOptions,'invoice-stock-' + ++nextLine) +
+            '<label>Purchase unit<select name="pack_kind">' + option('','Stock units') +
+            ['Crates','Cartons','Cases','Packs'].map(unit => option(unit,unit)).join('') + '</select></label>' +
+            input('Stock units per package','units_per_pack','type="number" min="1" max="999999999" step="1" required') +
             input('Quantity received','quantity','data-invoice-quantity type="number" inputmode="decimal" min="0.001" max="999999999.999" step="0.001" required') +
             input('Cost per stock unit (₦)','unit_cost','data-invoice-cost type="number" inputmode="decimal" min="0.01" max="9999999999.99" step="0.01" required') +
-            '</div><button type="button" class="button" data-remove-invoice-line>Remove item</button>';
+            '</div><p data-pack-preview aria-live="polite"></p><button type="button" class="button" data-remove-invoice-line>Remove item</button>';
           lines.append(line);
           showInvoiceTotal();
           if (focus) line.querySelector('select').focus();
@@ -4083,9 +4144,11 @@ async function staffDashboard() {
         });
         register('inventory-purchase-form',async ({ supplier_name,invoice_reference }) => {
           const invoice_lines = Array.from(lines.children,line => ({
-            stock_item:line.querySelector('select').value,
+            stock_item:line.querySelector('[name="stock_item"]').value,
             quantity:line.querySelector('[data-invoice-quantity]').value,
-            unit_cost:line.querySelector('[data-invoice-cost]').value
+            unit_cost:line.querySelector('[data-invoice-cost]').value,
+            pack_kind:line.querySelector('[name="pack_kind"]').value || null,
+            units_per_pack:line.querySelector('[name="units_per_pack"]').value || null
           }));
           if (new Set(invoice_lines.map(line => line.stock_item)).size !== invoice_lines.length) {
             throw new Error('Combine duplicate stock items on one invoice line.');
@@ -4843,9 +4906,9 @@ async function staffDashboard() {
     async 'Menu Management'() {
       const request = generation;
       const canEditStockCost = managerCan('inventory_purchases');
-      const [categories, items, orderingStates] = await Promise.all([
+      const [categories, items, orderingStates, stockOptions] = await Promise.all([
         rows('menu_categories','order=id'),rows('menu_items','order=name'),
-        rpc('menu_order_states',{}).catch(() => [])
+        rpc('menu_order_states',{}).catch(() => []),rpc('menu_stock_options',{})
       ]);
       if (request !== generation || !session) return;
       const soldOut = new Set(orderingStates.filter(item => item.sold_out).map(item => String(item.id)));
@@ -4867,14 +4930,26 @@ async function staffDashboard() {
         '<section class="staff-menu-section" aria-labelledby="menu-heading"><h3 id="menu-heading">Add a menu item</h3>' + form('item',
           '<fieldset class="staff-menu-form-group"><legend>Item details</legend><div class="staff-menu-fields">' +
           nameField() + dropdown('Subcategory','category_id',categoryOptions) +
+          dropdown('Selling unit','selling_unit',['each','plate','bottle','can','serving','platter'].map(unit =>
+            option(unit,unit[0].toUpperCase() + unit.slice(1)))) +
+          '<p>Give each serving size or extra its own name, price and recipe, such as Jollof rice – large plate or Extra chicken.</p>' +
+          '<label class="check"><input type="checkbox" name="is_extra"> Offer as an extra or side in table orders</label>' +
           input('Selling price (₦)','price','type="number" inputmode="decimal" min="0" max="9999999999.99" step="0.01" required') + '</div>' +
           '<label>Description (optional)<textarea name="description" maxlength="500" rows="3"></textarea></label>' +
           input('Item photo (optional)','photo','type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="menu-photo-formats"') +
           '<small id="menu-photo-formats">JPEG, PNG or WebP, up to 20 MB. Photos are resized for the menu.</small>' +
           '<p id="menu-photo-note" hidden></p><label id="menu-photo-remove" class="check" hidden><input name="remove_photo" type="checkbox"> Remove current photo</label></fieldset>' +
           '<fieldset class="staff-menu-form-group"><legend>Stock &amp; ordering</legend>' +
+          dropdown('Link existing stock','stock_id',[option('auto','Use automatic linking'),
+            ...stockOptions.filter(item => !item.archived).map(item => option(item.id,item.name + ' (' + item.unit + ')'))]) +
+          '<fieldset id="menu-linked-deduction" hidden disabled>' +
+          input('Stock used per serving','deduction','type="number" min="0.001" max="999999999.999" step="0.001" value="1" required') +
+          '</fieldset><p id="menu-stock-choice"></p>' +
+          '<div id="menu-recipe-preview" aria-live="polite"></div>' +
+          (managerCan('stock') ? '<label class="check"><input type="checkbox" name="apply_threshold"> Set low-stock bell threshold</label>' +
+            input('Alert at or below (blank for zero)','threshold','type="number" min="0.001" max="999999999.999" step="0.001"') : '') +
           '<fieldset id="menu-opening-stock" class="staff-menu-fields" aria-label="Opening stock">' +
-          dropdown('Stock unit','stock_unit',['Units','Bottles','Cans','Packs','Pieces','Portions'].map((unit) => option(unit,unit))) +
+          dropdown('Stock unit','stock_unit',['Units','Bottles','Cans','Packs','Pieces','Portions','Plates','Crates','Cartons','Cases'].map((unit) => option(unit,unit))) +
           input('Quantity on hand','opening_quantity','type="number" inputmode="decimal" min="0" max="999999999.999" step="0.001" value="0" required') +
           (canEditStockCost ? stockCostField() : '') +
           '<p>Each sale deducts one stock unit. If matching stock already exists, enter zero to keep its current balance and unit.' +
@@ -4907,9 +4982,62 @@ async function staffDashboard() {
       register('category',({ name,menu_group }) => insert('menu_categories',{ name:name.trim(),menu_group }),'Subcategory added.');
       let selected;
       let upload;
-      register('item',async ({ photo,remove_photo,stock_unit,opening_quantity,cost_price,...data }) => {
+      const editor = select('#item');
+      const linkedPicker = editor.elements.stock_id;
+      linkedPicker.options[0].remove();
+      editor.elements.selling_unit.options[0].remove();
+      const stockFields = select('#menu-opening-stock');
+      const deductionFields = select('#menu-linked-deduction');
+      const quantity = new Intl.NumberFormat('en-NG',{ maximumFractionDigits:3 });
+      addPickerSearch(linkedPicker,'Search existing stock');
+      function previewMenuStock() {
+        const linked = stockOptions.find(item => String(item.id) === linkedPicker.value);
+        stockFields.hidden = stockFields.disabled = Boolean(selected || linked);
+        deductionFields.hidden = deductionFields.disabled = !linked;
+        select('#menu-stock-choice').textContent = linked ? quantity.format(linked.quantity) + ' ' + linked.unit + ' on hand' +
+          (canEditStockCost ? ' · ' + (linked.unit_cost == null ? 'Cost missing' : money.format(linked.unit_cost) + ' per stock unit') : '') : '';
+        const recipe = stockOptions.flatMap(item => {
+          const units = item === linked ? editor.elements.deduction.valueAsNumber : selected ? item.recipes[String(selected.id)] : null;
+          return units ? [{ item,units:Number(units) }] : [];
+        });
+        if (!selected && !linked) {
+          const unit = editor.elements.stock_unit.value;
+          const itemName = editor.elements.name.value.trim();
+          const matching = stockOptions.filter(item => !item.archived && matchesSearch(item.name,itemName) &&
+            item.name.localeCompare(itemName,'en',{sensitivity:'accent'}) === 0);
+          if (unit && matching.length === 0) recipe.push({item:{name:itemName || 'Opening stock',unit,
+            unit_cost:editor.elements.cost_price?.valueAsNumber},units:1});
+          if (matching.length === 1) recipe.push({item:matching[0],units:1});
+        }
+        let preview = recipe.length ? '<h4>Stock deducted per ' + text(editor.elements.selling_unit.value || 'sale') + '</h4><ul>' +
+          recipe.map(({item,units}) => '<li>' + text(quantity.format(units) + ' ' + item.unit + ' · ' + item.name +
+            (item.archived ? ' (archived)' : '')) + '</li>').join('') + '</ul>' : '';
+        if (canEditStockCost && recipe.length) {
+          const price = editor.elements.price.valueAsNumber;
+          const complete = recipe.every(({item}) => item.unit_cost != null && Number.isFinite(Number(item.unit_cost)));
+          if (!complete) preview += '<p>Gross profit unavailable. Add the missing stock costs.</p>';
+          else if (Number.isFinite(price)) {
+            const cost = recipe.reduce((total,{item,units}) => total + Number(item.unit_cost) * units,0);
+            const profit = price - cost;
+            preview += '<p>Selling price ' + text(money.format(price)) + ' · Cost ' + text(money.format(cost)) +
+              ' · Gross profit ' + text(money.format(profit)) +
+              (price > 0 ? ' · Margin ' + text(quantity.format(100 * profit / price)) + '%' : '') + '</p>';
+          }
+        }
+        select('#menu-recipe-preview').innerHTML = preview;
+      }
+      linkedPicker.addEventListener('change',() => {
+        const stock = stockOptions.find(item => String(item.id) === linkedPicker.value);
+        editor.elements.deduction.value = stock?.recipes[String(selected?.id)] ?? 1;
+        if (editor.elements.threshold) editor.elements.threshold.value = stock?.reorder_level ?? '';
+        previewMenuStock();
+      });
+      editor.addEventListener('input',previewMenuStock);
+      previewMenuStock();
+      register('item',async ({ photo,remove_photo,stock_unit,opening_quantity,cost_price,
+        stock_id,deduction,apply_threshold,threshold,...data }) => {
         const item = { ...data, name:data.name.trim(), available:data.available === 'on',
-          ordering_paused:data.ordering_paused === 'on', allergen_notes:data.allergen_notes.trim() };
+          ordering_paused:data.ordering_paused === 'on', is_extra:data.is_extra === 'on', allergen_notes:data.allergen_notes.trim() };
         if (photo?.size) {
           if (!upload || photo.name !== upload.file.name || photo.size !== upload.file.size ||
               photo.lastModified !== upload.file.lastModified) {
@@ -4919,20 +5047,12 @@ async function staffDashboard() {
         } else if (remove_photo === 'on' && selected?.photo_path) {
           item.photo_path = null;
         }
-        if (selected) {
-          await update('menu_items',selected.id,item);
-          return;
-        }
-        const payload = {
-          category:Number(item.category_id), item_name:item.name, item_description:item.description,
-          item_price:Number(item.price), visible:item.available, stock_unit,
-          opening_quantity:Number(opening_quantity), menu_photo:item.photo_path ?? null,
-          paused:item.ordering_paused, spice:item.spice_level, allergens:item.allergen_notes
-        };
-        const saveCost = canEditStockCost && cost_price !== '';
-        if (saveCost) payload.cost_price = cost_price;
-        await rpc(saveCost ? 'create_menu_item_with_stock_cost' : 'create_menu_item_with_stock',payload);
-        return 'Menu item saved and linked to Stock Management.';
+        await rpc('save_menu_serving',{
+          menu_id:selected?.id ?? null,details:item,stock_id:stock_id === 'auto' ? null : stock_id,deduction:deduction || null,
+          stock_unit:stock_unit || null,opening_quantity:opening_quantity || null,
+          cost_price:canEditStockCost && cost_price ? cost_price : null,
+          apply_threshold:apply_threshold === 'on',threshold:threshold || null
+        });
       },'Menu item saved.');
       onActions(async ({ action: change, id }) => {
         if (change === 'menu-ordering') {
@@ -4943,12 +5063,10 @@ async function staffDashboard() {
           return;
         }
         if (!admin()) return;
-        const editor = select('#item');
-        const stockFields = select('#menu-opening-stock');
         if (change === 'cancel') {
           selected = upload = undefined;
           editor.reset();
-          stockFields.hidden = stockFields.disabled = false;
+          previewMenuStock();
           select('#menu-photo-note').hidden = true;
           select('#menu-photo-remove').hidden = true;
           select('#menu-cancel').hidden = true;
@@ -4971,13 +5089,15 @@ async function staffDashboard() {
           return;
         }
         selected = item;
-        stockFields.hidden = stockFields.disabled = true;
+        linkedPicker.value = 'auto';
+        if (editor.elements.apply_threshold) editor.elements.apply_threshold.checked = false;
         upload = undefined;
-        for (const key of ['category_id','name','description','price','spice_level','allergen_notes']) {
+        for (const key of ['category_id','name','description','price','spice_level','allergen_notes','selling_unit']) {
           editor.elements[key].value = item[key] ?? '';
         }
         editor.elements.available.checked = item.available;
         editor.elements.ordering_paused.checked = item.ordering_paused;
+        editor.elements.is_extra.checked = item.is_extra;
         editor.elements.photo.value = '';
         editor.elements.remove_photo.checked = false;
         select('#menu-photo-note').textContent = item.photo_path ? 'A photo is attached. Choose a new file to replace it.' : '';
@@ -4985,6 +5105,7 @@ async function staffDashboard() {
         select('#menu-photo-remove').hidden = !item.photo_path;
         select('#menu-cancel').hidden = false;
         select('#menu-heading').textContent = 'Edit ' + item.name;
+        previewMenuStock();
         editor.elements.name.focus();
       });
     },
