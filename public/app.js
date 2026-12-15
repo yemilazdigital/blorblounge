@@ -2266,7 +2266,8 @@ async function staffDashboard() {
           '<p id="sale-pending-message" role="status"></p>' +
           '<button type="button" class="button" id="sale-cashier-check-in" hidden>Check in for shift</button></div>' +
           '<div class="pending-sale-actions"><button type="button" class="button" id="park-sale">Save as pending</button>' +
-          '<button type="button" class="button" id="new-sale" hidden>Start another sale</button></div>' : ''),
+          '<button type="button" class="button" id="new-sale" hidden>Start another sale</button></div>' :
+          '<button type="button" class="button" id="new-sale" hidden>Cancel editing</button>'),
         waitstaff ? 'Send order to cashier' : 'Finalize sale') + '</div>' : canEnter ?
         '<p class="sale-entry">' + (cashier && !servers.length ?
           'No active waitstaff are available. Assign the Waitstaff role in Staff Accounts to add someone to Sales.' :
@@ -2352,7 +2353,8 @@ async function staffDashboard() {
           '</dd></div><div><dt>Items</dt><dd>' + text(draft.items.reduce((sum,line) => sum + line.quantity,0)) +
           '</dd></div></dl>' + (draft.notes ? '<p>' + text(draft.notes) + '</p>' : '') +
           '<div class="sales-record-bottom"><span class="sales-state pending-sale-state">Awaiting payment</span>' +
-          (cashier && hasEditor ? action('resume-pending-sale',customerOrder ? 'Review customer order' : 'Resume sale',record(draft.id)) : '') +
+          (hasEditor && (cashier || (waitstaff && customerOrder)) ? action('resume-pending-sale',
+            waitstaff ? 'Edit booking' : customerOrder ? 'Review customer order' : 'Resume sale',record(draft.id)) : '') +
           action('print-booking','Print booking slip',record(draft.id)) +
           action('cancel-pending-sale','Cancel booking',record(draft.id)) + '</div></li>';
         }).join('') + '</ul>' :
@@ -2518,7 +2520,7 @@ async function staffDashboard() {
         }
         async function savePending(data,items) {
           await rpc('save_pending_sale',{ draft_key:draftInEditor?.id || saleId,
-            assigned_cashier:waitstaff && data.assigned_cashier !== 'auto' ? data.assigned_cashier : null,
+            assigned_cashier:waitstaff && !draftInEditor && data.assigned_cashier !== 'auto' ? data.assigned_cashier : null,
             server_id:cashier ? Number(draftInEditor?.booked_role === 'server' ? draftInEditor.waitress_id : data.waitress_id) : null,
             business_date:data.sale_date ?? today,
             sale_notes:data.notes,sale_lines:items,expected_version:draftInEditor?.version ?? null });
@@ -2542,8 +2544,10 @@ async function staffDashboard() {
             saleId = crypto.randomUUID();
             addLine();
           } else {
-            saleForm.elements.waitress_id.value = String(draft.waitress_id);
-            saleForm.elements.sale_date.value = draft.sale_date;
+            if (cashier) {
+              saleForm.elements.waitress_id.value = String(draft.waitress_id);
+              saleForm.elements.sale_date.value = draft.sale_date;
+            }
             saleForm.elements.notes.value = draft.notes;
             if (draft.notes) saleForm.elements.notes.closest('details').open = true;
             for (const item of draft.items) {
@@ -2553,23 +2557,39 @@ async function staffDashboard() {
             }
           }
           const customerOrder = draft?.booked_role === 'server';
-          saleForm.elements.waitress_id.disabled = customerOrder;
+          if (cashier) {
+            saleForm.elements.waitress_id.disabled = customerOrder;
+            park.textContent = draft ? 'Save pending changes' : 'Save as pending';
+          } else {
+            cashierPicker.disabled = Boolean(draft);
+            cashierPicker.closest('.field').hidden = Boolean(draft);
+            saleForm.querySelector('[type="submit"]').textContent = draft ? 'Save booking changes' : 'Send order to cashier';
+          }
           bookingSource.hidden = !customerOrder;
           bookingSource.textContent = customerOrder ? 'Booked by ' + (draft.booked_by_name || draft.server_name) + ' · Awaiting payment' : '';
+          if (waitstaff && draft) bookingSource.textContent = 'Assigned cashier: ' + draft.cashier_name + ' · Awaiting payment';
           editorTitle.textContent = draft ? (customerOrder ? 'Customer order ' : 'Pending sale ') +
-            bookingRef(draft.booking_number) : 'Sale details';
-          park.textContent = draft ? 'Save pending changes' : 'Save as pending';
+            bookingRef(draft.booking_number) : waitstaff ? 'Booking details' : 'Sale details';
           startAnother.hidden = !draft;
           showCashierEligibility();
           updateTotal();
-          if (draft && ((!customerOrder && !saleForm.elements.waitress_id.value) || draft.items.some(item => !itemsById.has(String(item.id)) ||
+          if (draft && ((cashier && !customerOrder && !saleForm.elements.waitress_id.value) || draft.items.some(item => !itemsById.has(String(item.id)) ||
             Number(itemsById.get(String(item.id)).price) !== Number(item.unit_price)))) {
             draftChanged = true;
-            status.textContent = 'Check the waitstaff, available items and updated prices before finalizing.';
+            status.textContent = waitstaff ? 'Check available items and updated prices before saving.' :
+              'Check the waitstaff, available items and updated prices before finalizing.';
           }
           saleForm.scrollIntoView({ block:'start' });
-          (customerOrder ? saleForm.elements.payment : saleForm.elements.waitress_id).focus({ preventScroll:true });
+          const focusTarget = waitstaff ? (draft ? lines.querySelector('select') : cashierPicker) :
+            (customerOrder ? saleForm.elements.payment : saleForm.elements.waitress_id);
+          focusTarget?.focus({ preventScroll:true });
         };
+        startAnother.addEventListener('click',async () => {
+          if (savingSale) return;
+          if (draftChanged && !await confirmAction('Discard changes?','Your unsaved changes will be lost.',
+            waitstaff ? 'Cancel editing' : 'Start another sale')) return;
+          openPendingSale(null);
+        });
         if (cashier) {
           checkIn.addEventListener('click',async () => {
             checkIn.disabled = true;
@@ -2590,12 +2610,6 @@ async function staffDashboard() {
             } finally {
               checkIn.disabled = false;
             }
-          });
-          startAnother.addEventListener('click',async () => {
-            if (savingSale) return;
-            if (draftChanged && !await confirmAction('Are you sure?','Unsaved changes to this pending sale will be lost.',
-              'Start another sale')) return;
-            openPendingSale(null);
           });
           park.addEventListener('click',async () => {
             if (savingSale) return;
@@ -2621,7 +2635,8 @@ async function staffDashboard() {
             const { data,items } = collectSale();
             if (waitstaff) {
               await savePending(data,items);
-              if (request === generation && session) await show('Sales','Customer order sent to the cashier. Payment is pending.');
+              if (request === generation && session) await show('Sales',draftInEditor ?
+                'Booking updated. Payment is pending.' : 'Customer order sent to the cashier. Payment is pending.');
               return;
             }
             if (!data.payment) {
