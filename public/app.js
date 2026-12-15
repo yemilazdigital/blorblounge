@@ -5747,6 +5747,8 @@ async function staffDashboard() {
     await enterWorkspace(account);
   });
   logout.addEventListener('click',async () => {
+    if (logout.disabled || !await confirmAction('Sign out?',
+      'You’ll need to sign in again to use the Team Portal.', 'Sign out', false)) return;
     logout.disabled = true;
     try {
       const token = await withSessionLock(async () => {
