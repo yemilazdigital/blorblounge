@@ -2204,7 +2204,7 @@ async function staffDashboard() {
       const [servers, menu, sales, ready, pending, onDuty] = await Promise.all([
         cashier ? rows('waitresses', 'active=eq.true&order=name') : [],
         rows('menu_items', 'select=id,name,price,photo_path,menu_categories(name)&available=eq.true&order=name,id'),
-        waitstaff ? [] : rows('sales', saleFields + '&' + recent('created_at.desc')),
+        waitstaff ? rpc('list_my_completed_customer_orders',{}) : rows('sales', saleFields + '&' + recent('created_at.desc')),
         canEnter ? rpc('sale_ready_menu_items',{}) : [],
         canEnter ? rpc('list_pending_sales',{}) : [],
         canEnter ? rpc('pending_sale_cashiers',{}) : []
@@ -2218,7 +2218,7 @@ async function staffDashboard() {
         publishedImage('menu-media',item.photo_path) || menuArtwork(item.menu_categories?.name)]));
       const sellable = menu.filter(({ id }) => readyIds.has(String(id)));
       const unlinked = menu.length - sellable.length;
-      const latestSale = sales.find(({ id }) => id === lastSaleId);
+      const latestSale = !waitstaff && sales.find(({ id }) => id === lastSaleId);
       const nameCounts = new Map();
       for (const { name } of servers) {
         const key = name.trim().toLocaleLowerCase();
@@ -2242,9 +2242,11 @@ async function staffDashboard() {
           ' menu item needs' : ' menu items need') + ' a stock recipe</strong><p>Only items linked to stock can be sold.</p></div>' +
           (managerCan('stock') ? action('open-recipes','Set up recipes') : '') + '</aside>' : '') +
         (canEnter ? '<section class="sales-history pending-sale-section" aria-labelledby="pending-sales-heading">' +
-          '<div class="sales-history-heading"><h3 id="pending-sales-heading">' + (waitstaff ? 'My pending customer orders' : 'Pending sales') +
+          '<div class="sales-history-heading"><h3 id="pending-sales-heading">' + (waitstaff ? 'My customer orders' : 'Pending sales') +
           '</h3>' + action('refresh-pending-sales','Refresh queue') + '</div>' +
-          '<p id="pending-sales-count" role="status"></p><div id="pending-sales-list"></div></section>' : '') +
+          (waitstaff ? '<h4>Awaiting payment</h4>' : '') +
+          '<p id="pending-sales-count" role="status"></p><div id="pending-sales-list"></div>' +
+          (waitstaff ? '<h4>Recently finalized</h4><div id="completed-customer-orders"></div>' : '') + '</section>' : '') +
         (hasEditor ? '<div class="sale-entry">' + form('sale','<p id="sale-booking-source" class="sale-booking-source" hidden></p>' +
         '<fieldset class="sale-items sale-payment"><legend id="sale-editor-title">' + (waitstaff ? 'Booking details' : 'Sale details') +
         '</legend><div class="sale-fields">' +
@@ -2331,6 +2333,7 @@ async function staffDashboard() {
       }
       let openPendingSale;
       let currentPending = pending;
+      let completedOrders = waitstaff ? sales : [];
       let cashierChoices = onDuty;
       const queue = select('#pending-sales-list');
       const queueCount = select('#pending-sales-count');
@@ -2360,6 +2363,21 @@ async function staffDashboard() {
         }).join('') + '</ul>' :
           '<p>' + (cashier ? 'Park a sale or wait for a booking from waitstaff.' : 'Bookings you send to a cashier will appear here.') + '</p>';
       }
+      function renderCompletedOrders() {
+        const list = select('#completed-customer-orders');
+        list.innerHTML = completedOrders.length ? '<ul class="sales-list">' + completedOrders.map(order => {
+          const reference = saleReference(order.sale_number) || '#' + receiptNumber(order.id);
+          const source = order.booking_number == null ? 'Recorded by cashier' : 'Booking ' + bookingRef(order.booking_number);
+          const details = order.items.map(item => item.quantity + ' × ' + item.name).join(', ');
+          return '<li class="sales-record"><div class="sales-record-top"><div><strong>' + text(reference) +
+            '</strong><p>' + text(moment.format(new Date(order.created_at))) + '</p></div><strong>' +
+            text(money.format(order.amount)) + '</strong></div><p>' +
+            text(source + (order.cashier_name ? ' · ' + order.cashier_name : '')) + '</p>' +
+            (details ? '<p>' + text(details) + '</p>' : '') +
+            '<div class="sales-record-bottom"><span class="sales-state">' +
+            (order.voided ? 'Voided' : 'Finalized') + '</span></div></li>';
+        }).join('') + '</ul>' : '<p>Finalized sales credited to you will appear here.</p>';
+      }
       function updateCashierPicker() {
         if (!cashierPicker) return;
         const previous = cashierPicker.value || 'auto';
@@ -2384,13 +2402,19 @@ async function staffDashboard() {
         if (refreshingPending || request !== generation || !session) return;
         refreshingPending = true;
         try {
-          const [updated] = await Promise.all([
-            rpc('list_pending_sales',{}),refreshCashierChoices()
+          const [updated, completed] = await Promise.all([
+            rpc('list_pending_sales',{}),
+            waitstaff ? rpc('list_my_completed_customer_orders',{}) : [],
+            refreshCashierChoices()
           ]);
           if (request !== generation || !session) return;
           if (JSON.stringify(currentPending) !== JSON.stringify(updated)) {
             currentPending = updated;
             renderPendingSales();
+          }
+          if (waitstaff && JSON.stringify(completedOrders) !== JSON.stringify(completed)) {
+            completedOrders = completed;
+            renderCompletedOrders();
           }
         } catch (error) {
           if (showError && request === generation && session) status.textContent = error.message;
@@ -2401,6 +2425,7 @@ async function staffDashboard() {
       }
       if (queue) {
         renderPendingSales();
+        if (waitstaff) renderCompletedOrders();
         updateCashierPicker();
         pendingSalesTimer = setTimeout(refreshPendingSales,12000);
       }
