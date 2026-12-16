@@ -1714,7 +1714,7 @@
 }
 .staff-header .wordmark small { font-size: .55rem; text-transform: uppercase; }
 .staff-header nav { display: flex; align-items: center; gap: .4rem; }
-.staff-header nav a, .staff-header #logout {
+.staff-header nav a, .staff-header #logout, .staff-header #staff-shift-control {
   min-height: 44px;
   padding: .45rem .65rem;
   border-radius: .45rem;
@@ -2204,3 +2204,5 @@
 .staff-picker-results button:is(:hover,:focus-visible) {
   background: #315861;
 }
+
+.staff-header #staff-shift-control { white-space: nowrap; }

@@ -1680,6 +1680,7 @@ async function staffDashboard() {
   const withSessionLock = (work) => navigator.locks ? navigator.locks.request(storageKey,work) : work();
 
   function showSignIn(message) {
+    resetShiftAccess();
     if (removal.open) removal.close();
     staffRemoval = undefined;
     clearToast();
@@ -1973,6 +1974,56 @@ async function staffDashboard() {
         if (search) search.refresh();
       }
     });
+  });
+  const shiftControl = select('#staff-shift-control');
+  let shiftAccess;
+  let shiftAccessTimer;
+  function resetShiftAccess() {
+    clearTimeout(shiftAccessTimer);
+    shiftAccess = undefined;
+    shiftControl.hidden = true;
+  }
+  async function syncShiftAccess(request) {
+    const next = await rpc('staff_shift_access',{});
+    if (request !== generation || !session) return null;
+    if (!next) throw new Error('Choose an active staff workspace.');
+    shiftAccess = next;
+    shiftControl.hidden = false;
+    shiftControl.textContent = next.shift ? 'Check out' : 'Check in';
+    return next;
+  }
+  function monitorShiftAccess() {
+    clearTimeout(shiftAccessTimer);
+    if (!session || !staffWorkspace) return;
+    shiftAccessTimer = setTimeout(async () => {
+      const request = generation;
+      const previous = shiftAccess?.allowed;
+      try {
+        const next = await syncShiftAccess(request);
+        if (next && previous !== undefined && previous !== next.allowed && current !== 'Attendance') {
+          await show(current,next.allowed ? 'Shift access restored.' : 'Check in to use your workspace.');
+        }
+      } catch (error) {
+        if (request === generation && session) console.warn('Could not check shift access.',error.message);
+      } finally {
+        monitorShiftAccess();
+      }
+    },15000);
+  }
+  shiftControl.addEventListener('click',async () => {
+    if (shiftControl.disabled) return;
+    shiftControl.disabled = true;
+    try {
+      const state = await syncShiftAccess(generation);
+      if (!state) return;
+      if (state.shift && !await confirmAction('Check out?', 'This ends your shift.', 'Check out',false)) return;
+      await handleShift({ action:state.shift ? 'clock_out' : 'clock_in' });
+    } catch (error) {
+      status.dataset.tone = 'error';
+      status.textContent = error.message;
+    } finally {
+      shiftControl.disabled = false;
+    }
   });
   const getOpenShift = async () => {
     const [shift] = await rows('shifts', 'staff_id=eq.' + profile.id + '&clock_out=is.null&limit=1');
@@ -6393,6 +6444,24 @@ async function staffDashboard() {
         if (session && current === 'Staff Accounts') await show('Staff Accounts','Account ' + { suspend:'suspended', archive:'archived', reinstate:'reinstated' }[operation] + '.');
       });
     },
+    async 'Shift Access'() {
+      const roles = shiftAccess?.required_roles;
+      if (!Array.isArray(roles)) throw new Error('Administrator access is required.');
+      const roleNames = [
+        ...Object.entries(jobWorkspaces),
+        ['deputy_administrator',{ label:'Deputy Administrator' }]
+      ];
+      panel.innerHTML = '<section class="staff-access-card"><h2>Shift access</h2>' +
+        '<p>Selected roles must check in before using their workspace. Staff can always open Attendance to check in or out.</p>' +
+        form('shift-access-settings','<fieldset><legend>Require check-in for</legend><div class="manager-permission-choices">' +
+          roleNames.map(([role,details]) => '<label class="check"><input name="role" type="checkbox" value="' +
+            text(role) + '"' + (roles.includes(role) ? ' checked' : '') + '> ' +
+            text(role === 'admin' ? 'Administrator' : details.label) + '</label>').join('') +
+          '</div></fieldset>','Save shift access') + '</section>';
+      register('shift-access-settings',() => rpc('set_staff_shift_roles',{
+        roles:new FormData(select('#shift-access-settings')).getAll('role')
+      }),'Shift access settings saved.');
+    },
     async 'POS & VAT'() {
       const request = generation;
       const [settings,menu] = await Promise.all([
@@ -6480,6 +6549,15 @@ async function staffDashboard() {
     status.textContent = message;
     panel.textContent = 'Loading...';
     try {
+      const access = await syncShiftAccess(request);
+      if (!access || request !== generation || !session) return;
+      if (!access.allowed && view !== 'Attendance') {
+        panel.innerHTML = '<section class="staff-attendance"><h2>Check in to start your shift</h2>' +
+          '<p>Your ' + text(job().label) + ' workspace is available during an open shift.</p>' +
+          dutyCard(null) + '</section>';
+        onActions(handleShift);
+        return;
+      }
       await views[view]();
       if (request === generation && session) {
         if (recordSearchLabels[view]) {
@@ -6610,6 +6688,7 @@ async function staffDashboard() {
     const hasAny = (...permissions) => permissions.some(managerCan);
     const groups = staffWorkspace === 'chef' ? [
       ['Kitchen',[['Kitchen Orders',true],['Food Transactions',true],['Kitchen Stock',true],['Food Menu',true]]],
+      ['Shift',[['Attendance',true]]],
       ['My account',[['Change password',true]]]
     ] : [
       ['Overview',[['Dashboard',true]]],
@@ -6637,7 +6716,8 @@ async function staffDashboard() {
         ['Gallery',managerCan('gallery')], ['Homepage Editor',admin()], ['Homepage Slideshow',admin()]
       ]],
       ['Administration',[
-        ['Staff Accounts',managerCan('accounts')], ['Audit Trail',managerCan('audit')], ['Email Delivery',admin()]
+        ['Staff Accounts',managerCan('accounts')], ['Shift Access',administrator()],
+        ['Audit Trail',managerCan('audit')], ['Email Delivery',admin()]
       ]],
       ['My account',[['Payroll',!managerCan('payroll_payments') && !managerCan('shortfalls')],
         ['Payment Details',true], ['Change password',true]]]
@@ -6676,6 +6756,7 @@ async function staffDashboard() {
       'Stock Costs':'missing cost unit cost price history inventory costing',
       'Day Close':'end of day close reopen sign off shift summary daily cash reconciliation till drawer variance pos',
       'POS & VAT':'payment terminal card transfer machine tax rate exempt inclusive exclusive receipt',
+      'Shift Access':'require role check in on duty attendance permissions',
       'Operating Expenses':'record void cost fuel rent utilities payments operating costs',
       'Business Reports':'revenue staff performance csv daily gross profit margins stock losses activity attendance',
       'Audit Trail':'changes history audit log', 'Menu Management':'food drinks prices items categories qr',
@@ -6714,6 +6795,7 @@ async function staffDashboard() {
     const view = savedSection(history.state);
     history.replaceState(sectionState(view),'');
     await show(view);
+    monitorShiftAccess();
   }
 
   function enterWorkspace(account, selected = null) {
@@ -6725,6 +6807,7 @@ async function staffDashboard() {
     navigationRequest++;
     generation++;
     staffWorkspace = null;
+    resetShiftAccess();
     select('#chef-footer-menu').hidden = true;
     current = undefined;
     profile = account;
@@ -6811,10 +6894,15 @@ async function staffDashboard() {
     await enterWorkspace(account);
   });
   logout.addEventListener('click',async () => {
-    if (logout.disabled || !await confirmAction('Sign out?',
-      'You’ll need to sign in again to use the Team Portal.', 'Sign out', false)) return;
+    if (logout.disabled) return;
     logout.disabled = true;
     try {
+      const state = staffWorkspace ? await syncShiftAccess(generation) : profile ? { shift:await getOpenShift() } : null;
+      if (!await confirmAction(state?.shift ? 'Check out and sign out?' : 'Sign out?',
+        state?.shift ? 'Your open shift will end before you sign out.' :
+          'You will need to sign in again to use the Team Portal.',
+        state?.shift ? 'Check out and sign out' : 'Sign out',false)) return;
+      if (state?.shift) await rpc('clock_out',{});
       const token = await withSessionLock(async () => {
         let auth;
         try { auth = await refreshSession(); }
@@ -6826,7 +6914,7 @@ async function staffDashboard() {
       });
       if (token) await api('/auth/v1/logout?scope=local',{ method:'POST',token });
     }
-    catch (error) { console.error(error); }
+    catch (error) { status.dataset.tone = 'error'; status.textContent = error.message; }
     finally { logout.disabled = false; }
   });
 
