@@ -1236,6 +1236,8 @@ const quickActionDestinations = {
   sale:['Record sale','Sales','sale'],
   pending:['Pending sales','Sales','pending-sales-heading'],
   book:['Book customer order','Sales','sale'],
+  serviceOrders:['Take a table order','Service Orders','service-order'],
+  tableBills:['Table bills','Service Orders'],
   bookings:['My customer orders','Sales','pending-sales-heading'],
   orders:['Table orders','Table Orders'],
   attendance:['Check in or out','Attendance'],
@@ -1258,8 +1260,8 @@ function workspaceQuickActions(role, canOpen) {
     admin:['addMenu','addStock','accounts','reports'],
     deputy_administrator:['addMenu','addStock','close','accounts'],
     manager:['addMenu','addStock','reports','close','purchases','counts','reservations','orders','accounts'],
-    cashier:['sale','pending','orders','attendance'],
-    server:['book','bookings','orders','attendance'],
+    cashier:['sale','pending','tableBills','orders'],
+    server:['serviceOrders','bookings','orders','attendance'],
     staff:['attendance','reservations','orders','work'],
     cook:['kitchen','attendance','messages','pay'],
     chef:['kitchenOrders','foodTransactions','kitchenStock','foodMenu'],
@@ -1496,7 +1498,7 @@ async function staffDashboard() {
       'stock-losses':['Business Reports','stock_losses-heading'], 'stock-counts':['Stock Counts','stock-count-heading'],
       cash:['Day Close','cash-reconciliation-heading'], corrections:['Purchases & Suppliers','purchase-corrections-heading'],
       'day-close':['Day Close','business-day-close-heading'],
-      'kitchen-orders':['Kitchen Orders'], 'kitchen-stock':['Kitchen Stock']
+      'kitchen-orders':['Kitchen Orders'], 'kitchen-stock':['Kitchen Stock'], 'service-orders':['Service Orders']
     }[notice.destination];
     if (!destination || !session) return;
     const [view,anchor] = destination;
@@ -2033,6 +2035,210 @@ async function staffDashboard() {
       typeFilter.addEventListener('change',filterUpdates);
       filterUpdates();
     },
+    async 'Service Orders'() {
+      const request = generation;
+      const cashier = staffWorkspace === 'cashier';
+      const [orders,tables,menu,states,ready,cashiers] = await Promise.all([
+        rpc('service_order_queue',{}),
+        cashier ? [] : rpc('service_order_tables',{}),
+        cashier ? [] : rows('menu_items','select=id,name,price,category_id,menu_categories(name,menu_group)&available=eq.true&order=name,id'),
+        cashier ? [] : rpc('menu_order_states',{}),
+        cashier ? [] : rpc('sale_ready_menu_items',{}),
+        cashier ? [] : rpc('pending_sale_cashiers',{})
+      ]);
+      if (request !== generation || !session) return;
+      const unavailable = new Set(states.filter(item => item.ordering_paused || item.sold_out).map(item => String(item.id)));
+      const linked = new Set(ready.map(item => String(item.menu_item_id)));
+      const available = menu.filter(item => linked.has(String(item.id)) && !unavailable.has(String(item.id)));
+      const menuById = new Map(available.map(item => [String(item.id),item]));
+      const pickerOptions = Object.entries(menuGroups).map(([group,label]) => {
+        const entries = available.filter(item => item.menu_categories?.menu_group === group);
+        return entries.length ? '<optgroup label="' + text(label) + '">' +
+          entries.map(item => option(item.id,item.name + ' · ' + money.format(item.price))).join('') + '</optgroup>' : '';
+      });
+      panel.innerHTML = '<div class="sale-heading"><div><h2>' + (cashier ? 'Table bills' : 'Service orders') + '</h2><p>' +
+        (cashier ? 'Pick up a served table bill and take payment in Pending Sales.' :
+          'Send a table order to the kitchen, collect the food when ready, then send the full bill to a cashier.') +
+        '</p></div>' + action('refresh-service-orders','Refresh orders') + '</div>' +
+        (!cashier && tables.length && available.length ? '<section class="staff-menu-section"><h3 id="service-order-title">New table order</h3>' +
+          form('service-order',dropdown('Table','table_key',tables.map(item => option(item.id,item.label))) +
+            '<fieldset class="sale-items"><legend>Food and drinks ordered</legend><div id="service-order-lines"></div>' +
+            button('Add another item','type="button" id="service-add-line"') + '</fieldset>' +
+            '<label>Food preparation note (optional)<textarea name="order_note" maxlength="200" rows="2"></textarea></label>' +
+            '<p id="service-order-total" aria-live="polite"></p>','Send table order') +
+          action('cancel-service-edit','Cancel edit','id="service-cancel-edit" hidden') + '</section>' :
+          (!cashier ? '<p>An active table and an available menu item with a stock recipe are required.</p>' : '')) +
+        '<section class="table-order-section"><h3>' + (cashier ? 'Served bills awaiting a cashier' : 'My table orders') +
+        '</h3><div id="service-order-queue"></div></section>';
+      const list = select('#service-order-queue');
+      const editor = select('#service-order');
+      const lines = select('#service-order-lines');
+      const labels = { sent:'Sent to kitchen',preparing:'Preparing',ready:'Ready to collect',drinks:'Ready for service',
+        served:'Served',cancelled:'Cancelled' };
+      let currentOrders = orders;
+      let currentCashiers = cashiers;
+      let selected;
+      let orderKey = crypto.randomUUID();
+      let lineNumber = 0;
+      let refreshing = false;
+
+      function renderQueue() {
+        list.innerHTML = currentOrders.length ? '<ul class="table-orders-list">' + currentOrders.map(ticket => {
+          const bill = ticket.bill_state === 'finalized' ? 'Paid' : ticket.bill_state === 'pending' ?
+            'Awaiting payment · BL-P-' + String(ticket.booking_number).padStart(6,'0') : labels[ticket.stage];
+          const controls = ticket.stage === 'served' && !ticket.bill_state ?
+            (cashier ? '' : '<label>Cashier on shift<select data-service-cashier>' + option('','Assign automatically') +
+              currentCashiers.map(person => '<option value="' + text(person.cashier_id) + '"' +
+                (person.pending_count >= 20 ? ' disabled' : '') + '>' + text(person.cashier_name +
+                (person.pending_count >= 20 ? ' · Queue full' : '')) + '</option>').join('') + '</select></label>') +
+            action('queue-service-bill',cashier ? 'Pick up bill' : 'Send full bill to cashier',record(ticket.id)) :
+            ((ticket.stage === 'ready' || ticket.stage === 'drinks') ? action('serve-service-order','Mark served',record(ticket.id)) : '') +
+            (editor && ['sent','preparing','ready','drinks'].includes(ticket.stage) ? action('edit-service-order','Edit order',record(ticket.id)) : '');
+          return '<li class="table-order-card"><div class="table-order-card-heading"><div><strong>' + text(ticket.table_label) +
+            ' · Order #' + text(ticket.id) + '</strong><p>' + text(ticket.waitstaff_name + ' · ' + moment.format(new Date(ticket.created_at))) +
+            '</p></div><div class="table-order-state"><span>' + text(bill) + '</span><strong>' + text(money.format(ticket.total)) +
+            '</strong></div></div><ul class="table-order-items">' + ticket.items.map(item =>
+              '<li><span>' + text(item.quantity) + ' ×</span> ' + text(item.name) + '</li>').join('') +
+            '</ul>' + (ticket.note ? '<p>' + text(ticket.note) + '</p>' : '') +
+            '<div class="table-order-actions">' + controls + '</div></li>';
+        }).join('') + '</ul>' : '<p>' + (cashier ? 'No served bills awaiting a cashier.' : 'Your service orders will appear here.') + '</p>';
+      }
+
+      function updateTotal() {
+        const total = Array.from(lines.children).reduce((sum,line) => {
+          const item = menuById.get(line.querySelector('select').value);
+          return sum + (item ? Number(item.price) * (line.querySelector('input').valueAsNumber || 0) : 0);
+        },0);
+        select('#service-order-total').textContent = 'Order total ' + money.format(total);
+        select('#service-add-line').disabled = lines.children.length >= 25;
+        for (const remove of lines.querySelectorAll('[data-remove-service-line]')) remove.disabled = lines.children.length === 1;
+      }
+
+      function addLine(item,focus = false) {
+        const line = document.createElement('div');
+        line.className = 'sale-line';
+        line.innerHTML = dropdown('Menu item','menu_item',pickerOptions,'service-item-' + ++lineNumber) +
+          input('Quantity','quantity','type="number" min="1" max="20" step="1" value="1" required') +
+          button('Remove','type="button" data-remove-service-line');
+        const picker = line.querySelector('select');
+        if (item) {
+          picker.value = String(item.id);
+          if (!picker.value) {
+            picker.options[0].textContent = item.name + ' is unavailable. Remove or replace it.';
+          }
+          line.querySelector('input').value = item.quantity;
+        }
+        lines.append(line);
+        if (focus) picker.focus();
+        updateTotal();
+      }
+
+      if (editor) {
+        addPickerSearch(editor.elements.table_key,'Find a table');
+        addLine();
+        select('#service-add-line').addEventListener('click',() => addLine(null,true));
+        lines.addEventListener('input',updateTotal);
+        lines.addEventListener('click',event => {
+          const remove = event.target.closest('[data-remove-service-line]');
+          if (!remove || lines.children.length <= 1) return;
+          remove.closest('.sale-line').remove();
+          select('#service-add-line').focus();
+          updateTotal();
+        });
+        submit(editor,status,async ({order_note}) => {
+          const order_lines = Array.from(lines.children,line => {
+            const item = menuById.get(line.querySelector('select').value);
+            return { id:item.id,quantity:line.querySelector('input').valueAsNumber,price:item.price };
+          });
+          const id = await rpc('save_service_order',{ order_key:orderKey,
+            table_key:selected?.table_id ?? editor.elements.table_key.value,order_lines,order_note,
+            existing_id:selected?.id ?? null,expected_version:selected?.version ?? null });
+          if (request === generation && session) await show('Service Orders',
+            selected ? 'Order #' + id + ' updated.' : 'Order #' + id + ' sent to service.');
+        });
+      }
+
+      function openEditor(ticket) {
+        selected = ticket;
+        orderKey = crypto.randomUUID();
+        editor.reset();
+        editor.elements.table_key.disabled = Boolean(ticket);
+        if (ticket) {
+          editor.elements.table_key.value = ticket.table_id;
+          editor.elements.order_note.value = ticket.note;
+        }
+        lines.replaceChildren();
+        if (ticket) for (const item of ticket.items) addLine(item);
+        else addLine();
+        select('#service-order-title').textContent = ticket ? 'Edit order #' + ticket.id : 'New table order';
+        select('#service-cancel-edit').hidden = !ticket;
+        editor.querySelector('[type="submit"]').textContent = ticket ? 'Save order changes' : 'Send table order';
+        editor.scrollIntoView({ block:'start' });
+        lines.querySelector('select').focus({ preventScroll:true });
+      }
+
+      async function refresh() {
+        clearTimeout(orderQueueTimer);
+        if (refreshing || request !== generation || !session) return;
+        refreshing = true;
+        try {
+          const [nextOrders,nextCashiers] = await Promise.all([
+            rpc('service_order_queue',{}),cashier ? [] : rpc('pending_sale_cashiers',{})
+          ]);
+          if (request !== generation || !session) return;
+          if (JSON.stringify([currentOrders,currentCashiers]) !== JSON.stringify([nextOrders,nextCashiers])) {
+            const selectedCashiers = new Map(Array.from(list.querySelectorAll('[data-service-cashier]'),picker =>
+              [picker.closest('li').querySelector('[data-action="queue-service-bill"]').dataset.id,picker.value]));
+            currentOrders = nextOrders;
+            currentCashiers = nextCashiers;
+            renderQueue();
+            for (const picker of list.querySelectorAll('[data-service-cashier]')) {
+              const id = picker.closest('li').querySelector('[data-action="queue-service-bill"]').dataset.id;
+              const value = selectedCashiers.get(id);
+              if (Array.from(picker.options).some(entry => entry.value === value && !entry.disabled)) picker.value = value;
+            }
+          }
+        } catch (error) {
+          if (request === generation && session) status.textContent = error.message;
+        } finally {
+          refreshing = false;
+          if (request === generation && session) orderQueueTimer = setTimeout(refresh,8000);
+        }
+      }
+
+      onActions(async ({action:operation,id}) => {
+        if (operation === 'refresh-service-orders') return refresh();
+        if (operation === 'edit-service-order') {
+          const ticket = currentOrders.find(item => String(item.id) === id);
+          if (ticket && (!lines.querySelector('select')?.value || await confirmAction('Open this order?',
+            'Any unsent items in the form will be cleared.','Open order',false))) openEditor(ticket);
+          return;
+        }
+        if (operation === 'cancel-service-edit') return openEditor();
+        if (operation === 'serve-service-order') {
+          await rpc('serve_service_order',{ order_key:id });
+          if (request === generation && session) {
+            status.textContent = 'Order marked served. You can send the full bill for payment.';
+            await refresh();
+          }
+          return;
+        }
+        if (operation === 'queue-service-bill') {
+          const control = list.querySelector('[data-action="queue-service-bill"][data-id="' + CSS.escape(id) + '"]');
+          const picked = control?.closest('li').querySelector('[data-service-cashier]')?.value;
+          const booking = await rpc('queue_service_bill',{ order_key:id,assigned_cashier:picked || null });
+          if (request !== generation || !session) return;
+          if (cashier) await show('Sales','Table bill added to Pending Sales.');
+          else {
+            status.textContent = 'Bill BL-P-' + String(booking).padStart(6,'0') + ' sent for payment.';
+            await refresh();
+          }
+        }
+      });
+      renderQueue();
+      orderQueueTimer = setTimeout(refresh,8000);
+    },
+
     async 'Kitchen Orders'() {
       const request = generation;
       const today = localDay();
@@ -2049,10 +2255,11 @@ async function staffDashboard() {
       const orderCards = (orders,empty) => orders.length ? '<ul class="table-orders-list">' + orders.map(order =>
         '<li class="table-order-card"><div class="table-order-card-heading"><div><strong>' +
         text(order.label) + ' · Order #' + text(order.id) + '</strong><p>' +
-        text(moment.format(new Date(order.created_at))) + '</p></div><div class="table-order-state">' +
+        text((order.waitstaff_name ? order.waitstaff_name + ' · ' : '') + moment.format(new Date(order.created_at))) + '</p></div><div class="table-order-state">' +
         text({ new:'New',preparing:'Preparing',ready:'Ready to serve',served:'Served',cancelled:'Cancelled' }[order.stage]) +
         '</div></div><ul class="table-order-items">' + order.items.map(item =>
           '<li><span>' + text(item.quantity) + ' ×</span> ' + text(item.name) + '</li>').join('') + '</ul>' +
+        (order.note ? '<p>' + text(order.note) + '</p>' : '') +
         (order.stage === 'new' ? action('preparing','Start preparing',record(order.id)) :
           order.stage === 'preparing' ? action('ready','Mark ready',record(order.id)) : '') + '</li>').join('') +
         '</ul>' : '<p>' + text(empty) + '</p>';
@@ -2084,28 +2291,58 @@ async function staffDashboard() {
       await refresh();
     },
     async 'Food Transactions'() {
+      await views.renderFilteredTransactions(true);
+    },
+    async 'Menu Transactions'() {
+      await views.renderFilteredTransactions(false);
+    },
+    async renderFilteredTransactions(foodOnly) {
       const request = generation;
-      const catalog = await rpc('kitchen_catalog',{});
-      if (request !== generation || !session) return;
       const today = localDay();
-      panel.innerHTML = '<h2>Food transactions</h2>' +
+      panel.innerHTML = '<h2>' + (foodOnly ? 'Food transactions' : 'Menu transactions') + '</h2>' +
         form('kitchen-transaction-filters','<div class="staff-menu-fields">' +
           input('From','first_day','type="date" required max="' + today + '" value="' + today + '"') +
           input('To','last_day','type="date" required max="' + today + '" value="' + today + '"') +
-          dropdown('Food item','food_item',[option('all','All food'),...catalog.menu.map(item => option(item.id,item.name))]) +
+          (foodOnly ? '' : '<label>Department<select name="department_filter">' +
+            option('food_drinks','Food & drinks') + option('food','Food') + option('drinks','Drinks') +
+            option('all','All departments') + option('shisha-vape-cigars','Shisha & tobacco') + '</select></label>') +
+          '<label>Subcategory<select name="category_filter">' + option('','All subcategories') + '</select></label>' +
+          '<label>Menu item<select name="item_filter">' + option('','All menu items') + '</select></label>' +
           '</div>','Apply filters') + '<div id="kitchen-transaction-results"></div>' +
           action('older-kitchen-sales','Load older transactions','id="kitchen-older-sales" hidden');
       const filters = select('#kitchen-transaction-filters');
-      filters.elements.food_item.options[0].remove();
-      addPickerSearch(filters.elements.food_item,'Find a food item');
+      const category = filters.elements.category_filter;
+      const item = filters.elements.item_filter;
       const results = select('#kitchen-transaction-results');
       const older = select('#kitchen-older-sales');
+      let options = [];
       let activeFilters;
       let last;
       let markup = '';
-      const load = async (data,append = false) => {
-        const sales = await rpc('kitchen_transactions',{ ...data,
-          food_item:data.food_item === 'all' ? null : data.food_item,
+      let sequence = 0;
+      let listing = false;
+
+      function filterValue() {
+        return foodOnly ? 'food' : filters.elements.department_filter.value;
+      }
+      function updateOptions() {
+        const group = filterValue();
+        const available = options.filter(row => group === 'all' || row.department === group ||
+          (group === 'food_drinks' && ['food','drinks'].includes(row.department)));
+        const priorCategory = category.value;
+        const priorItem = item.value;
+        const categories = new Map(available.filter(row => row.category_id != null)
+          .map(row => [String(row.category_id),row.category_name]));
+        category.innerHTML = option('','All subcategories') + Array.from(categories,([id,name]) => option(id,name)).join('');
+        category.value = categories.has(priorCategory) ? priorCategory : '';
+        const items = new Map(available.filter(row => !category.value || String(row.category_id) === category.value)
+          .map(row => [String(row.item_id),row.item_name]));
+        item.innerHTML = option('','All menu items') + Array.from(items,([id,name]) => option(id,name)).join('');
+        item.value = items.has(priorItem) ? priorItem : '';
+      }
+
+      async function load(data,append = false) {
+        const sales = await rpc('filtered_menu_transactions',{ ...data,
           before_day:append ? last.business_day : null,before_sale:append ? last.sale_id : null });
         if (request !== generation || !session) return;
         const page = sales.slice(0,50);
@@ -2113,18 +2350,56 @@ async function staffDashboard() {
         const entries = page.map(sale => '<li class="sales-record"><div class="sales-record-top"><div><strong>' +
           text(saleReference(sale.sale_number) || sale.sale_id.slice(0,8)) + '</strong><p>' + text(sale.business_day) +
           ' · ' + text(sale.cashier || 'Cashier unavailable') + '</p></div><strong>' +
-          text(money.format(sale.food_total)) + '</strong></div><ul>' + sale.items.map(item =>
-            '<li>' + text(item.quantity + ' × ' + item.name) + '</li>').join('') +
+          text(money.format(sale.matching_total)) + '</strong></div><ul>' + sale.items.map(line =>
+          '<li>' + text(line.quantity + ' × ' + line.name + (line.category ? ' · ' + line.category : '') +
+            ' · ' + money.format(line.quantity * line.price)) + '</li>').join('') +
           '</ul><span class="sales-state">' + (sale.voided ? 'Voided' : 'Finalized') + '</span></li>').join('');
         markup = append ? markup + entries : entries;
-        results.innerHTML = markup ? '<ul class="sales-list">' + markup + '</ul>' : '<p>No food transactions match these filters.</p>';
+        results.innerHTML = markup ? '<p><strong>' + text(money.format(page[0]?.period_total ?? 0)) +
+          '</strong> · ' + text(page[0]?.period_units ?? 0) + ' units sold in this selection</p><ul class="sales-list">' +
+          markup + '</ul>' : '<p>No transactions match these filters.</p>';
         older.hidden = sales.length <= 50;
         activeFilters = data;
-      };
-      submit(filters,status,data => load(data));
-      onActions(() => load(activeFilters,true));
-      await load(Object.fromEntries(new FormData(filters)));
+      }
+
+      const dates = () => ({ first_day:filters.elements.first_day.value,last_day:filters.elements.last_day.value });
+      async function updatePeriod() {
+        const token = ++sequence;
+        const next = await rpc('transaction_filter_options',dates());
+        if (request !== generation || !session || token !== sequence) return false;
+        options = next;
+        updateOptions();
+        return true;
+      }
+
+      async function apply() {
+        if (listing) return;
+        listing = true;
+        older.disabled = true;
+        try {
+          if (!await updatePeriod()) return;
+          await load({ ...dates(),department_filter:filterValue(),category_filter:category.value || null,item_filter:item.value || null });
+        } finally {
+          listing = false;
+          older.disabled = false;
+        }
+      }
+      filters.elements.department_filter?.addEventListener('change',updateOptions);
+      category.addEventListener('change',updateOptions);
+      filters.addEventListener('change',event => {
+        if (!['first_day','last_day'].includes(event.target.name) || !filters.checkValidity() || listing) return;
+        void updatePeriod().catch(error => { if (request === generation) status.textContent = error.message; });
+      });
+      submit(filters,status,apply);
+      onActions(async () => {
+        if (!activeFilters || !last || listing) return;
+        listing = true;
+        try { await load(activeFilters,true); }
+        finally { listing = false; }
+      });
+      await apply();
     },
+
     async 'Kitchen Stock'() {
       const request = generation;
       const catalog = await rpc('kitchen_catalog',{});
@@ -2289,7 +2564,7 @@ async function staffDashboard() {
 
     async 'Table Orders'() {
       const request = generation;
-      const fields = 'select=id,table_id,items,total,status,created_at,ready_at&order=id.desc';
+      const fields = 'select=id,table_id,items,total,status,created_at,ready_at,taken_by&order=id.desc';
       const readOpen = () => rows('table_orders',fields + '&status=in.(pending,accepted)');
       const readBills = () => rows('table_bill_requests','select=id,table_id,requested_at&handled_at=is.null&order=id.asc');
       const [open,closed,labels,bills] = await Promise.all([
@@ -2346,11 +2621,12 @@ async function staffDashboard() {
           '</ul>' + (kitchenStates.has(String(order.id)) ?
             '<p>Kitchen: ' + (kitchenStates.get(String(order.id)) === 'ready' ? 'Food ready' : 'Preparing food') + '</p>' : '') +
           '<div class="table-order-actions">' +
-          (order.status === 'pending' ? action('accept-order','Accept order',record(order.id)) :
+          (order.taken_by ? '<p>Handled in the waitstaff service queue.</p>' :
+            order.status === 'pending' ? action('accept-order','Accept order',record(order.id)) :
             order.status === 'accepted' ?
               (order.ready_at ? '' : action('ready-order','Mark ready',record(order.id))) +
               action('serve-order','Mark served',record(order.id)) : '') +
-          (['pending','accepted'].includes(order.status) ? action('cancel-order','Cancel order',record(order.id)) : '') +
+          (!order.taken_by && ['pending','accepted'].includes(order.status) ? action('cancel-order','Cancel order',record(order.id)) : '') +
           '</div></li>').join('') + '</ul>';
       }
       const openList = panel.querySelector('.table-order-section .table-orders-list');
@@ -2518,6 +2794,7 @@ async function staffDashboard() {
         (waitstaff ? 'Add the customer’s items and send the order to a cashier on shift for payment.' :
           cashier ? 'Save a payment or park an unpaid sale and start another.' : 'Review recorded sales and receipts.') +
         '</p></div>' + (waitstaff ? '' : '<a class="button" href="#sales-history-heading">Recent sales</a>') + '</div>' +
+        workspaceLinks(['Service Orders','Menu Transactions']) +
         (latestSale && !latestSale.voided ? '<aside class="sale-receipt-ready" aria-label="Most recent saved sale"><div><strong>Receipt ready</strong><p>' + text(money.format(latestSale.amount)) +
           ' · ' + text(latestSale.payment) + ' · ' + text(saleReference(latestSale.sale_number) || '#' + receiptNumber(latestSale.id)) + '</p></div>' +
           action('print-sale','Print receipt',record(latestSale.id)) + '</aside>' : '') +
@@ -2639,8 +2916,12 @@ async function staffDashboard() {
           '</dd></div><div><dt>Items</dt><dd>' + text(draft.items.reduce((sum,line) => sum + line.quantity,0)) +
           '</dd></div></dl>' + (draft.notes ? '<p>' + text(draft.notes) + '</p>' : '') +
           '<div class="sales-record-bottom"><span class="sales-state pending-sale-state">Awaiting payment</span>' +
-          (hasEditor && (cashier || (waitstaff && customerOrder)) ? action('resume-pending-sale',
-            waitstaff ? 'Edit booking' : customerOrder ? 'Review customer order' : 'Resume sale',record(draft.id)) : '') +
+          (cashier && draft.service_order_id ?
+            '<label>Payment method<select data-table-payment>' + option('','Choose payment') +
+              ['Cash','Transfer','POS','Other'].map(method => option(method,method)).join('') + '</select></label>' +
+              action('finalize-table-bill','Finalize table bill',record(draft.id)) :
+            hasEditor && !draft.service_order_id && (cashier || (waitstaff && customerOrder)) ? action('resume-pending-sale',
+              waitstaff ? 'Edit booking' : customerOrder ? 'Review customer order' : 'Resume sale',record(draft.id)) : '') +
           action('print-booking','Print booking slip',record(draft.id)) +
           action('cancel-pending-sale','Cancel booking',record(draft.id)) + '</div></li>';
         }).join('') + '</ul>' :
@@ -3062,9 +3343,25 @@ async function staffDashboard() {
       }
       onActions(async ({ action:operation,id }) => {
         if (operation === 'refresh-pending-sales') return refreshPendingSales(true);
-        if (['resume-pending-sale','print-booking','cancel-pending-sale'].includes(operation)) {
+        if (['resume-pending-sale','print-booking','cancel-pending-sale','finalize-table-bill'].includes(operation)) {
           const draft = currentPending.find(entry => entry.id === id);
           if (!draft) return;
+          if (operation === 'finalize-table-bill') {
+            const control = queue.querySelector('[data-action="finalize-table-bill"][data-id="' + CSS.escape(id) + '"]');
+            const payment = control?.closest('li').querySelector('[data-table-payment]');
+            if (!payment?.value) {
+              payment?.focus();
+              throw new Error('Choose a payment method before finalizing.');
+            }
+            if (!await confirmAction('Finalize table bill?', 'Record ' + money.format(draft.amount) +
+              ' as paid by ' + payment.value + '?','Finalize bill')) return;
+            const sale = await rpc('finalize_pending_sale',{ draft_key:id,payment_method:payment.value,expected_version:draft.version });
+            if (request === generation && session) {
+              lastSaleId = sale;
+              await show('Sales','Table bill finalized. Receipt ready.');
+            }
+            return;
+          }
           if (operation === 'resume-pending-sale') return openPendingSale?.(draft);
           if (operation === 'print-booking') return printBookingSlip(draft);
           if (!await confirmAction('Are you sure?','This pending booking will be cancelled. No payment or stock movement will be recorded.',
@@ -4092,7 +4389,7 @@ async function staffDashboard() {
         (pageSections.length > 1 ? '<nav class="workspace-jump-links" aria-label="On this page">' +
           pageSections.map(([,id,title]) => '<a href="#' + id + '">' + text(title) + '</a>').join('') + '</nav>' : '') +
         workspaceLinks({
-          'Business Reports':['Purchases & Suppliers','Stock Costs','Day Close','Operating Expenses'],
+          'Business Reports':['Menu Transactions','Purchases & Suppliers','Stock Costs','Day Close','Operating Expenses'],
           'Day Close':['Sales','Table Orders','Stock Counts'],
           'Purchases & Suppliers':['Stock Management','Stock Costs','Business Reports'],
           'Operating Expenses':['Day Close','Business Reports'],
@@ -5980,6 +6277,7 @@ async function staffDashboard() {
     ] : [
       ['Overview',[['Dashboard',true]]],
       ['Guest service',[
+        ['Service Orders',['server','cashier'].includes(staffWorkspace)],
         ['Table Orders',handlesOrders()], ['Sales',canOpenSales()], ['Reservations',handlesReservations()],
         ['Table Setup',managerCan('orders')], ['Waitstaff Roster',managerCan('roster')]
       ]],
@@ -5993,7 +6291,8 @@ async function staffDashboard() {
       ]],
       ['Finance',[
         ['Day Close',hasAny('reports','cash_reconciliation','day_close')], ['Operating Expenses',managerCan('operating_expenses')],
-        ['Business Reports',hasAny('reports','daily_profit','stock_losses')]
+        ['Business Reports',hasAny('reports','daily_profit','stock_losses')],
+        ['Menu Transactions',canOpenSales() || managerCan('reports')]
       ]],
       ['Website',[
         ['Menu Management',managerCan('menu')], ['Menu Welcome',admin()], ['Weekly Programme',managerCan('programme')],
@@ -6023,6 +6322,8 @@ async function staffDashboard() {
     const tasks = {
       'Kitchen Orders':'food order queue prepare ready serve',
       'Food Transactions':'food sales receipts dates voids cashier',
+      'Menu Transactions':'sales food drinks receipts date subcategory item',
+      'Service Orders':'take customer table order kitchen ready served full bill cashier',
       'Kitchen Stock':'ingredients inventory batches plates waste stock counts',
       'Food Menu':'dishes prices plates extras meals recipes',
       Dashboard:'overview home quick actions', Attendance:'shift clock in clock out check in check out',
