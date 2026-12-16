@@ -2124,3 +2124,29 @@
 @media (max-width: 460px) {
   .confirmation-actions .button { flex: 1 1 8rem; }
 }
+
+
+.staff-toast {
+  position: fixed;
+  inset-block-start: max(1rem, env(safe-area-inset-top));
+  inset-inline-end: max(1rem, env(safe-area-inset-right));
+  z-index: 30;
+  display: none;
+  align-items: center;
+  gap: .6rem;
+  width: min(28rem, calc(100vw - 2rem));
+  padding: .65rem .75rem .65rem 1rem;
+  border: 1px solid #638891;
+  border-inline-start: .25rem solid #8cccd5;
+  border-radius: .7rem;
+  background: var(--brand-mist);
+  box-shadow: 0 .65rem 2rem #030a0c80;
+}
+.staff-toast:has(.status:not(:empty)) { display: flex; }
+.staff-content .staff-toast .status { flex: 1; margin: 0; padding: 0; border: 0; background: transparent; }
+.staff-toast:has([data-tone="error"]) { border-inline-start-color: #f1c0b6; }
+.staff-toast .button { flex: none; min-width: 44px; min-height: 44px; padding: .25rem; font-size: 1.25rem; }
+#staff-removal { max-height: calc(100dvh - 2rem); overflow: auto; }
+#staff-removal label { display: grid; gap: .35rem; margin-block: .75rem; }
+#staff-removal label[hidden], #staff-removal-status:empty { display: none; }
+#staff-removal-status { color: #f1c0b6; }

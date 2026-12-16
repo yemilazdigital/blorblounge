@@ -120,11 +120,13 @@ function submit(form, status, action) {
     const button = form.querySelector('button[type="submit"]') || form.querySelector('button');
     if (button.disabled) return;
     button.disabled = true;
+    delete status.dataset.tone;
     status.textContent = '';
     try {
       await action(Object.fromEntries(new FormData(form)));
     } catch (error) {
       console.error(error);
+      status.dataset.tone = 'error';
       status.textContent = error instanceof TypeError ? 'Connection interrupted. Please try again.' : error.message;
     } finally {
       button.disabled = false;
@@ -1462,6 +1464,24 @@ async function staffDashboard() {
     login.addEventListener('reset', () => showPassword(false));
   }
   const status = select('#staff-status');
+  const dismissToast = select('#dismiss-staff-toast');
+  let toastTimer;
+  const clearToast = () => {
+    clearTimeout(toastTimer);
+    status.textContent = '';
+    delete status.dataset.tone;
+  };
+  dismissToast.addEventListener('click',clearToast);
+  new MutationObserver(() => {
+    clearTimeout(toastTimer);
+    const message = status.textContent.trim();
+    dismissToast.hidden = !message;
+    if (message && status.dataset.tone !== 'error') {
+      toastTimer = setTimeout(() => {
+        if (document.activeElement !== dismissToast) clearToast();
+      },5000);
+    }
+  }).observe(status,{ childList:true,characterData:true,subtree:true });
   const panel = select('#panel');
   const tabs = select('#tabs');
   const menuToggle = select('#team-menu-toggle');
@@ -1485,6 +1505,72 @@ async function staffDashboard() {
   const shortcuts = select('#staff-shortcuts');
   let navigationRequest = 0;
   const confirmation = select('#staff-confirmation');
+  const removal = select('#staff-removal');
+  const removalForm = select('#staff-removal-form');
+  const removalStatus = select('#staff-removal-status');
+  const removalRecipient = select('#staff-removal-recipient');
+  let staffRemoval;
+  let removingStaff = false;
+  select('#staff-removal-cancel').addEventListener('click',() => removal.close());
+  removal.addEventListener('cancel',event => {
+    if (removingStaff) event.preventDefault();
+  });
+  removalForm.elements.handling.addEventListener('change',() => {
+    const choice = removalForm.elements.handling.value;
+    removalRecipient.hidden = removalForm.elements.recipient.disabled = choice !== 'transfer';
+    removalForm.elements.recipient.required = choice === 'transfer';
+    select('#staff-removal-detail').textContent = {
+      keep:'The account will lose access and any open shift will close. Records and assignments stay as they are.',
+      transfer:'The recipient takes eligible open orders and payment work. Finalized transactions keep their original staff names. A replacement cashier must be on shift.',
+      clear:'Open orders and pending bills are cancelled. Served orders and finalized transactions are kept. A cashier can pick up any served order that still needs payment.'
+    }[choice];
+    removalStatus.textContent = '';
+  });
+  submit(removalForm,removalStatus,async ({ handling,recipient,confirmed_name }) => {
+    const pending = staffRemoval;
+    if (!pending || pending.request !== generation || !session) return;
+    removingStaff = true;
+    const back = select('#staff-removal-cancel');
+    back.disabled = true;
+    try {
+      await rpc('remove_staff_account',{
+        target:pending.person.id,handling,recipient:recipient || null,confirmed_name,reviewed:pending.preview
+      });
+      if (pending.request !== generation || !session) return;
+      removal.close();
+      staffRemoval = undefined;
+      await show('Staff Accounts',{
+        keep:'Staff access removed. Records kept.',
+        transfer:'Staff access removed and open work transferred.',
+        clear:'Staff access removed and unfinished work cleared.'
+      }[handling]);
+    } catch (error) {
+      if (pending.request === generation && session && /changed.*preview/i.test(error.message)) {
+        const preview = await rpc('preview_staff_removal',{ target:pending.person.id });
+        if (pending.request === generation && session) populateStaffRemoval(pending.person,pending.people,preview);
+      }
+      throw error;
+    } finally {
+      removingStaff = false;
+      back.disabled = false;
+    }
+  });
+  function populateStaffRemoval(person,people,preview) {
+    staffRemoval = { person,people,preview,request:generation };
+    removalForm.reset();
+    select('#staff-removal-title').textContent = 'Delete staff account for ' + person.name;
+    select('#staff-removal-summary').textContent =
+      preview.orders.length + ' open orders · ' + preview.served.length + ' served orders awaiting payment · ' +
+      preview.bills.length + ' pending bills · ' + preview.shifts.length + ' open shifts';
+    const matches = people.filter(candidate => candidate.id !== person.id && candidate.status === 'active' &&
+      (!preview.cashier_needed || assignedWorkspaces(candidate).includes('cashier')) &&
+      (!preview.waitstaff_needed || assignedWorkspaces(candidate).includes('server')));
+    removalForm.elements.recipient.innerHTML = option('','Choose a staff member') +
+      matches.map(candidate => option(candidate.id,candidate.name)).join('');
+    removalForm.elements.handling.querySelector('[value="transfer"]').disabled =
+      matches.length === 0 || preview.orders.length + preview.served.length + preview.bills.length === 0;
+    removalForm.elements.handling.dispatchEvent(new Event('change'));
+  }
   const notificationBell = createStaffNotificationBell(async notice => {
     if (notice.destination === 'orders' || notice.destination === 'bills') orderQueueFilter = '';
     const destination = {
@@ -1552,6 +1638,9 @@ async function staffDashboard() {
   const withSessionLock = (work) => navigator.locks ? navigator.locks.request(storageKey,work) : work();
 
   function showSignIn(message) {
+    if (removal.open) removal.close();
+    staffRemoval = undefined;
+    clearToast();
     clearTimeout(orderQueueTimer);
     clearTimeout(pendingSalesTimer);
     if (confirmation.open) confirmation.close('cancel');
@@ -1674,9 +1763,10 @@ async function staffDashboard() {
       const control = event.target.closest('[data-action]');
       if (!control || control.disabled) return;
       control.disabled = true;
+      delete status.dataset.tone;
       status.textContent = '';
       try { await handler(control.dataset); }
-      catch (error) { status.textContent = error.message; }
+      catch (error) { status.dataset.tone = 'error'; status.textContent = error.message; }
       finally { control.disabled = false; }
     };
   };
@@ -5949,7 +6039,8 @@ async function staffDashboard() {
           (canManage(person) ? '<div class="staff-account-actions">' +
             (person.status === 'archived' ? '' : action('edit-staff','Edit',record(person.id))) +
             (person.status === 'active' ? action('suspend','Suspend',record(person.id)) : action('reinstate','Reinstate',record(person.id))) +
-            (person.status === 'archived' ? '' : action('archive','Archive',record(person.id))) + '</div>' : '') +
+            (administrator() ? action('remove-staff',person.status === 'archived' ? 'Resolve open work' : 'Delete staff account',record(person.id)) :
+              person.status === 'archived' ? '' : action('archive','Archive',record(person.id))) + '</div>' : '') +
           (canAssignExtra(person) ? '<details class="manager-permission-editor"><summary>Second role</summary>' +
             '<form data-second-role="' + text(person.id) + '"><label>Additional workspace<select name="additional_role">' +
             option('',person.deputy_administrator ? 'Use primary job role' : 'No second role') +
@@ -6083,6 +6174,13 @@ async function staffDashboard() {
           return;
         }
         if (!person || !canManage(person)) return;
+        if (operation === 'remove-staff' && administrator()) {
+          const preview = await rpc('preview_staff_removal',{ target:id });
+          if (!session || current !== 'Staff Accounts' || request !== generation) return;
+          populateStaffRemoval(person,people,preview);
+          removal.showModal();
+          return;
+        }
         if (operation === 'edit-staff' && assignment) {
           assignment.elements.person_id.value = id;
           assignment.elements.person_id.dispatchEvent(new Event('change'));
@@ -6146,6 +6244,7 @@ async function staffDashboard() {
     for (const tab of tabs.querySelectorAll('[data-view]')) tab.setAttribute('aria-pressed',String(tab.dataset.view === view));
     tabs.inert = true;
     panel.onclick = null;
+    delete status.dataset.tone;
     status.textContent = message;
     panel.textContent = 'Loading...';
     try {
@@ -6167,7 +6266,13 @@ async function staffDashboard() {
         }
       }
     }
-    catch (error) { panel.textContent = ''; status.textContent = error.message; }
+    catch (error) {
+      if (request === generation) {
+        panel.textContent = '';
+        status.dataset.tone = 'error';
+        status.textContent = error.message;
+      }
+    }
     finally {
       if (request === generation) {
         tabs.inert = false;

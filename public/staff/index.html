@@ -7,8 +7,8 @@
   <title>BiLORB Team Portal</title>
   <link rel="icon" type="image/svg+xml" href="/bilorb-mark.svg">
   <link rel="stylesheet" href="/style.css?v=20261211-pos-laptop">
-  <link rel="stylesheet" id="staff-styles" href="/staff.css?v=20261215-booking-edits">
-  <script type="module" src="/app.js?v=20261216-waitstaff-service"></script>
+  <link rel="stylesheet" id="staff-styles" href="/staff.css?v=20261216-staff-actions">
+  <script type="module" src="/app.js?v=20261216-staff-actions"></script>
 </head>
 <body data-page="staff">
   <a class="staff-skip" href="#main">Skip to content</a>
@@ -47,7 +47,10 @@
       <span class="staff-banner-mark"><img src="/bilorb-mark.svg" width="122" height="122" alt=""></span>
     </div>
     <div class="section staff-content">
-      <p id="staff-status" class="status" role="status"></p>
+      <div id="staff-toast" class="staff-toast">
+        <p id="staff-status" class="status" role="status"></p>
+        <button id="dismiss-staff-toast" type="button" class="button" aria-label="Dismiss message" hidden>×</button>
+      </div>
       <aside id="order-alert-settings" class="order-alert-settings" aria-label="Table order alerts" hidden>
         <span>Cashier order alerts</span><button type="button" class="button">Enable voice alerts</button>
         <p class="status" role="status"></p>
@@ -131,6 +134,31 @@
         <button type="button" class="button" data-notice-command="older" hidden>Older</button>
       </div>
     </div>
+  </dialog>
+  <dialog id="staff-removal" class="staff-confirmation" data-destructive="true" aria-labelledby="staff-removal-title">
+    <form id="staff-removal-form">
+      <h2 id="staff-removal-title">Delete staff account</h2>
+      <p id="staff-removal-summary"></p>
+      <label>Unfinished work
+        <select name="handling">
+          <option value="keep">Keep records as they are</option>
+          <option value="transfer">Transfer open work to another staff member</option>
+          <option value="clear">Clear unfinished orders and bills</option>
+        </select>
+      </label>
+      <label id="staff-removal-recipient" hidden>Transfer to
+        <select name="recipient" disabled></select>
+      </label>
+      <p id="staff-removal-detail"></p>
+      <label>Type the staff member’s name to confirm
+        <input name="confirmed_name" autocomplete="off" required>
+      </label>
+      <p id="staff-removal-status" role="alert"></p>
+      <div class="confirmation-actions">
+        <button id="staff-removal-cancel" type="button" class="button confirmation-cancel" autofocus>Go back</button>
+        <button type="submit" class="button confirmation-accept">Delete staff account</button>
+      </div>
+    </form>
   </dialog>
   <dialog id="staff-confirmation" class="staff-confirmation" aria-labelledby="confirmation-title" aria-describedby="confirmation-detail">
     <form method="dialog">
