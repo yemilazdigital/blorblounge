@@ -3,6 +3,43 @@ import config from './config.js';
 const page = document.body.dataset.page;
 const select = (selector) => document.querySelector(selector);
 const money = new Intl.NumberFormat('en-NG', { style: 'currency', currency: 'NGN' });
+const paymentLabels = { Cash:'Cash',Card:'Card','POS Transfer':'Transfer to POS',Transfer:'Direct bank transfer',
+  Other:'Other',POS:'POS (legacy)' };
+const checkoutMethods = ['Cash','Card','POS Transfer','Transfer','Other'];
+
+function checkoutTotals(settings,items) {
+  const exempt = new Set(settings.exempt_items.map(String));
+  let listed = 0n;
+  let taxable = 0n;
+  for (const item of items) {
+    const amount = BigInt(Math.round(Number(item.unit_price ?? item.price) * 100)) * BigInt(item.quantity);
+    listed += amount;
+    if (!exempt.has(String(item.id))) taxable += amount;
+  }
+  const rate = BigInt(Math.round(Number(settings.rate) * 100));
+  const divisor = settings.mode === 'inclusive' ? 10000n + rate : 10000n;
+  const tax = settings.mode === 'off' ? 0n : (taxable * rate + divisor / 2n) / divisor;
+  const subtotal = settings.mode === 'inclusive' ? listed - tax : listed;
+  return { subtotal:Number(subtotal) / 100,tax:Number(tax) / 100,total:Number(subtotal + tax) / 100 };
+}
+
+function receiptVatRows(subtotal,vat,rate,mode) {
+  const label = vat == null ? 'VAT (not recorded)' :
+    mode === 'off' ? 'VAT (not applied)' : 'VAT (' + Number(rate) + '%)';
+  return '<p><span>Subtotal before VAT</span> <strong>' + text(money.format(subtotal)) + '</strong></p>' +
+    '<p><span>' + text(label) + '</span> <strong>' + (vat == null ? '—' : text(money.format(vat))) + '</strong></p>';
+}
+
+function closingPosTable(summary) {
+  if (!summary.pos) return '';
+  return '<h4>Totals by POS machine</h4>' +
+    table(['Terminal','Card','Transfer to POS','Transactions','Total collected'],summary.pos.terminals.map(terminal =>
+      [terminal.name,money.format(terminal.card),money.format(terminal.transfer),terminal.transactions,money.format(terminal.total)])) +
+    (Number(summary.pos.unassigned) ? '<p>Earlier POS sales without a terminal: ' +
+      text(money.format(summary.pos.unassigned)) + '</p>' : '') +
+    '<p><strong>VAT collected</strong> ' + text(money.format(summary.pos.vat)) + '</p>';
+}
+
 const moment = new Intl.DateTimeFormat('en-NG', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Lagos' });
 const localDay = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Lagos' }).format(new Date());
 const text = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({
@@ -966,11 +1003,16 @@ async function loadCustomerReceipt() {
     view.innerHTML = '<h1>' + (receipt.voided ? 'Voided receipt' : 'Sales receipt') + '</h1>' +
       '<dl class="customer-receipt-meta"><div><dt>Receipt</dt><dd>' + text(receipt.reference) +
       '</dd></div><div><dt>Business date</dt><dd>' + text(date) + '</dd></div>' +
-      '<div><dt>Payment</dt><dd>' + text(receipt.payment) + '</dd></div></dl>' +
+      '<div><dt>Payment</dt><dd>' + text(paymentLabels[receipt.payment] || receipt.payment) + '</dd></div>' +
+      (receipt.terminal_name ? '<div><dt>POS terminal</dt><dd>' + text(receipt.terminal_name) + '</dd></div>' : '') +
+      (receipt.payment_reference_tail ? '<div><dt>Payment reference</dt><dd>Ending ' + text(receipt.payment_reference_tail) + '</dd></div>' : '') +
+      '</dl>' +
       (receipt.items.length ? '<ul class="customer-receipt-items">' + receipt.items.map((item) =>
         '<li><div><strong>' + text(item.name) + '</strong><small>' + text(item.quantity) +
         ' × ' + text(money.format(item.price)) + '</small></div><strong>' +
         text(money.format(item.quantity * item.price)) + '</strong></li>').join('') + '</ul>' : '') +
+      '<div class="customer-receipt-tax">' + receiptVatRows(receipt.net_subtotal ?? receipt.total,
+        receipt.vat_amount,receipt.vat_rate,receipt.vat_mode) + '</div>' +
       '<p class="customer-receipt-total"><strong>' + (receipt.voided ? 'Voided total' : 'Total paid') +
       '</strong><strong>' + text(money.format(receipt.total)) + '</strong></p>';
   } catch {
@@ -2128,13 +2170,14 @@ async function staffDashboard() {
     async 'Service Orders'() {
       const request = generation;
       const cashier = staffWorkspace === 'cashier';
-      const [orders,tables,menu,states,ready,cashiers] = await Promise.all([
+      const [orders,tables,menu,states,ready,cashiers,checkoutSettings] = await Promise.all([
         rpc('service_order_queue',{}),
         cashier ? [] : rpc('service_order_tables',{}),
         cashier ? [] : rows('menu_items','select=id,name,price,category_id,menu_categories(name,menu_group)&available=eq.true&order=name,id'),
         cashier ? [] : rpc('menu_order_states',{}),
         cashier ? [] : rpc('sale_ready_menu_items',{}),
-        cashier ? [] : rpc('pending_sale_cashiers',{})
+        cashier ? [] : rpc('pending_sale_cashiers',{}),
+        rpc('get_checkout_settings',{})
       ]);
       if (request !== generation || !session) return;
       const unavailable = new Set(states.filter(item => item.ordering_paused || item.sold_out).map(item => String(item.id)));
@@ -2186,7 +2229,7 @@ async function staffDashboard() {
             (editor && ['sent','preparing','ready','drinks'].includes(ticket.stage) ? action('edit-service-order','Edit order',record(ticket.id)) : '');
           return '<li class="table-order-card"><div class="table-order-card-heading"><div><strong>' + text(ticket.table_label) +
             ' · Order #' + text(ticket.id) + '</strong><p>' + text(ticket.waitstaff_name + ' · ' + moment.format(new Date(ticket.created_at))) +
-            '</p></div><div class="table-order-state"><span>' + text(bill) + '</span><strong>' + text(money.format(ticket.total)) +
+            '</p></div><div class="table-order-state"><span>' + text(bill) + '</span><strong>' + text(money.format(checkoutTotals(checkoutSettings,ticket.items).total)) +
             '</strong></div></div><ul class="table-order-items">' + ticket.items.map(item =>
               '<li><span>' + text(item.quantity) + ' ×</span> ' + text(item.name) + '</li>').join('') +
             '</ul>' + (ticket.note ? '<p>' + text(ticket.note) + '</p>' : '') +
@@ -2195,11 +2238,14 @@ async function staffDashboard() {
       }
 
       function updateTotal() {
-        const total = Array.from(lines.children).reduce((sum,line) => {
+        const items = Array.from(lines.children).flatMap(line => {
           const item = menuById.get(line.querySelector('select').value);
-          return sum + (item ? Number(item.price) * (line.querySelector('input').valueAsNumber || 0) : 0);
-        },0);
-        select('#service-order-total').textContent = 'Order total ' + money.format(total);
+          const quantity = line.querySelector('input');
+          return item && quantity.validity.valid ? [{ ...item,quantity:quantity.valueAsNumber }] : [];
+        });
+        const quote = checkoutTotals(checkoutSettings,items);
+        select('#service-order-total').textContent = 'Estimated amount due ' + money.format(quote.total) +
+          (checkoutSettings.mode === 'off' ? '' : ' | VAT ' + money.format(quote.tax));
         select('#service-add-line').disabled = lines.children.length >= 25;
         for (const remove of lines.querySelectorAll('[data-remove-service-line]')) remove.disabled = lines.children.length === 1;
       }
@@ -2850,13 +2896,14 @@ async function staffDashboard() {
       const waitstaff = staffWorkspace === 'server';
       const canEnter = cashier || waitstaff;
       const saleFields = 'select=*,waitresses(name),cashier:staff_profiles!sales_recorded_by_fkey(name),sale_items(menu_item_id,item_name,quantity,unit_price)';
-      const [servers, menu, sales, ready, pending, onDuty] = await Promise.all([
+      const [servers, menu, sales, ready, pending, onDuty, checkoutSettings] = await Promise.all([
         cashier ? rows('waitresses', 'active=eq.true&order=name') : [],
         rows('menu_items', 'select=id,name,price,photo_path,menu_categories(name)&available=eq.true&order=name,id'),
         waitstaff ? rpc('list_my_completed_customer_orders',{}) : rows('sales', saleFields + '&' + recent('created_at.desc')),
         canEnter ? rpc('sale_ready_menu_items',{}) : [],
         canEnter ? rpc('list_pending_sales',{}) : [],
-        canEnter ? rpc('pending_sale_cashiers',{}) : []
+        canEnter ? rpc('pending_sale_cashiers',{}) : [],
+        canEnter ? rpc('get_checkout_settings',{}) : null
       ]);
       if (!waitstaff && lastSaleId && !sales.some(({ id }) => id === lastSaleId)) {
         sales.unshift(...await rows('sales',saleFields + '&id=eq.' + encodeURIComponent(lastSaleId)));
@@ -2879,12 +2926,45 @@ async function staffDashboard() {
       const recordedBy = (sale) => sale.cashier?.name || (sale.recorded_by === profile.id ? profile.name : '—');
       const hasEditor = canEnter && (waitstaff || servers.length) && sellable.length;
       const bookingRef = number => 'BL-P-' + String(number).padStart(6,'0');
+      const paymentFields = () => '<div data-checkout-fields>' +
+        '<label>Payment method<select name="payment">' + option('','Choose payment') +
+        checkoutMethods.map(method => option(method,paymentLabels[method])).join('') + '</select></label>' +
+        '<label data-terminal-label hidden>POS machine<select name="terminal_id" disabled>' +
+        option('','Choose POS machine') + checkoutSettings.terminals.map(terminal => option(terminal.id,terminal.name)).join('') +
+        '</select></label>' +
+        input('Payment reference (optional)','payment_reference','maxlength="80" autocomplete="off"') + '</div>';
+      function syncPaymentFields(fields) {
+        const terminal = fields.querySelector('[name="terminal_id"]');
+        const usesPos = ['Card','POS Transfer'].includes(fields.querySelector('[name="payment"]').value);
+        terminal.disabled = fields.querySelector('[data-terminal-label]').hidden = !usesPos;
+        if (!usesPos) terminal.value = '';
+      }
+      function paymentDetails(fields,items) {
+        const method = fields.querySelector('[name="payment"]');
+        const terminal = fields.querySelector('[name="terminal_id"]');
+        if (!method.value) {
+          method.focus();
+          throw new Error('Choose a payment method before finalizing.');
+        }
+        if (!terminal.disabled && !terminal.value) {
+          terminal.focus();
+          throw new Error('Choose the POS machine used for this payment.');
+        }
+        return { terminal_id:terminal.value || null,
+          reference:fields.querySelector('[name="payment_reference"]').value.trim() || null,
+          vat_version:checkoutSettings.version,expected_total:checkoutTotals(checkoutSettings,items).total };
+      }
+      panel.onchange = event => {
+        if (request !== generation || event.target.name !== 'payment') return;
+        const fields = event.target.closest('[data-checkout-fields]');
+        if (fields) syncPaymentFields(fields);
+      };
       panel.innerHTML = '<div class="sale-heading" id="sale-start"><div><h2>' +
         (waitstaff ? 'Book a customer order' : cashier ? 'Record a sale' : 'Sales history') + '</h2><p>' +
         (waitstaff ? 'Add the customer’s items and send the order to a cashier on shift for payment.' :
           cashier ? 'Save a payment or park an unpaid sale and start another.' : 'Review recorded sales and receipts.') +
         '</p></div>' + (waitstaff ? '' : '<a class="button" href="#sales-history-heading">Recent sales</a>') + '</div>' +
-        workspaceLinks(['Service Orders','Menu Transactions']) +
+        workspaceLinks(['Service Orders','Menu Transactions','POS & VAT']) +
         (latestSale && !latestSale.voided ? '<aside class="sale-receipt-ready" aria-label="Most recent saved sale"><div><strong>Receipt ready</strong><p>' + text(money.format(latestSale.amount)) +
           ' · ' + text(latestSale.payment) + ' · ' + text(saleReference(latestSale.sale_number) || '#' + receiptNumber(latestSale.id)) + '</p></div>' +
           action('print-sale','Print receipt',record(latestSale.id)) + '</aside>' : '') +
@@ -2903,8 +2983,7 @@ async function staffDashboard() {
         (cashier ?
         dropdown('Served by', 'waitress_id', servers.map(({ id,name }) =>
           option(id,nameCounts.get(name.trim().toLocaleLowerCase()) > 1 ? name + ' (#' + id + ')' : name))) +
-        '<label>Payment method<select name="payment">' + option('','Select at checkout') +
-        ['Cash','Transfer','POS','Other'].map(p => option(p,p)).join('') + '</select></label>' +
+        paymentFields() +
         input('Business date (Ibadan)','sale_date','type="date" value="' + today + '" max="' + today + '" required') :
         dropdown('Cashier on shift','assigned_cashier',[option('auto','Assign an available cashier')])) + '</div></fieldset>' +
         '<fieldset class="sale-items"><legend>Items sold</legend><div id="sale-lines"></div>' +
@@ -2914,6 +2993,7 @@ async function staffDashboard() {
         '<textarea name="notes" maxlength="500" rows="2" placeholder="e.g. Receipt 1042 or Table 6"></textarea></label></details>' +
         '<div class="sale-preview"><div><span>Sale total</span><p id="sale-unit-count">No items selected</p></div>' +
         '<output id="sale-preview" aria-live="polite">—</output></div>' +
+        '<p id="sale-vat-preview" aria-live="polite"></p>' +
         (cashier ? '<div class="sale-pending-eligibility" id="sale-pending-eligibility" hidden>' +
           '<p id="sale-pending-message" role="status"></p>' +
           '<button type="button" class="button" id="sale-cashier-check-in" hidden>Check in for shift</button></div>' +
@@ -2993,22 +3073,27 @@ async function staffDashboard() {
       let showCashierEligibility = () => {};
       function renderPendingSales() {
         if (!queue) return;
+        const draftedPayments = new Map(Array.from(queue.querySelectorAll('[data-pending-card]'),card => [
+          card.dataset.pendingCard,Array.from(card.querySelectorAll('[data-checkout-fields] :is(input,select)'),
+            field => [field.name,field.value])
+        ]));
         queueCount.textContent = cashier ? currentPending.length + ' of 20 pending sales' :
           currentPending.length + (currentPending.length === 1 ? ' pending booking' : ' pending bookings');
         queue.innerHTML = currentPending.length ? '<ul class="sales-list">' + currentPending.map(draft => {
           const customerOrder = draft.booked_role === 'server';
-          return '<li class="sales-record"><div class="sales-record-top"><div><strong>' +
+          return '<li class="sales-record" data-pending-card="' + text(draft.id) +
+          '"><div class="sales-record-top"><div><strong>' +
           (customerOrder ? 'Customer order ' : 'Parked sale ') + text(bookingRef(draft.booking_number)) +
           '</strong><p>' + text(moment.format(new Date(draft.updated_at))) + '</p></div><strong>' +
-          text(money.format(draft.amount)) + '</strong></div><dl class="sales-record-staff"><div><dt>' +
+          text(money.format(checkoutTotals(checkoutSettings,draft.items).total)) + '</strong></div><dl class="sales-record-staff"><div><dt>' +
           (customerOrder ? 'Booked by waitstaff' : 'Parked by') + '</dt><dd>' + text(draft.booked_by_name || draft.server_name) +
           '</dd></div><div><dt>Assigned cashier</dt><dd>' + text(draft.cashier_name) +
           '</dd></div><div><dt>Items</dt><dd>' + text(draft.items.reduce((sum,line) => sum + line.quantity,0)) +
           '</dd></div></dl>' + (draft.notes ? '<p>' + text(draft.notes) + '</p>' : '') +
           '<div class="sales-record-bottom"><span class="sales-state pending-sale-state">Awaiting payment</span>' +
           (cashier && draft.service_order_id ?
-            '<label>Payment method<select data-table-payment>' + option('','Choose payment') +
-              ['Cash','Transfer','POS','Other'].map(method => option(method,method)).join('') + '</select></label>' +
+            paymentFields() +
+              (checkoutSettings.mode === 'off' ? '' : '<p>VAT ' + text(money.format(checkoutTotals(checkoutSettings,draft.items).tax)) + '</p>') +
               action('finalize-table-bill','Finalize table bill',record(draft.id)) :
             hasEditor && !draft.service_order_id && (cashier || (waitstaff && customerOrder)) ? action('resume-pending-sale',
               waitstaff ? 'Edit booking' : customerOrder ? 'Review customer order' : 'Resume sale',record(draft.id)) : '') +
@@ -3016,6 +3101,14 @@ async function staffDashboard() {
           action('cancel-pending-sale','Cancel booking',record(draft.id)) + '</div></li>';
         }).join('') + '</ul>' :
           '<p>' + (cashier ? 'Park a sale or wait for a booking from waitstaff.' : 'Bookings you send to a cashier will appear here.') + '</p>';
+        for (const card of queue.querySelectorAll('[data-pending-card]')) {
+          const fields = card.querySelector('[data-checkout-fields]');
+          if (!fields) continue;
+          for (const [name,value] of draftedPayments.get(card.dataset.pendingCard) ?? []) {
+            fields.querySelector('[name="' + name + '"]').value = value;
+          }
+          syncPaymentFields(fields);
+        }
       }
       function renderCompletedOrders() {
         const list = select('#completed-customer-orders');
@@ -3062,7 +3155,8 @@ async function staffDashboard() {
             refreshCashierChoices()
           ]);
           if (request !== generation || !session) return;
-          if (JSON.stringify(currentPending) !== JSON.stringify(updated)) {
+          if (JSON.stringify(currentPending) !== JSON.stringify(updated) &&
+              !queue?.querySelector('[data-checkout-fields]:focus-within')) {
             currentPending = updated;
             renderPendingSales();
           }
@@ -3101,6 +3195,7 @@ async function staffDashboard() {
         };
         function updateTotal() {
           let total = 0;
+          const pricingItems = [];
           let units = 0;
           let complete = true;
           const selected = new Set();
@@ -3122,11 +3217,15 @@ async function staffDashboard() {
             if (subtotal != null) {
               total += subtotal;
               units += quantity.valueAsNumber;
+              pricingItems.push({ id:product.id,unit_price:product.price,quantity:quantity.valueAsNumber });
             }
             line.querySelector('strong').textContent = subtotal == null ? '—' : money.format(subtotal / 100);
             line.querySelector('.sale-line-remove').hidden = lines.children.length === 1;
           }
-          preview.textContent = complete ? money.format(total / 100) : '—';
+          const quote = complete ? checkoutTotals(checkoutSettings,pricingItems) : null;
+          preview.textContent = quote ? money.format(quote.total) : '—';
+          select('#sale-vat-preview').textContent = quote && checkoutSettings.mode !== 'off' ?
+            'Subtotal before VAT ' + money.format(quote.subtotal) + ' | VAT ' + money.format(quote.tax) : '';
           unitCount.textContent = units ? units + (units === 1 ? ' unit selected' : ' units selected') : 'No items selected';
           return total;
         }
@@ -3185,7 +3284,7 @@ async function staffDashboard() {
         }
         showCashierEligibility();
         saleForm.addEventListener('input',event => {
-          if (draftInEditor && event.target.name !== 'payment') draftChanged = true;
+          if (draftInEditor && !event.target.closest('[data-checkout-fields]')) draftChanged = true;
         });
         function collectSale() {
           const total = updateTotal();
@@ -3216,6 +3315,7 @@ async function staffDashboard() {
               'Open pending sale')) return;
           if (request !== generation || !session) return;
           saleForm.reset();
+          if (cashier) syncPaymentFields(saleForm.querySelector('[data-checkout-fields]'));
           lines.replaceChildren();
           draftInEditor = draft;
           draftChanged = false;
@@ -3318,20 +3418,17 @@ async function staffDashboard() {
                 'Booking updated. Payment is pending.' : 'Customer order sent to the cashier. Payment is pending.');
               return;
             }
-            if (!data.payment) {
-              saleForm.elements.payment.focus();
-              throw new Error('Choose a payment method before finalizing.');
-            }
+            const checkout = paymentDetails(saleForm.querySelector('[data-checkout-fields]'),items);
             if (draftInEditor) {
               if (!await canSavePending()) return;
               if (draftChanged) await savePending(data,items);
               if (request !== generation || !session) return;
               const finalized = await rpc('finalize_pending_sale',{ draft_key:draftInEditor.id,
-                payment_method:data.payment,expected_version:draftInEditor.version });
+                payment_method:data.payment,expected_version:draftInEditor.version,checkout });
               if (request === generation && session) lastSaleId = finalized;
             } else {
               await rpc('record_itemised_sale',{ sale_key:saleId,server_id:Number(data.waitress_id),
-                payment_method:data.payment,business_date:data.sale_date,sale_notes:data.notes,items });
+                payment_method:data.payment,business_date:data.sale_date,sale_notes:data.notes,items,checkout });
               if (request === generation && session) lastSaleId = saleId;
             }
             if (request === generation && session) await show('Sales','Sale finalized. Receipt ready.');
@@ -3362,7 +3459,8 @@ async function staffDashboard() {
           '<table class="receipt-items"><thead><tr><th scope="col">Item</th><th scope="col">Amount</th></tr></thead><tbody>' +
           draft.items.map(item => '<tr><td>' + text(item.quantity + ' × ' + item.name) + '</td><td>' +
             text(money.format(item.quantity * item.unit_price)) + '</td></tr>').join('') + '</tbody></table>' +
-          '<p class="receipt-total"><strong>Amount due</strong><strong>' + text(money.format(draft.amount)) + '</strong></p>';
+          '<p class="receipt-total"><strong>Estimated amount due</strong><strong>' +
+            text(money.format(checkoutTotals(checkoutSettings,draft.items).total)) + '</strong></p>';
         document.body.append(slip);
         const receiptPage = Array.from(select('#staff-styles').sheet.cssRules)
           .find(rule => rule.selectorText === 'bilorb-receipt');
@@ -3385,7 +3483,9 @@ async function staffDashboard() {
           ...(sale.created_at ? [['Recorded (Ibadan)',moment.format(new Date(sale.created_at))]] : []),
           ['Served by',sale.waitresses?.name || '—'],
           ['Recorded by',recordedBy(sale)],
-          ['Payment',sale.payment]
+          ['Payment',paymentLabels[sale.payment] || sale.payment],
+          ...(sale.terminal_name ? [['POS terminal',sale.terminal_name]] : []),
+          ...(sale.payment_reference ? [['Payment reference','Ending ' + sale.payment_reference.slice(-4)]] : [])
         ];
         receipt.className = 'print-receipt';
         receipt.innerHTML = '<header class="receipt-brand"><img src="/bilorb-wordmark.svg" width="132" height="53" alt="BiLORB">' +
@@ -3399,6 +3499,7 @@ async function staffDashboard() {
               text(item.quantity) + ' × ' + text(money.format(item.unit_price)) + '</small></td><td>' +
               text(money.format(item.unit_price * item.quantity)) + '</td></tr>').join('') + '</tbody></table>' : '') +
           '<div class="receipt-summary">' + (items.length ? '<p>' + units + (units === 1 ? ' unit sold' : ' units sold') + '</p>' : '') +
+          receiptVatRows(sale.net_subtotal ?? sale.amount,sale.vat_amount,sale.vat_rate,sale.vat_mode) +
           '<p class="receipt-total"><strong>' + (sale.voided ? 'Voided total' : 'Total paid') + '</strong><strong>' +
           text(money.format(sale.amount)) + '</strong></p></div>' +
           '<footer class="receipt-footer"><p>' + (sale.voided ? 'This sale was voided.' : 'Thank you for visiting BiLORB.') +
@@ -3438,14 +3539,12 @@ async function staffDashboard() {
           if (!draft) return;
           if (operation === 'finalize-table-bill') {
             const control = queue.querySelector('[data-action="finalize-table-bill"][data-id="' + CSS.escape(id) + '"]');
-            const payment = control?.closest('li').querySelector('[data-table-payment]');
-            if (!payment?.value) {
-              payment?.focus();
-              throw new Error('Choose a payment method before finalizing.');
-            }
-            if (!await confirmAction('Finalize table bill?', 'Record ' + money.format(draft.amount) +
-              ' as paid by ' + payment.value + '?','Finalize bill')) return;
-            const sale = await rpc('finalize_pending_sale',{ draft_key:id,payment_method:payment.value,expected_version:draft.version });
+            const fields = control.closest('li').querySelector('[data-checkout-fields]');
+            const payment = fields.querySelector('[name="payment"]').value;
+            const checkout = paymentDetails(fields,draft.items);
+            if (!await confirmAction('Finalize table bill?', 'Record ' + money.format(checkout.expected_total) +
+              ' as paid by ' + paymentLabels[payment] + '?','Finalize bill')) return;
+            const sale = await rpc('finalize_pending_sale',{ draft_key:id,payment_method:payment,expected_version:draft.version,checkout });
             if (request === generation && session) {
               lastSaleId = sale;
               await show('Sales','Table bill finalized. Receipt ready.');
@@ -4677,13 +4776,14 @@ async function staffDashboard() {
             const cash = summary.cash;
             dayResults.innerHTML = '<p><strong>' + (result.status === 'closed' ? 'Day closed · Saved sign-off' : 'Day open') +
               '</strong></p><dl class="report-metrics">' + [
-                ['Net sales',cost(summary.sales_total)],
-                ...['Cash','Transfer','POS','Other'].map(method => [method,cost(summary.payments[method] ?? 0)]),
+                ['Total collected',cost(summary.sales_total)],
+                ...[...checkoutMethods,'POS'].map(method => [paymentLabels[method],cost(summary.payments[method] ?? 0)]),
                 ['Cash over / short',cash ? cost(cash.variance) : 'Awaiting reconciliation'],
                 ['Pending stock counts',summary.pending_counts],
                 ['Stock losses',summary.stock_losses],
                 ['Open orders',summary.open_orders],['Outstanding bills',summary.unresolved_bills]
               ].map(([label,value]) => '<div><dt>' + label + '</dt><dd>' + text(value) + '</dd></div>').join('') + '</dl>' +
+              closingPosTable(summary) +
               (cash && Number(cash.cash_sales) !== Number(summary.payments.Cash ?? 0)
                 ? '<p class="report-note">Recorded cash sales changed after the last reconciliation.</p>' : '') +
               (result.events.length ? '<details class="count-review"><summary>Close history</summary>' +
@@ -5087,12 +5187,13 @@ async function staffDashboard() {
             if (request !== generation || !session) return;
             if (load !== summaryRequest) return;
             closeResults.innerHTML = '<dl class="shift-close-metrics">' +
-              ['Cash','Transfer','POS','Other'].map((payment) =>
-                '<div><dt>' + payment + '</dt><dd>' + text(money.format(summary.payments[payment] ?? 0)) + '</dd></div>'
+              [...checkoutMethods,'POS'].map((payment) =>
+                '<div><dt>' + paymentLabels[payment] + '</dt><dd>' + text(money.format(summary.payments[payment] ?? 0)) + '</dd></div>'
               ).join('') + [
                 ['Voided sales',summary.voids],...(summary.losses == null ? [] : [['Stock loss incidents',summary.losses]]),
                 ['Open orders',summary.orders],['Unresolved bills',summary.bills]
               ].map(([label,value]) => '<div><dt>' + label + '</dt><dd>' + text(value) + '</dd></div>').join('') + '</dl>' +
+              closingPosTable(summary) +
               (summary.recent_losses?.length ? '<details><summary>Recent stock losses</summary><ul class="menu-management-list">' +
                 summary.recent_losses.map((loss) => '<li><div><strong>' + text(loss.name) + '</strong><p>' +
                   text(loss.quantity + ' ' + loss.unit + ' · ' + loss.reason) + '</p></div><time>' +
@@ -6196,6 +6297,40 @@ async function staffDashboard() {
         if (session && current === 'Staff Accounts') await show('Staff Accounts','Account ' + { suspend:'suspended', archive:'archived', reinstate:'reinstated' }[operation] + '.');
       });
     },
+    async 'POS & VAT'() {
+      const request = generation;
+      const [settings,menu] = await Promise.all([
+        rpc('get_checkout_settings',{}),rows('menu_items','select=id,name&order=name,id')
+      ]);
+      if (request !== generation || !session) return;
+      const exempt = new Set(settings.exempt_items.map(String));
+      panel.innerHTML = '<section class="staff-access-card"><h2>POS &amp; VAT</h2>' +
+        '<p>Label the physical terminals to match these names. Cashiers choose the terminal for Card and Transfer to POS.</p>' +
+        '<ul>' + settings.terminals.map(item => '<li>' + text(item.name) + '</li>').join('') + '</ul>' +
+        form('vat-settings',
+          dropdown('VAT treatment','vat_mode',[option('off','VAT off'),option('inclusive','Menu prices already include VAT'),
+            option('exclusive','Add VAT at checkout')]) +
+          input('VAT rate (%)','vat_rate','type="number" min="0" max="100" step="0.01" required') +
+          '<details><summary>VAT exemptions by menu item</summary><div class="manager-permission-choices" id="vat-menu-items">' +
+          menu.map(item => '<label class="check"><input type="checkbox" name="exempt" value="' + text(item.id) +
+            '"' + (exempt.has(String(item.id)) ? ' checked' : '') + '> ' + text(item.name) + '</label>').join('') +
+          '</div></details>','Save VAT settings') + '</section>';
+      const editor = select('#vat-settings');
+      editor.elements.vat_mode.value = settings.mode;
+      editor.elements.vat_rate.value = settings.rate;
+      const syncRate = () => {
+        const enabled = editor.elements.vat_mode.value !== 'off';
+        editor.elements.vat_rate.disabled = !enabled;
+        editor.elements.vat_rate.min = enabled ? '0.01' : '0';
+      };
+      editor.elements.vat_mode.addEventListener('change',syncRate);
+      syncRate();
+      const list = select('#vat-menu-items');
+      addListSearch(list,list.children,'Find a menu item to exempt');
+      register('vat-settings',data => rpc('set_checkout_vat',{ vat_mode:data.vat_mode,
+        vat_rate:Number(data.vat_rate || 0),exempt_menu_items:new FormData(editor).getAll('exempt') }),
+      'VAT settings saved.');
+    },
     async 'Change password'() {
       const passwordField = (label,name,attributes) => '<div class="password-field"><label for="change-' + name + '">' +
         label + '</label><div class="password-input"><input id="change-' + name + '" name="' + name +
@@ -6244,6 +6379,7 @@ async function staffDashboard() {
     for (const tab of tabs.querySelectorAll('[data-view]')) tab.setAttribute('aria-pressed',String(tab.dataset.view === view));
     tabs.inert = true;
     panel.onclick = null;
+    panel.onchange = null;
     delete status.dataset.tone;
     status.textContent = message;
     panel.textContent = 'Loading...';
@@ -6396,6 +6532,7 @@ async function staffDashboard() {
       ]],
       ['Finance',[
         ['Day Close',hasAny('reports','cash_reconciliation','day_close')], ['Operating Expenses',managerCan('operating_expenses')],
+        ['POS & VAT',administrator()],
         ['Business Reports',hasAny('reports','daily_profit','stock_losses')],
         ['Menu Transactions',canOpenSales() || managerCan('reports')]
       ]],
@@ -6441,7 +6578,8 @@ async function staffDashboard() {
       'Purchases & Suppliers':'receive goods inventory buying invoices due date supplier balances payments purchase corrections reverse invoice',
       'Stock Counts':'physical inventory quantity discrepancy count review approve',
       'Stock Costs':'missing cost unit cost price history inventory costing',
-      'Day Close':'end of day close reopen sign off shift summary daily cash reconciliation till drawer variance',
+      'Day Close':'end of day close reopen sign off shift summary daily cash reconciliation till drawer variance pos',
+      'POS & VAT':'payment terminal card transfer machine tax rate exempt inclusive exclusive receipt',
       'Operating Expenses':'record void cost fuel rent utilities payments operating costs',
       'Business Reports':'revenue staff performance csv daily gross profit margins stock losses activity attendance',
       'Audit Trail':'changes history audit log', 'Menu Management':'food drinks prices items categories qr',

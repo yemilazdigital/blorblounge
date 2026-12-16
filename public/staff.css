@@ -2150,3 +2150,12 @@
 #staff-removal label { display: grid; gap: .35rem; margin-block: .75rem; }
 #staff-removal label[hidden], #staff-removal-status:empty { display: none; }
 #staff-removal-status { color: #f1c0b6; }
+
+
+[data-checkout-fields] {
+  display: grid;
+  gap: .65rem;
+  min-width: 0;
+}
+[data-checkout-fields] [hidden],
+#sale-vat-preview:empty { display: none; }
