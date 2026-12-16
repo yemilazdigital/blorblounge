@@ -2159,3 +2159,48 @@
 }
 [data-checkout-fields] [hidden],
 #sale-vat-preview:empty { display: none; }
+
+
+.staff-searchable-picker {
+  min-width: 0;
+}
+.sale-line-product > .staff-searchable-picker {
+  flex: 1;
+}
+.staff-searchable-picker:has(> label[hidden]),
+.staff-picker-search[hidden],
+.staff-picker-results[hidden] {
+  display: none;
+}
+.staff-picker-search {
+  display: grid;
+  gap: .25rem;
+  margin-block-end: .35rem;
+}
+.staff-picker-search .staff-search-status:empty {
+  display: none;
+}
+.staff-picker-results {
+  display: grid;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  border: 1px solid #638891;
+  border-radius: .45rem;
+  background: var(--brand-mist);
+  overflow-y: auto;
+  max-height: 12rem;
+}
+.staff-picker-results button {
+  width: 100%;
+  min-height: 44px;
+  padding: .5rem .65rem;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+.staff-picker-results button:is(:hover,:focus-visible) {
+  background: #315861;
+}

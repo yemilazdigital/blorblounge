@@ -1852,32 +1852,128 @@ async function staffDashboard() {
     'Work Log':'Search your work log'
   };
   const addTableSearch = (container,label) => addListSearch(container,container?.querySelectorAll('tbody tr'),label);
+  const pickerSearches = new WeakMap();
   function addPickerSearch(picker,label) {
-    if (!picker || picker.options.length < 3) return;
-    const wrapper = document.createElement('label');
-    wrapper.className = 'staff-picker-search';
-    wrapper.textContent = label;
+    if (!picker || picker.multiple || picker.size > 1) return;
+    const existing = pickerSearches.get(picker);
+    if (existing) {
+      if (label) existing.field.setAttribute('aria-label',label);
+      existing.refresh();
+      return;
+    }
+    if (picker.options.length < 2) return;
+
+    const implicitLabel = picker.closest('label');
+    const search = document.createElement('div');
+    search.className = 'staff-picker-search';
     const field = document.createElement('input');
     field.type = 'search';
     field.autocomplete = 'off';
-    const result = document.createElement('span');
-    result.className = 'staff-search-status';
-    result.setAttribute('role','status');
-    wrapper.append(field,result);
-    picker.closest('.field').before(wrapper);
-    function filterOptions() {
-      let count = 0;
-      for (const option of picker.options) {
-        if (!option.value) continue;
-        const matches = matchesSearch(option.textContent,field.value);
-        option.hidden = !matches && !option.selected;
-        if (matches) count++;
-      }
-      result.textContent = field.value.trim() ? (count ? count + (count === 1 ? ' match' : ' matches') : 'No matching options.') : '';
+    field.placeholder = 'Search options';
+    const pickerLabel = picker.labels?.[0];
+    const caption = pickerLabel && [...pickerLabel.childNodes]
+      .filter(node => node.nodeType === Node.TEXT_NODE).map(node => node.textContent.trim()).join(' ').trim();
+    field.setAttribute('aria-label',label || (caption ? 'Search ' + caption : 'Search options'));
+    const status = document.createElement('span');
+    status.className = 'staff-search-status';
+    status.setAttribute('role','status');
+    const results = document.createElement('ul');
+    results.className = 'staff-picker-results';
+    results.hidden = true;
+    search.append(field,status,results);
+    if (implicitLabel) {
+      const wrapper = document.createElement('div');
+      wrapper.className = 'staff-searchable-picker';
+      implicitLabel.before(wrapper);
+      wrapper.append(search,implicitLabel);
+    } else {
+      picker.before(search);
     }
-    field.addEventListener('input',filterOptions);
-    picker.addEventListener('change',filterOptions);
+
+    function refresh() {
+      search.hidden = picker.disabled || picker.hidden || picker.options.length < 2;
+      if (search.hidden || !field.value.trim()) {
+        results.hidden = true;
+        results.replaceChildren();
+        status.textContent = '';
+        return;
+      }
+      const matches = Array.from(picker.options).filter(option => option.value && !option.hidden &&
+        !option.disabled && !option.closest('optgroup:disabled') &&
+        matchesSearch([option.label,option.closest('optgroup')?.label].filter(Boolean).join(' '),field.value));
+      const entries = matches.map(option => {
+        const row = document.createElement('li');
+        const choice = document.createElement('button');
+        choice.type = 'button';
+        choice.textContent = option.label;
+        choice.dataset.pickerValue = option.value;
+        row.append(choice);
+        return row;
+      });
+      results.replaceChildren(...entries);
+      results.hidden = !matches.length;
+      status.textContent = matches.length ?
+        matches.length + (matches.length === 1 ? ' match' : ' matches') : 'No matching options.';
+    }
+
+    function choose(choice) {
+      if (!choice || picker.disabled) return;
+      picker.value = choice.dataset.pickerValue;
+      field.value = '';
+      picker.focus({ preventScroll:true });
+      picker.dispatchEvent(new Event('input',{ bubbles:true }));
+      picker.dispatchEvent(new Event('change',{ bubbles:true }));
+    }
+    field.addEventListener('input',refresh);
+    field.addEventListener('keydown',event => {
+      if (event.key === 'Escape' && field.value) {
+        event.preventDefault();
+        event.stopPropagation();
+        field.value = '';
+        refresh();
+      }
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        choose(results.querySelector('button'));
+      }
+      if (event.key === 'ArrowDown' && !results.hidden) {
+        event.preventDefault();
+        results.querySelector('button')?.focus();
+      }
+    });
+    results.addEventListener('click',event => choose(event.target.closest('button')));
+    picker.addEventListener('change',() => {
+      field.value = '';
+      refresh();
+    });
+    pickerSearches.set(picker,{ field,refresh });
+    refresh();
   }
+
+  const scanPickers = root => {
+    const pickers = root.matches('select') ? [root] : root.querySelectorAll('select');
+    for (const picker of pickers) addPickerSearch(picker);
+  };
+  scanPickers(document.body);
+  new MutationObserver(records => {
+    const changed = new Set();
+    for (const record of records) {
+      const parentPicker = record.target.closest?.('select');
+      if (parentPicker) changed.add(parentPicker);
+      for (const node of record.addedNodes) {
+        if (node.nodeType === Node.ELEMENT_NODE && !node.closest('.staff-picker-search')) scanPickers(node);
+      }
+    }
+    for (const picker of changed) if (picker.isConnected) addPickerSearch(picker);
+  }).observe(document.body,{ subtree:true,childList:true,attributes:true,attributeFilter:['disabled','hidden','label'] });
+  document.addEventListener('reset',event => {
+    queueMicrotask(() => {
+      for (const picker of event.target.querySelectorAll('select')) {
+        const search = pickerSearches.get(picker);
+        if (search) search.refresh();
+      }
+    });
+  });
   const getOpenShift = async () => {
     const [shift] = await rows('shifts', 'staff_id=eq.' + profile.id + '&clock_out=is.null&limit=1');
     return shift;
@@ -2240,7 +2336,7 @@ async function staffDashboard() {
       function updateTotal() {
         const items = Array.from(lines.children).flatMap(line => {
           const item = menuById.get(line.querySelector('select').value);
-          const quantity = line.querySelector('input');
+          const quantity = line.querySelector('input[type="number"]');
           return item && quantity.validity.valid ? [{ ...item,quantity:quantity.valueAsNumber }] : [];
         });
         const quote = checkoutTotals(checkoutSettings,items);
@@ -2262,7 +2358,7 @@ async function staffDashboard() {
           if (!picker.value) {
             picker.options[0].textContent = item.name + ' is unavailable. Remove or replace it.';
           }
-          line.querySelector('input').value = item.quantity;
+          line.querySelector('input[type="number"]').value = item.quantity;
         }
         lines.append(line);
         if (focus) picker.focus();
@@ -2284,7 +2380,7 @@ async function staffDashboard() {
         submit(editor,status,async ({order_note}) => {
           const order_lines = Array.from(lines.children,line => {
             const item = menuById.get(line.querySelector('select').value);
-            return { id:item.id,quantity:line.querySelector('input').valueAsNumber,price:item.price };
+            return { id:item.id,quantity:line.querySelector('input[type="number"]').valueAsNumber,price:item.price };
           });
           const id = await rpc('save_service_order',{ order_key:orderKey,
             table_key:selected?.table_id ?? editor.elements.table_key.value,order_lines,order_note,
@@ -3201,7 +3297,7 @@ async function staffDashboard() {
           const selected = new Set();
           for (const line of lines.children) {
             const item = line.querySelector('select');
-            const quantity = line.querySelector('input');
+            const quantity = line.querySelector('input[type="number"]');
             const product = itemsById.get(item.value);
             const image = line.querySelector('.sale-item-photo');
             const photo = menuPhotos.get(item.value);
@@ -3284,7 +3380,7 @@ async function staffDashboard() {
         }
         showCashierEligibility();
         saleForm.addEventListener('input',event => {
-          if (draftInEditor && !event.target.closest('[data-checkout-fields]')) draftChanged = true;
+          if (draftInEditor && !event.target.closest('[data-checkout-fields],.staff-picker-search')) draftChanged = true;
         });
         function collectSale() {
           const total = updateTotal();
@@ -3292,7 +3388,7 @@ async function staffDashboard() {
           if (total <= 0 || total > 999999999999) throw new Error('Enter items with a valid positive sale total.');
           const items = Array.from(lines.children,(line) => {
             const item = itemsById.get(line.querySelector('select').value);
-            return { id:item.id, quantity:line.querySelector('input').valueAsNumber, unit_price:item.price };
+            return { id:item.id, quantity:line.querySelector('input[type="number"]').valueAsNumber, unit_price:item.price };
           });
           return { data:Object.fromEntries(new FormData(saleForm)),items };
         }
@@ -3332,7 +3428,7 @@ async function staffDashboard() {
             for (const item of draft.items) {
               const itemSelect = addLine();
               itemSelect.value = String(item.id);
-              itemSelect.closest('.sale-line').querySelector('input').value = item.quantity;
+              itemSelect.closest('.sale-line').querySelector('input[type="number"]').value = item.quantity;
             }
           }
           const customerOrder = draft?.booked_role === 'server';
