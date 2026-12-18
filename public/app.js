@@ -1606,10 +1606,10 @@ async function staffDashboard() {
       if (pending.request !== generation || !session) return;
       removal.close();
       staffRemoval = undefined;
-      await show('Staff Accounts',{
-        keep:'Staff access removed. Records kept.',
-        transfer:'Staff access removed and open work transferred.',
-        clear:'Staff access removed and unfinished work cleared.'
+      await show(current,{
+        keep:'Staff account archived. Records kept.',
+        transfer:'Staff account archived and open work transferred.',
+        clear:'Staff account archived and unfinished work cleared.'
       }[handling]);
     } catch (error) {
       if (pending.request === generation && session && /changed.*preview/i.test(error.message)) {
@@ -6473,6 +6473,7 @@ async function staffDashboard() {
         if (request === generation && session) await show('Homepage Editor','Homepage changes saved.');
       });
     },
+    'Archived Staff': () => views['Staff Accounts'](),
     'Create Staff Account': () => views['Staff Accounts'](),
     'Staff Roles': () => views['Staff Accounts'](),
     'Manager Permissions': () => views['Staff Accounts'](),
@@ -6481,6 +6482,7 @@ async function staffDashboard() {
       const request = generation;
       const accountPage = current;
       const rosterPage = accountPage === 'Staff Accounts';
+      const archivePage = accountPage === 'Archived Staff';
       const rolesPage = accountPage === 'Staff Roles';
       const managerPage = accountPage === 'Manager Permissions';
       const people = await rows('staff_profiles', 'order=name');
@@ -6494,7 +6496,8 @@ async function staffDashboard() {
       const canManageManager = person => admin() && hasManagerRole(person) && person.status !== 'archived' &&
         (administrator() || canManage(person));
       const others = people.filter((person) => canManage(person) && person.status !== 'archived');
-      const visiblePeople = rosterPage ? people : rolesPage ? people.filter(canAssignExtra) :
+      const visiblePeople = rosterPage ? people.filter(person => person.status !== 'archived') :
+        archivePage ? people.filter(person => person.status === 'archived') : rolesPage ? people.filter(canAssignExtra) :
         managerPage ? people.filter(canManageManager) : [];
       const roleOptions = Object.entries(jobWorkspaces).filter(([key]) =>
         administrator() || (key !== 'admin' && (admin() || key !== 'manager')))
@@ -6509,12 +6512,13 @@ async function staffDashboard() {
           input('Name','display_name','maxlength="100" required') +
           dropdown('Job role','access_role',roleOptions,roleId);
       panel.innerHTML = '<div class="staff-access-heading"><div><h2>' + text(accountPage) + '</h2>' +
-        '<p>' + text(rosterPage ? 'Review staff accounts and manage access status.' :
+        '<p>' + text(rosterPage ? 'Review current staff accounts and manage access status.' :
+          archivePage ? 'Review removed staff accounts, restore access or resolve unfinished work. Historical records are retained.' :
           rolesPage ? 'Edit staff details and assign second roles.' :
           managerPage ? 'Grant or revoke individual manager permissions.' :
           accountPage === 'Deputy Access' ? 'Manage the Deputy Administrator seat.' :
           'Create or link a staff sign-in account.') + '</p></div></div>' +
-        workspaceLinks(['Staff Accounts','Create Staff Account','Staff Roles','Manager Permissions','Deputy Access']
+        workspaceLinks(['Staff Accounts','Archived Staff','Create Staff Account','Staff Roles','Manager Permissions','Deputy Access']
           .filter(view => view !== accountPage)) +
         (administrator() ? '<section class="staff-access-card staff-deputy-seat" aria-labelledby="deputy-access-heading"' +
           (accountPage === 'Deputy Access' ? '' : ' hidden') + '>' +
@@ -6532,13 +6536,13 @@ async function staffDashboard() {
         Object.entries(statusLabels).map(([status,label]) => '<div><dt>' + label + '</dt><dd>' +
           people.filter((person) => person.status === status).length + '</dd></div>').join('') + '</dl>' +
         '<section class="staff-access-card staff-roster" aria-labelledby="team-roster-heading"' +
-        (rosterPage || rolesPage || managerPage ? '' : ' hidden') + '><div class="staff-roster-heading">' +
-        '<h3 id="team-roster-heading">' + (rolesPage ? 'Second roles' : managerPage ? 'Manager access' : 'Team roster') +
+        (rosterPage || archivePage || rolesPage || managerPage ? '' : ' hidden') + '><div class="staff-roster-heading">' +
+        '<h3 id="team-roster-heading">' + (rolesPage ? 'Second roles' : managerPage ? 'Manager access' : archivePage ? 'Archived accounts' : 'Team roster') +
         '</h3><span>' + visiblePeople.length + (visiblePeople.length === 1 ? ' account' : ' accounts') + '</span></div>' +
         (visiblePeople.length ? '<div class="staff-account-filters">' +
           input('Search team roster','staff_account_search','type="search" placeholder="Search by name or role" autocomplete="off"') +
           '<label>Account status<select id="staff-account-filter">' + option('','All statuses') +
-          Object.entries(statusLabels).map(([value,label]) => option(value,label)).join('') + '</select></label></div>' +
+          Object.entries(statusLabels).filter(([value]) => archivePage ? value === 'archived' : value !== 'archived').map(([value,label]) => option(value,label)).join('') + '</select></label></div>' +
           '<p class="staff-account-results" role="status"></p><ul class="staff-account-list">' + visiblePeople.map((person) =>
           '<li data-status="' + text(person.status) + '" data-search-text="' +
           text([person.name,rosterRole(person),workspaceLabel(secondRole(person)),person.status].join(' ')) +
@@ -6551,7 +6555,7 @@ async function staffDashboard() {
           (hasManagerRole(person) ? '<span class="staff-role-tag">' +
             (person.manager_access_enabled === false ? 'Manager access paused' : 'Manager access granted') + '</span>' : '') +
           '</div></div>' +
-          (rosterPage && canManage(person) ? '<div class="staff-account-actions">' +
+          ((rosterPage || archivePage) && canManage(person) ? '<div class="staff-account-actions">' +
             (person.status === 'archived' ? '' : action('edit-staff','Edit',record(person.id))) +
             (person.status === 'active' ? action('suspend','Suspend',record(person.id)) : action('reinstate','Reinstate',record(person.id))) +
             (administrator() ? action('remove-staff',person.status === 'archived' ? 'Resolve open work' : 'Delete staff account',record(person.id)) :
@@ -6573,7 +6577,7 @@ async function staffDashboard() {
             '</div></fieldset>' + button('Save permissions','type="submit"') + '</form>' +
             action('manager-access',person.manager_access_enabled === false ? 'Grant manager access' : 'Revoke manager access',record(person.id)) +
             '</details>' : '') +
-          '</li>').join('') + '</ul>' : '<p>No staff accounts found.</p>') + '</section>' +
+          '</li>').join('') + '</ul>' : '<p>' + (archivePage ? 'No archived staff accounts.' : 'No staff accounts found.') + '</p>') + '</section>' +
         '<div class="staff-access-tools"' + (rolesPage || accountPage === 'Create Staff Account' ? '' : ' hidden') + '>' +
         (admin() ? '<section class="staff-access-card" aria-labelledby="staff-create-heading"' +
           (accountPage === 'Create Staff Account' ? '' : ' hidden') + '>' +
@@ -6702,7 +6706,7 @@ async function staffDashboard() {
         if (!person || !canManage(person)) return;
         if (operation === 'remove-staff' && administrator()) {
           const preview = await rpc('preview_staff_removal',{ target:id });
-          if (!session || current !== 'Staff Accounts' || request !== generation) return;
+          if (!session || current !== accountPage || request !== generation) return;
           populateStaffRemoval(person,people,preview);
           removal.showModal();
           return;
@@ -6719,7 +6723,7 @@ async function staffDashboard() {
           'They will lose access to the Team Portal and any open shift will close. Their records will be kept.';
         if (!await confirmAction(label + ' ' + person.name + '?',message,label + ' account',operation !== 'reinstate')) return;
         await rpc('manage_staff_account',{ target:id,operation });
-        if (session && current === 'Staff Accounts') await show('Staff Accounts','Account ' + { suspend:'suspended', archive:'archived', reinstate:'reinstated' }[operation] + '.');
+        if (session && current === accountPage && request === generation) await show(accountPage,'Account ' + { suspend:'suspended', archive:'archived', reinstate:'reinstated' }[operation] + '.');
       });
     },
     async 'Shift Access'() {
@@ -7031,7 +7035,7 @@ async function staffDashboard() {
         ['Gallery',managerCan('gallery')], ['Add Gallery Photo',managerCan('gallery')], ['Homepage Editor',admin()], ['Homepage Slideshow',admin()]
       ]],
       ['Administration',[
-        ['Staff Accounts',managerCan('accounts')], ['Create Staff Account',managerCan('accounts') && admin()],
+        ['Staff Accounts',managerCan('accounts')], ['Archived Staff',managerCan('accounts')], ['Create Staff Account',managerCan('accounts') && admin()],
         ['Staff Roles',managerCan('accounts')], ['Manager Permissions',managerCan('accounts') && admin()],
         ['Deputy Access',administrator()], ['Shift Access',administrator()],
         ['Audit Trail',managerCan('audit')], ['Email Delivery',admin()], ['Test Email',admin()]
@@ -7109,7 +7113,7 @@ async function staffDashboard() {
       'Cost Price History':'inventory unit cost change history',
       'Audit Trail':'changes history audit log', 'Menu Management':'food drinks prices items categories qr',
       'Menu Welcome':'audio spoken greeting voice qr', 'Homepage Editor':'public display featured content announcements',
-      'Homepage Slideshow':'hero header slideshow pictures', 'Staff Accounts':'access team roster job roles permissions',
+      'Homepage Slideshow':'hero header slideshow pictures', 'Staff Accounts':'access team roster job roles permissions active suspended', 'Archived Staff':'deleted removed archived former staff accounts restore reinstate',
       Payroll:'my pay salary wages bonus debt payment acknowledge daily accrual', 'Change password':'account security',
       'Payment Details':'bank account number account holder salary payment details',
       'Email Delivery':'staff notifications outbox resend test mail queue retries failures'
