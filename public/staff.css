@@ -2338,3 +2338,25 @@
   .sale-item-summary { padding: .55rem; }
   .sale-item-summary-price { font-size: .9rem; }
 }
+
+/* Outstanding work counts on workspace navigation and shortcuts. */
+.workspace-pending-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  min-width: 1.65rem;
+  min-height: 1.65rem;
+  padding: .15rem .4rem;
+  border-radius: 999px;
+  background: #f7cf83;
+  color: #30210c;
+  font-size: .76rem;
+  font-weight: 750;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.workspace-pending-count[hidden] { display: none; }
+.workspace-shortcut-indicators { display: inline-flex; align-items: center; gap: .3rem; flex: none; }
+[data-page="staff"] .team-nav-group button { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+#team-current-section .workspace-pending-count { margin-inline-start: .45rem; vertical-align: middle; }

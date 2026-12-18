@@ -1918,7 +1918,7 @@ async function staffDashboard() {
       control.disabled = true;
       delete status.dataset.tone;
       status.textContent = '';
-      try { await handler(control.dataset); }
+      try { await handler(control.dataset); void refreshPendingCounts(); }
       catch (error) { status.dataset.tone = 'error'; status.textContent = error.message; }
       finally { control.disabled = false; }
     };
@@ -2088,9 +2088,42 @@ async function staffDashboard() {
   const shiftControl = select('#staff-shift-control');
   let shiftAccess;
   let shiftAccessTimer;
+  let pendingCounts = {};
+  let pendingCountRequest = 0;
+  const pendingBadge = view => '<span class="workspace-pending-count" data-pending-count-for="' + text(view) + '" hidden></span>';
+  function renderPendingCounts() {
+    document.querySelectorAll('[data-pending-count-for]').forEach(badge => {
+      const view = badge.dataset.pendingCountFor;
+      const count = Number(pendingCounts[view] || 0);
+      badge.hidden = !count || !canOpenSection(view);
+      badge.textContent = count || '';
+      badge.setAttribute('aria-label',count + (view === 'Messages' ? ' unread' : ' outstanding'));
+    });
+  }
+  function resetPendingCounts() {
+    pendingCountRequest++;
+    pendingCounts = {};
+    renderPendingCounts();
+  }
+  async function refreshPendingCounts() {
+    if (!session || !staffWorkspace || !shiftAccess?.allowed) {
+      resetPendingCounts();
+      return;
+    }
+    const request = ++pendingCountRequest;
+    try {
+      const counts = await rpc('staff_workspace_pending_counts',{});
+      if (request !== pendingCountRequest) return;
+      pendingCounts = counts || {};
+      renderPendingCounts();
+    } catch {
+      if (request === pendingCountRequest) resetPendingCounts();
+    }
+  }
   function resetShiftAccess() {
     clearTimeout(shiftAccessTimer);
     shiftAccess = undefined;
+    resetPendingCounts();
     shiftControl.hidden = true;
   }
   async function syncShiftAccess(request) {
@@ -2110,6 +2143,7 @@ async function staffDashboard() {
       const previous = shiftAccess?.allowed;
       try {
         const next = await syncShiftAccess(request);
+        if (next) void refreshPendingCounts();
         if (next && previous !== undefined && previous !== next.allowed && !['Attendance','Attendance History'].includes(current)) {
           await show(current,next.allowed ? 'Shift access restored.' : 'Check in to use your workspace.');
         }
@@ -2311,7 +2345,7 @@ async function staffDashboard() {
           '<button class="team-shortcut' + (featured && index === 0 ? ' team-shortcut-featured' : '') +
           '" type="button" data-action="open" data-view="' + text(view) +
           '"><span class="team-shortcut-copy"><strong>' + text(title) + '</strong><span>' + text(description) +
-          '</span></span><span class="team-shortcut-arrow" aria-hidden="true">→</span></button>').join('') +
+          '</span></span>' + pendingBadge(view) + '<span class="team-shortcut-arrow" aria-hidden="true">→</span></button>').join('') +
         '</div></section>';
       const todayLabel = new Intl.DateTimeFormat('en-NG',{ dateStyle:'full',timeZone:'Africa/Lagos' }).format(new Date());
       panel.innerHTML = '<div class="team-overview"><div class="team-dashboard-heading"><div><h2>Dashboard</h2><p>' +
@@ -6953,7 +6987,8 @@ async function staffDashboard() {
     welcomePreview = undefined;
     const request = ++generation;
     current = view;
-    currentSection.textContent = sectionLabel(view);
+    currentSection.innerHTML = text(sectionLabel(view)) + pendingBadge(view);
+    renderPendingCounts();
     menuToggle.disabled = true;
     for (const tab of tabs.querySelectorAll('[data-view]')) tab.setAttribute('aria-pressed',String(tab.dataset.view === view));
     tabs.inert = true;
@@ -6965,6 +7000,7 @@ async function staffDashboard() {
     try {
       const access = await syncShiftAccess(request);
       if (!access || request !== generation || !session) return;
+      void refreshPendingCounts();
       if (!access.allowed && !['Attendance','Attendance History'].includes(view)) {
         panel.innerHTML = '<section class="staff-attendance"><h2>Check in to start your shift</h2>' +
           '<p>Your ' + text(job().label) + ' workspace is available during an open shift.</p>' +
@@ -6974,6 +7010,7 @@ async function staffDashboard() {
       }
       await views[view]();
       if (request === generation && session) {
+        renderPendingCounts();
         if (recordSearchLabels[view]) {
           addTableSearch(panel.querySelector(':scope > .table-wrap'),recordSearchLabels[view]);
         }
@@ -7080,6 +7117,7 @@ async function staffDashboard() {
   });
 
   async function openDashboard(account) {
+    resetPendingCounts();
     stopOrderAlerts();
     profile = account;
     payrollStaff = undefined;
@@ -7180,13 +7218,13 @@ async function staffDashboard() {
     tabs.innerHTML = groups.map(([label,entries]) => {
       const links = entries.filter(([,allowed]) => allowed);
       return links.length ? '<div class="team-nav-group"><p>' + text(label) + '</p>' +
-        links.map(([view]) => '<button type="button" data-view="' + text(view) + '">' + text(sectionLabel(view)) + '</button>').join('') +
+        links.map(([view]) => '<button type="button" data-view="' + text(view) + '">' + '<span>' + text(sectionLabel(view)) + '</span>' + pendingBadge(view) + '</button>').join('') +
         '</div>' : '';
     }).join('');
     const quickActions = workspaceQuickActions(staffWorkspace,canOpenSection);
     shortcuts.querySelector('.staff-shortcut-buttons').innerHTML = quickActions.map(key =>
       '<button type="button" class="button" data-shortcut="' + key + '">' +
-      '<span>' + text(quickActionDestinations[key][0]) + '</span><span aria-hidden="true">→</span></button>').join('');
+      '<span>' + text(quickActionDestinations[key][0]) + '</span><span class="workspace-shortcut-indicators">' + pendingBadge(quickActionDestinations[key][1]) + '<span aria-hidden="true">→</span></span></button>').join('');
     shortcuts.hidden = !quickActions.length;
     tabs.onclick = (event) => {
       const button = event.target.closest('[data-view]');
