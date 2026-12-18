@@ -2360,3 +2360,63 @@
 .workspace-shortcut-indicators { display: inline-flex; align-items: center; gap: .3rem; flex: none; }
 [data-page="staff"] .team-nav-group button { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
 #team-current-section .workspace-pending-count { margin-inline-start: .45rem; vertical-align: middle; }
+
+/* Role-specific shortcuts with compact, readable labels and clear pending badges. */
+.staff-shortcut-buttons { grid-auto-rows: 1fr; }
+@media (min-width: 801px) {
+  .staff-shortcut-buttons { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+.staff-shortcuts .button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: "icon label badge";
+  align-items: center;
+  justify-content: stretch;
+  min-height: 68px;
+  padding: .65rem .75rem;
+  gap: .6rem;
+  border-radius: .75rem;
+  background: #153940;
+  border-color: #4f7b83;
+  transition: background .16s, border-color .16s;
+}
+.staff-shortcuts .button:hover { background: #1b4c56; border-color: #8fd6dd; }
+.staff-shortcuts .button:active { background: #205966; }
+.quick-action-icon-box {
+  grid-area: icon;
+  display: grid;
+  place-items: center;
+  width: 2.15rem;
+  height: 2.15rem;
+  border-radius: .55rem;
+  background: #0d2931;
+  border: 1px solid #426c75;
+  color: #a9e6eb;
+}
+.quick-action-icon { display: block; width: 1.3rem; height: 1.3rem; }
+.quick-action-label {
+  grid-area: label;
+  min-width: 0;
+  font-weight: 650;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.staff-shortcuts .workspace-pending-count { grid-area: badge; justify-self: end; }
+@media (max-width: 800px) {
+  .staff-shortcuts .button {
+    grid-template-columns: minmax(0,1fr) auto;
+    grid-template-areas: "icon badge" "label label";
+    grid-template-rows: auto 1fr;
+    align-items: start;
+    gap: .35rem .5rem;
+    min-height: 80px;
+    padding: .6rem .65rem;
+  }
+  .quick-action-icon-box { width: 1.95rem; height: 1.95rem; }
+  .quick-action-icon { width: 1.2rem; height: 1.2rem; }
+  .quick-action-label { align-self: center; }
+  .staff-shortcuts .workspace-pending-count { align-self: start; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .staff-shortcuts .button { transition: none; }
+}

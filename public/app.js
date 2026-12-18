@@ -1344,6 +1344,55 @@ const quickActionDestinations = {
   snooker:['Snooker sessions','Work Log','job-log']
 };
 
+const quickActionIcons = {
+  addMenu:'<path d="M4 19V5a2 2 0 0 1 2-2h10v5M4 19a2 2 0 0 0 2 2h14M4 19a2 2 0 0 1 2-2h4M15 12h8m-4-4v8"/>',
+  addStock:'<path d="m3 7 9-4 9 4-9 4-9-4Zm0 0v10l9 4 3-1m-3-9v10m9-14v5m-2 2v8m-4-4h8"/>',
+  accounts:'<circle cx="9" cy="8" r="3"/><path d="M3 21v-2a6 6 0 0 1 12 0v2m2-16a3 3 0 0 1 0 6m1 3a5 5 0 0 1 4 5v2"/>',
+  reports:'<path d="M3 3v18h18M8 16v-4m5 4V7m5 9V4"/>',
+  close:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-13 6 2 2 5-5"/>',
+  purchases:'<path d="M3 4h2l2 11h12l2-8H6m1 8-2 3h14"/><circle cx="8" cy="21" r="1"/><circle cx="18" cy="21" r="1"/>',
+  counts:'<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2h6v2M9 10l1 1 2-2m-3 6 1 1 2-2m3-4h1m-1 5h1"/>',
+  reservations:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-13 4h2m4 0h2m-8 3h2"/>',
+  stockAlerts:'<path d="M4 10a8 8 0 0 1 16 0v5l2 3H2l2-3v-5Zm5 11h6m-3-16v5m0 3h.01"/>',
+  teamAttendance:'<circle cx="8" cy="7" r="3"/><path d="M2 20v-2a6 6 0 0 1 10-4m4-10a3 3 0 0 1 0 6"/><circle cx="17" cy="17" r="5"/><path d="M17 14v3l2 1"/>',
+  salaryPayments:'<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20m-15 5h4m5 0h2"/>',
+  sale:'<path d="M4 3h16v18l-4-2-4 2-4-2-4 2V3Zm4 5h8m-8 4h4m3 3h4m-2-2v4"/>',
+  pending:'<path d="M4 3h14v9M4 3v18l4-2 4 2h1M8 7h6m-6 4h4"/><circle cx="18" cy="17" r="5"/><path d="M18 14v3l2 1"/>',
+  saleHistory:'<path d="M4 3h11v10M4 3v17l4-2 4 2m-4-13h4m-4 4h4"/><circle cx="18" cy="17" r="5"/><path d="M18 14v3l2 1"/>',
+  book:'<rect x="4" y="4" width="16" height="17" rx="2"/><path d="M8 4V2h8v2m-8 7h8m-4-4v8"/>',
+  serviceOrders:'<path d="M3 15h18m-16 0a7 7 0 0 1 14 0M12 5V3M2 19h20m-10-8v1"/>',
+  tableBills:'<path d="M5 3h14v18l-3-2-4 2-4-2-3 2V3Zm4 5h6m-6 4h6m-6 4h3"/>',
+  bookings:'<rect x="3" y="4" width="14" height="17" rx="2"/><path d="M7 4V2h6v2M7 9h6m-6 4h4"/><circle cx="18" cy="17" r="5"/><path d="M18 14v3l2 1"/>',
+  myTableOrders:'<path d="M4 6h16v4H4zM6 10v11m12-11v11m-12-5h12M9 3h6"/>',
+  myTransactions:'<path d="M3 7h17l-4-4m4 4-4 4M21 17H4l4-4m-4 4 4 4"/>',
+  orders:'<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2h6v2M9 9h6m-6 4h6m-6 4h6"/>',
+  billRequests:'<path d="M4 3h15v11M4 3v18l4-2 4 2m-4-14h7m-7 4h4"/><circle cx="18" cy="17" r="5"/><path d="M18 14v.5m-1.6.8c0-1.2 3.2-1.2 3.2 0 0 1-1.6 1-1.6 2m0 2h.01"/>',
+  attendance:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2m-9 5 2-2"/>',
+  attendanceHistory:'<path d="M3 12a9 9 0 1 1 2 6m-2-6V5m0 7h7m2-5v5l3 2"/>',
+  messages:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
+  newMessage:'<path d="M20 12v7H3V5h10m-10 2 9 6m3-6h8m-4-4v8"/>',
+  pay:'<path d="M3 7h17a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Zm0 0 15-4v4m4 6h-6a2 2 0 0 0 0 4h6"/>',
+  paymentDetails:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18m-14 6h4m5 0h2m-11 3h7"/>',
+  work:'<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 3v18m4-14h4m-4 4h4m-4 4h4"/>',
+  workHistory:'<path d="M4 3h13v9M4 3v18h8M8 7h5m-5 4h3"/><circle cx="18" cy="17" r="5"/><path d="M18 14v3l2 1"/>',
+  kitchen:'<path d="M4 14h16l-1 7H5l-1-7Zm2 0a4 4 0 0 1 2-7 4 4 0 0 1 8 0 4 4 0 0 1 2 7M8 17h8"/>',
+  kitchenOrders:'<path d="M3 16h18m-16 0a7 7 0 0 1 14 0M12 6V3M2 20h20"/>',
+  kitchenHistory:'<path d="M2 15h12M4 15a6 6 0 0 1 12-2M10 6V3M2 19h10"/><circle cx="18" cy="17" r="5"/><path d="M18 14v3l2 1"/>',
+  foodTransactions:'<path d="M4 3v7m3-7v7m3-7v7M4 8h6M7 10v11m10-18c-3 2-4 6-4 10h4m0-10v18"/>',
+  kitchenStock:'<path d="M3 8h18v13H3zM2 3h20v5H2zM9 12h6m-6 4h6"/>',
+  kitchenStockHistory:'<path d="M3 7h13M3 3h16v9M3 7v14h10m-6-10h5m-5 4h4"/><circle cx="18" cy="17" r="5"/><path d="M18 14v3l2 1"/>',
+  foodMenu:'<path d="M5 3h14v18H5zM9 7h6m-6 4h6m-6 4h4"/>',
+  bar:'<path d="M4 3h16l-8 9-8-9Zm8 9v8m-5 1h10m-9-14h8"/>',
+  patrol:'<path d="M12 3 3 7v5c0 5 5 8 9 10 4-2 9-5 9-10V7l-9-4Zm-4 9 3 3 5-6"/>',
+  trips:'<path d="m4 14 2-6h12l2 6M3 14h18v5H3zM6 19v2m12-2v2M7 16h2m6 0h2"/>',
+  snooker:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 10h.01m-2 4h4"/>'
+};
+
+function quickActionIcon(key) {
+  return '<svg class="quick-action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' +
+    quickActionIcons[key] + '</svg>';
+}
+
 function workspaceQuickActions(role, canOpen) {
   const priorities = {
     admin:['addMenu','addStock','accounts','reports','close','salaryPayments','stockAlerts','attendance'],
@@ -7457,7 +7506,8 @@ async function staffDashboard() {
     const quickActions = workspaceQuickActions(staffWorkspace,canOpenSection);
     shortcuts.querySelector('.staff-shortcut-buttons').innerHTML = quickActions.map(key =>
       '<button type="button" class="button" data-shortcut="' + key + '">' +
-      '<span>' + text(quickActionDestinations[key][0]) + '</span><span class="workspace-shortcut-indicators">' + pendingBadge(quickActionDestinations[key][1]) + '<span aria-hidden="true">→</span></span></button>').join('');
+      '<span class="quick-action-icon-box">' + quickActionIcon(key) + '</span><span class="quick-action-label">' +
+      text(quickActionDestinations[key][0]) + '</span>' + pendingBadge(quickActionDestinations[key][1]) + '</button>').join('');
     shortcuts.hidden = !quickActions.length;
     tabs.onclick = (event) => {
       const button = event.target.closest('[data-view]');
