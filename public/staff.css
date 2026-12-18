@@ -2219,3 +2219,92 @@
 @media (min-width: 1100px) {
   .staff-shortcut-buttons { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
+
+
+/* Keep the workspace controls within reach on phones without shrinking the content. */
+@media screen and (max-width: 800px) {
+  .staff-content { padding: .85rem clamp(.65rem, 3vw, 1.25rem) 1.5rem; }
+  .team-workspace { gap: .8rem; }
+  .team-navigation {
+    position: sticky;
+    top: 0;
+    z-index: 6;
+    gap: .25rem;
+    background: var(--brand-canvas);
+    border-radius: .7rem;
+  }
+  .team-menu-toggle { min-height: 52px; padding: .5rem .7rem; }
+  .team-menu-toggle > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+  .team-menu-chevron { flex: none; }
+  .team-menu { padding: .55rem; box-shadow: 0 .5rem 1.2rem #0005; }
+  [data-page="staff"] .team-workspace #tabs { max-height: min(48dvh, 23rem); padding: .45rem; }
+  .team-menu .team-section-search { margin: 0; }
+  .team-menu .team-nav-group button { min-height: 48px; padding: .55rem .65rem; overflow-wrap: anywhere; }
+  .staff-content #panel { scroll-margin-top: 4.75rem; padding: clamp(.6rem, 2.4vw, 1.2rem); }
+  .staff-content #panel:has(.team-overview),
+  .staff-content #panel:has(> .inventory-heading) { padding: 0; }
+  .staff-shortcuts { padding: .65rem; }
+  .staff-shortcuts h2 { font-size: .95rem; }
+  .staff-shortcut-buttons { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .45rem; }
+  .staff-shortcuts .button { min-height: 50px; padding: .55rem .6rem; font-size: .875rem; line-height: 1.25; }
+  .staff-shortcuts .button > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+  .staff-content #panel :is(form, fieldset, .field, label, details, section) { min-width: 0; }
+  .staff-content #panel :is(input, select, textarea):not([type=checkbox]):not([type=radio]) { font-size: 16px; min-height: 48px; max-width: 100%; }
+  .team-section-search input, .staff-content .login input { font-size: 16px; }
+  .staff-content #panel :is(button, .button, summary) { min-height: 44px; max-width: 100%; overflow-wrap: anywhere; }
+  .staff-content #panel :is(h2, h3, h4, p, dd, li) { overflow-wrap: anywhere; }
+  .staff-content #panel :is(img, video, canvas) { max-width: 100%; }
+  .workspace-related { gap: .4rem; }
+  .workspace-related .button { flex: 1 1 8rem; text-align: center; }
+  .team-dashboard-heading { padding: .85rem; }
+  .team-dashboard-heading h2 { font-size: 1.85rem; }
+  .team-dashboard-heading time { padding: .3rem .5rem; }
+  .team-overview .duty-card { padding: .85rem; gap: .6rem; }
+  .team-shortcut-group { margin-top: 1rem; }
+  .team-shortcuts { gap: .5rem; }
+  .team-shortcut { min-width: 0; min-height: 4.25rem; padding: .7rem; gap: .5rem; }
+  .team-shortcut-copy { min-width: 0; overflow-wrap: anywhere; }
+  .team-shortcut-copy strong { font-size: .95rem; }
+  .team-shortcut-copy > span { font-size: .82rem; line-height: 1.4; }
+  .team-shortcut-arrow { width: 1.65rem; }
+  /* Records become readable cards, using the original column names. */
+  .staff-content .staff-record-table { overflow: visible; border: 0; border-radius: 0; }
+  .staff-record-table table, .staff-record-table tbody { display: block; width: 100%; }
+  .staff-record-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .staff-record-table tbody tr { display: grid; gap: .35rem; padding: .7rem; margin-block: .5rem; border: 1px solid var(--brand-line); border-radius: .6rem; background: var(--brand-canvas); }
+  .staff-record-table tbody td {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    align-items: start;
+    gap: .5rem;
+    min-width: 0;
+    padding: .3rem 0;
+    border: 0;
+    overflow-wrap: anywhere;
+  }
+  .staff-record-table tbody td::before { content: attr(data-column); color: var(--brand-muted); font-size: .8rem; font-weight: 700; }
+}
+@media screen and (max-width: 520px) {
+  [data-page="staff"] main:has(#dashboard:not([hidden])) .staff-banner { padding: .8rem clamp(.65rem, 3vw, 1.25rem); }
+  [data-page="staff"] main:has(#dashboard:not([hidden])) .staff-banner h1 { font-size: 2rem; }
+  .staff-banner-copy { width: 100%; }
+  .staff-identity-card { width: 100%; margin-top: .55rem; padding: .55rem; gap: .5rem; }
+  .staff-identity-card #staff-switch-role { flex: 1 1 100%; min-height: 44px; }
+  .staff-header { padding: .55rem clamp(.65rem, 3vw, 1.25rem); }
+  .staff-header-inner { gap: .45rem; }
+  .staff-header nav { justify-content: flex-start; width: 100%; gap: .35rem; }
+  .staff-header nav a, .staff-header #logout, .staff-header #staff-shift-control { flex: 1 1 auto; font-size: .8rem; padding: .35rem .45rem; white-space: normal; }
+  .staff-content #panel :is(.sale-fields,.staff-menu-fields,.staff-programme-fields,.report-dates,.reservation-filters,.sales-history-filters,.audit-filters) { grid-template-columns: minmax(0,1fr); }
+  .staff-content #panel :is(.sale-items, .sale-line, .staff-menu-section, .staff-access-card, .display-editor, .table-order-section) { padding: .65rem; }
+  .staff-content #panel form > button[type="submit"] { width: 100%; justify-self: stretch; }
+  .sale-line { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .sale-line-product { grid-column: 1 / -1; }
+  .sale-line-product .sale-item-photo { width: 2.5rem; height: 2.5rem; }
+  .sale-line-remove { grid-column: 1 / -1; width: 100%; }
+  .sale-preview { padding: .7rem; }
+  .reservation-metrics, .inventory-metrics, .staff-account-summary { grid-template-columns: repeat(auto-fit, minmax(min(100%, 5.6rem), 1fr)); }
+}
+@media screen and (max-width: 360px) {
+  .staff-shortcuts .button { font-size: .82rem; padding-inline: .45rem; }
+  .staff-record-table tbody td { grid-template-columns: minmax(0, 1fr); gap: .1rem; }
+}

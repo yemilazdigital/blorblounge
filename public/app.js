@@ -34,7 +34,7 @@ function closingPosTable(summary) {
   if (!summary.pos) return '';
   return '<h4>Totals by POS machine</h4>' +
     table(['Terminal','Card','Transfer to POS','Transactions','Total collected'],summary.pos.terminals.map(terminal =>
-      [terminal.name,money.format(terminal.card),money.format(terminal.transfer),terminal.transactions,money.format(terminal.total)])) +
+      [terminal.name,money.format(terminal.card),money.format(terminal.transfer),terminal.transactions,money.format(terminal.total)].map(text))) +
     (Number(summary.pos.unassigned) ? '<p>Earlier POS sales without a terminal: ' +
       text(money.format(summary.pos.unassigned)) + '</p>' : '') +
     '<p><strong>VAT collected</strong> ' + text(money.format(summary.pos.vat)) + '</p>';
@@ -1236,10 +1236,11 @@ const input = (label, name, attributes = '') => '<label>' + text(label) + '<inpu
 const option = (value, label) => '<option value="' + text(value) + '">' + text(label) + '</option>';
 const dropdown = (label, name, options, id = 'field-' + name) => '<div class="field"><label for="' + id + '">' + text(label) +
   '</label><select id="' + id + '" name="' + name + '" required><option value="">Select</option>' + options.join('') + '</select></div>';
-const table = (columns, entries) => entries.length ? '<div class="table-wrap"><table><thead><tr>' +
-  columns.map((name) => '<th scope="col">' + text(name) + '</th>').join('') +
-  '</tr></thead><tbody>' + entries.map((entry) => '<tr>' + entry.map((cell) => '<td>' + cell + '</td>').join('') + '</tr>').join('') +
-  '</tbody></table></div>' : '<p>No records to show.</p>';
+const table = (columns, entries) => entries.length ? '<div class="table-wrap staff-record-table"><table role="table"><thead role="rowgroup"><tr role="row">' +
+  columns.map((name) => '<th role="columnheader" scope="col">' + text(name) + '</th>').join('') +
+  '</tr></thead><tbody role="rowgroup">' + entries.map((entry) => '<tr role="row">' +
+    entry.map((cell,index) => '<td role="cell" data-column="' + text(columns[index] || '') + '">' + cell + '</td>').join('') +
+    '</tr>').join('') + '</tbody></table></div>' : '<p>No records to show.</p>';
 const dateField = (label, name) => input(label, name, 'type="date" required value="' + localDay() + '"');
 const nameField = () => input('Name', 'name', 'maxlength="100" required');
 const stockCostField = () => input('Cost price per stock unit (₦)', 'cost_price',
@@ -1552,7 +1553,9 @@ async function staffDashboard() {
   const currentSection = select('#team-current-section');
   const sectionSearch = select('#team-section-search');
   menuToggle.addEventListener('click',() => {
-    menuToggle.setAttribute('aria-expanded',String(menuToggle.getAttribute('aria-expanded') !== 'true'));
+    const opening = menuToggle.getAttribute('aria-expanded') !== 'true';
+    menuToggle.setAttribute('aria-expanded',String(opening));
+    if (opening) menuToggle.scrollIntoView({ block:'nearest' });
   });
   select('.team-navigation').addEventListener('keydown',(event) => {
     if (event.key !== 'Escape' || menuToggle.getAttribute('aria-expanded') !== 'true' || !menuToggle.getClientRects().length) return;
@@ -1638,11 +1641,11 @@ async function staffDashboard() {
   const notificationBell = createStaffNotificationBell(async notice => {
     if (notice.destination === 'orders' || notice.destination === 'bills') orderQueueFilter = '';
     const destination = {
-      payroll:['Payroll'], menu:[admin() || managerCan('menu') ? 'Menu Management' :
+      payroll:['Payroll'], menu:[staffWorkspace === 'chef' ? 'Food Menu' : admin() || managerCan('menu') ? 'Menu Management' :
         staffWorkspace === 'cashier' || staffWorkspace === 'server' ? 'Sales' : handlesSales() ? 'Sales History' : handlesOrders() ? 'Table Orders' : 'Dashboard'],
       'pending-sales':[staffWorkspace === 'cashier' ? 'Pending Sales' : staffWorkspace === 'server' ? 'Pending Bookings' : 'Dashboard','pending-sales-heading'],
       dashboard:['Dashboard'], stock:[notice.kind === 'stock-received' && managerCan('inventory_purchases') ?
-        'Purchases & Suppliers' : 'Stock Management'], orders:['Table Orders'], bills:['Bill Requests','bill-requests'],
+        'Purchases & Suppliers' : staffWorkspace === 'chef' ? 'Kitchen Stock' : 'Stock Management'], orders:['Table Orders'], bills:['Bill Requests','bill-requests'],
       access:[admin() || managerCan('accounts') ? 'Staff Accounts' : 'Dashboard'],
       reservations:['Reservations'], messages:['Messages'], attendance:['Attendance'],
       'stock-losses':['Stock Loss Reports','stock_losses-heading'], 'stock-counts':['Stock Counts','stock-count-heading'],
@@ -1651,11 +1654,19 @@ async function staffDashboard() {
       'kitchen-orders':['Kitchen Orders'], 'kitchen-stock':['Kitchen Stock'], 'service-orders':[staffWorkspace === 'server' ? 'My Table Orders' : 'Service Orders']
     }[notice.destination];
     if (!destination || !session) return;
-    const [view,anchor] = destination;
+    let [view,anchor] = destination;
+    if (notice.destination === 'reservations' && /^\d+$/.test(notice.reference) && handlesReservations()) {
+      const request = generation;
+      const [booking] = await rows('reservations','select=status,visit_date&id=eq.' + encodeURIComponent(notice.reference)).catch(() => []);
+      if (request !== generation || !session) return;
+      if (booking?.status === 'confirmed') view = booking.visit_date >= localDay() ? 'Confirmed Reservations' : 'Reservation History';
+      else if (['declined','cancelled'].includes(booking?.status)) view = 'Reservation History';
+    }
+    if (!canOpenSection(view)) view = 'Dashboard';
     await navigate(view);
     if (!session || current !== view) return;
-    if (notice.destination === 'orders') {
-      const search = panel.querySelector('[name="table_order_search"]');
+    if (['orders','reservations'].includes(notice.destination)) {
+      const search = panel.querySelector(notice.destination === 'orders' ? '[name="table_order_search"]' : '[name="reservation_search"]');
       if (search && /^\d+$/.test(notice.reference)) {
         search.value = '#' + notice.reference;
         search.dispatchEvent(new Event('input'));
@@ -2041,7 +2052,6 @@ async function staffDashboard() {
     try {
       const state = await syncShiftAccess(generation);
       if (!state) return;
-      if (state.shift && !await confirmAction('Check out?', 'This ends your shift.', 'Check out',false)) return;
       await handleShift({ action:state.shift ? 'clock_out' : 'clock_in' });
     } catch (error) {
       status.dataset.tone = 'error';
@@ -2151,6 +2161,8 @@ async function staffDashboard() {
     (shift ? 'Checked in at ' + moment.format(new Date(shift.clock_in)) : 'Your shift starts when you check in.') +
     '</p></div>' + action(shift ? 'clock_out' : 'clock_in', shift ? 'Check out' : 'Check in') + '</div>';
   const handleShift = async ({ action: name }) => {
+    if (!['clock_in','clock_out'].includes(name)) return;
+    if (name === 'clock_out' && !await confirmAction('Check out?', 'This ends your shift.', 'Check out',false)) return;
     const view = current;
     await rpc(name, {});
     if (session && ['cashier','server'].includes(staffWorkspace)) {
@@ -2762,8 +2774,8 @@ async function staffDashboard() {
       const qty = 'type="number" min="0.001" max="999999999.999" step="0.001" required';
       panel.innerHTML = '<h2>Kitchen stock</h2>' + workspaceLinks(['Kitchen Stock History']) + '<section class="stock-summary"><h3>Food stock on hand</h3>' +
         table(['Item','On hand','Low-stock threshold','Status'],catalog.stock.map(item => [
-          item.name,number.format(item.quantity) + ' ' + item.unit,
-          item.reorder_level == null ? 'At zero' : number.format(item.reorder_level) + ' ' + item.unit,
+          text(item.name),text(number.format(item.quantity) + ' ' + item.unit),
+          item.reorder_level == null ? 'At zero' : text(number.format(item.reorder_level) + ' ' + item.unit),
           Number(item.quantity) === 0 ? 'Out of stock' : item.needs_restock ? 'Low stock' : 'In stock'
         ])) + '</section><section class="inventory-management"><h3>Kitchen stock tools</h3><div class="inventory-tool-grid">' +
         '<details class="inventory-tool"><summary>Add food stock</summary>' +
@@ -6892,7 +6904,10 @@ async function staffDashboard() {
       focus.focus({ preventScroll:true });
       target.scrollIntoView({ block:'center' });
     } else {
-      panel.focus();
+      panel.focus({ preventScroll:true });
+      if (window.matchMedia('(max-width: 800px)').matches) {
+        panel.scrollIntoView({ block:'start' });
+      }
     }
   }
 
@@ -6958,7 +6973,8 @@ async function staffDashboard() {
       ['Overview',[['Dashboard',true]]],
       ['Kitchen',[['Kitchen Orders',true],['Kitchen Order History',true],['Food Transactions',true],['Kitchen Stock',true],['Kitchen Stock History',true],['Food Menu',true]]],
       ['Shift',[['Attendance',true],['Attendance History',true]]],
-      ['My account',[['Change password',true]]]
+      ['Messages',[['Messages',true],['Sent Messages',true],['New Message',true]]],
+      ['My account',[['Payroll',true],['Payroll History',true],['Payment Details',true],['Change password',true]]]
     ] : [
       ['Overview',[['Dashboard',true]]],
       ['Sales & service',[
