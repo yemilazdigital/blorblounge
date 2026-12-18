@@ -2311,3 +2311,29 @@
 
 .staff-account-email { margin: .25rem 0 0; color: var(--brand-muted); font-size: .9rem; overflow-wrap: anywhere; }
 #staff-password-recovery .button { min-height: 44px; }
+
+.pending-booking-items {
+  margin-block: .8rem;
+  padding: .65rem .8rem;
+  border: 1px solid var(--brand-line);
+  border-radius: .6rem;
+  background: var(--brand-surface);
+}
+.pending-booking-items h4 { margin: 0 0 .35rem; font-size: .9rem; color: #b8f0f7; }
+.pending-booking-items ul { margin: 0; padding: 0; list-style: none; }
+.pending-booking-items li, .pending-booking-tax {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: .55rem;
+  align-items: start;
+  padding-block: .45rem;
+}
+.pending-booking-items li + li, .pending-booking-tax { border-top: 1px solid var(--brand-line); }
+.pending-booking-item-name { min-width: 0; overflow-wrap: anywhere; }
+.pending-booking-item-name small { display: block; margin-top: .12rem; color: var(--brand-muted); font-size: .85rem; }
+.pending-booking-item-price, .pending-booking-tax strong { text-align: end; font-variant-numeric: tabular-nums; }
+.pending-booking-tax { margin: 0; color: var(--brand-muted); font-size: .85rem; padding-bottom: 0; }
+@media (max-width: 520px) {
+  .pending-booking-items { padding: .55rem; }
+  .pending-booking-item-price { font-size: .9rem; }
+}

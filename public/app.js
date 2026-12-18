@@ -3383,19 +3383,29 @@ async function staffDashboard() {
           currentPending.length + (currentPending.length === 1 ? ' pending booking' : ' pending bookings');
         queue.innerHTML = currentPending.length ? '<ul class="sales-list">' + currentPending.map(draft => {
           const customerOrder = draft.booked_role === 'server';
+          const quote = checkoutTotals(checkoutSettings,draft.items);
           return '<li class="sales-record" data-pending-card="' + text(draft.id) +
           '"><div class="sales-record-top"><div><strong>' +
           (customerOrder ? 'Customer order ' : 'Parked sale ') + text(bookingRef(draft.booking_number)) +
           '</strong><p>' + text(moment.format(new Date(draft.updated_at))) + '</p></div><strong>' +
-          text(money.format(checkoutTotals(checkoutSettings,draft.items).total)) + '</strong></div><dl class="sales-record-staff"><div><dt>' +
+          text(money.format(quote.total)) + '</strong></div><dl class="sales-record-staff"><div><dt>' +
           (customerOrder ? 'Booked by waitstaff' : 'Parked by') + '</dt><dd>' + text(draft.booked_by_name || draft.server_name) +
           '</dd></div><div><dt>Served by</dt><dd>' + text(draft.server_name) + '</dd></div><div><dt>Assigned cashier</dt><dd>' + text(draft.cashier_name) +
           '</dd></div><div><dt>Items</dt><dd>' + text(draft.items.reduce((sum,line) => sum + line.quantity,0)) +
-          '</dd></div></dl>' + (draft.notes ? '<p>' + text(draft.notes) + '</p>' : '') +
+          '</dd></div></dl>' +
+          '<div class="pending-booking-items"><h4>Items ordered</h4><ul>' + draft.items.map(line => {
+            const price = Number(line.unit_price ?? line.price);
+            return '<li><div class="pending-booking-item-name"><strong>' + text(line.name || line.item_name) +
+              '</strong><small>' + text(line.quantity) + ' × ' + text(money.format(price)) + ' each</small></div>' +
+              '<strong class="pending-booking-item-price">' + text(money.format(price * Number(line.quantity))) + '</strong></li>';
+          }).join('') + '</ul>' +
+          (checkoutSettings.mode === 'off' ? '' : '<p class="pending-booking-tax"><span>' +
+            (checkoutSettings.mode === 'inclusive' ? 'VAT included' : 'VAT added') + '</span><strong>' +
+            text(money.format(quote.tax)) + '</strong></p>') + '</div>' +
+          (draft.notes ? '<p>' + text(draft.notes) + '</p>' : '') +
           '<div class="sales-record-bottom"><span class="sales-state pending-sale-state">Awaiting payment</span>' +
           (cashier && draft.service_order_id ?
             paymentFields() +
-              (checkoutSettings.mode === 'off' ? '' : '<p>VAT ' + text(money.format(checkoutTotals(checkoutSettings,draft.items).tax)) + '</p>') +
               action('finalize-table-bill','Finalize table bill',record(draft.id)) :
             editorAvailable && !draft.service_order_id && (cashier || (waitstaff && customerOrder)) ? action('resume-pending-sale',
               waitstaff ? 'Edit booking' : customerOrder ? 'Review customer order' : 'Resume sale',record(draft.id)) : '') +
