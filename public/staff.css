@@ -2437,3 +2437,12 @@
   .print-drinks-menu img { display: block; width: 210mm; height: 297mm; max-width: 100%; break-inside: avoid; break-after: page; print-color-adjust: exact; }
   .print-drinks-menu img:last-child { break-after: auto; }
 }
+
+.game-house-section { margin-block: 1rem; padding: clamp(.7rem,2vw,1.1rem); border: 1px solid var(--brand-line); border-radius: .75rem; background: var(--brand-surface); }
+.game-house-section h3 { margin-top: 0; }
+.game-house-rates { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,15rem),1fr)); gap: .65rem; }
+.game-house-card { display: grid; align-content: start; gap: .6rem; border: 1px solid var(--brand-line); border-radius: .6rem; padding: .8rem; background: var(--brand-canvas); }
+.game-house-card h4 { margin: 0; }
+.game-house-card .sales-state { justify-self: start; }
+.game-time-expired { border-color: #eaaa6d; color: #ffd5ad; }
+.game-house-section > details { margin-top: 1rem; }

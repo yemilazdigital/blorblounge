@@ -1,25 +1,16 @@
 // A4 drinks menu pages, shared by the preview, PDF download and print output.
 const WIDTH = 1240;
 const HEIGHT = 1754;
-const MARGIN = 64;
-const GUTTER = 42;
+const MARGIN = 82;
+const GUTTER = 54;
 const COLUMN = (WIDTH - 2 * MARGIN - GUTTER) / 2;
-const CONTENT_TOP = 290;
-const CONTENT_END = 1620;
-const INK = '#16353b';
-const TEAL = '#075562';
-const GOLD = '#b18a42';
-const PAPER = '#fffdf7';
+const CONTENT_TOP = 408;
+const CONTENT_END = 1584;
+const INK = '#FFFAEC';
+const TEAL = '#084B5B';
+const GOLD = '#F3D18A';
+const SOFT = '#D4F2F4';
 const priceFormat = new Intl.NumberFormat('en-NG',{style:'currency',currency:'NGN',minimumFractionDigits:0,maximumFractionDigits:2});
-
-function loadLogo() {
-  return new Promise(resolve => {
-    const image = new Image();
-    image.onload = () => resolve(image);
-    image.onerror = () => resolve(null);
-    image.src = '/bilorb-wordmark.svg';
-  });
-}
 
 function wrapName(ctx,name,width) {
   const lines = [];
@@ -45,7 +36,6 @@ function wrapName(ctx,name,width) {
 }
 
 export async function renderDrinksMenu(groups,generatedAt = new Date()) {
-  const logo = await loadLogo();
   const pages = [];
   let canvas,ctx,column,y;
   const x = () => MARGIN + column * (COLUMN + GUTTER);
@@ -56,35 +46,40 @@ export async function renderDrinksMenu(groups,generatedAt = new Date()) {
     canvas.height = HEIGHT;
     ctx = canvas.getContext('2d');
     pages.push(canvas);
-    ctx.fillStyle = PAPER;
+    const gradient = ctx.createLinearGradient(0,0,0,HEIGHT);
+    gradient.addColorStop(0,'#087D91');
+    gradient.addColorStop(1,'#075467');
+    ctx.fillStyle = gradient;
     ctx.fillRect(0,0,WIDTH,HEIGHT);
-    ctx.fillStyle = TEAL;
-    ctx.fillRect(0,0,WIDTH,18);
-    ctx.fillStyle = GOLD;
-    ctx.fillRect(0,18,WIDTH,5);
-    if (logo) ctx.drawImage(logo, MARGIN,53,245,98);
-    else {
-      ctx.fillStyle = TEAL;
-      ctx.font = 'bold 50px Georgia, serif';
-      ctx.fillText('BiLORB',MARGIN,115);
+    ctx.save();
+    ctx.translate(WIDTH/2,HEIGHT/2);
+    ctx.rotate(-28 * Math.PI/180);
+    ctx.fillStyle = 'rgba(235,255,255,0.08)';
+    ctx.font = 'bold 76px Georgia, serif';
+    for (let watermarkY=-1500;watermarkY<1500;watermarkY+=200) {
+      for (let watermarkX=-1500;watermarkX<1500;watermarkX+=560) {
+        ctx.fillText('BiLORB Lounge',watermarkX,watermarkY);
+      }
     }
-    ctx.fillStyle = INK;
-    ctx.font = '600 20px Arial, sans-serif';
-    ctx.fillText('LOUNGE & RESTAURANT',MARGIN,173);
-    ctx.font = 'bold 74px Georgia, serif';
-    ctx.fillText('Drinks menu',MARGIN,248);
-    ctx.textAlign = 'right';
-    ctx.font = '600 24px Arial, sans-serif';
-    ctx.fillStyle = TEAL;
-    ctx.fillText('OLODO · IBADAN',WIDTH-MARGIN,104);
-    ctx.font = '22px Arial, sans-serif';
-    ctx.fillText('Prices in Nigerian naira',WIDTH-MARGIN,141);
-    ctx.textAlign = 'left';
-    ctx.strokeStyle = '#d9c6a4';
+    ctx.restore();
+    ctx.strokeStyle = GOLD;
     ctx.lineWidth = 2;
-    ctx.beginPath();ctx.moveTo(MARGIN,266);ctx.lineTo(WIDTH-MARGIN,266);ctx.stroke();
-    ctx.strokeStyle = '#dedbd0';
-    ctx.beginPath();ctx.moveTo(WIDTH/2,CONTENT_TOP);ctx.lineTo(WIDTH/2,CONTENT_END);ctx.stroke();
+    ctx.strokeRect(36,36,WIDTH-72,HEIGHT-72);
+    ctx.fillStyle = INK;
+    ctx.font = 'bold 54px Georgia, serif';
+    ctx.fillText('BiLORB Lounge',MARGIN,117);
+    ctx.fillStyle = GOLD;
+    ctx.font = 'bold 23px Arial, sans-serif';
+    ctx.fillText('LOUNGE & RESTAURANT',MARGIN,158);
+    ctx.fillStyle = INK;
+    ctx.font = 'bold 82px Georgia, serif';
+    ctx.fillText('DRINKS MENU',MARGIN,280);
+    ctx.fillStyle = SOFT;
+    ctx.font = '26px Arial, sans-serif';
+    ctx.fillText('OLODO, IBADAN  ·  PRICES IN NAIRA',MARGIN,344);
+    ctx.strokeStyle = GOLD;
+    ctx.lineWidth = 2;
+    ctx.beginPath();ctx.moveTo(MARGIN,368);ctx.lineTo(WIDTH-MARGIN,368);ctx.stroke();
     column = 0;
     y = CONTENT_TOP;
   }
@@ -93,7 +88,7 @@ export async function renderDrinksMenu(groups,generatedAt = new Date()) {
     else newPage();
   }
   function categoryHeader(name,continued) {
-    const title = name + (continued ? ' (continued)' : '');
+    const title = name.toUpperCase() + (continued ? ' (CONTINUED)' : '');
     ctx.font = 'bold 26px Arial, sans-serif';
     const lines = wrapName(ctx,title,COLUMN-34);
     const height = lines.length * 30 + 20;
@@ -101,29 +96,29 @@ export async function renderDrinksMenu(groups,generatedAt = new Date()) {
     ctx.fillRect(x(),y,COLUMN,height);
     ctx.fillStyle = GOLD;
     ctx.fillRect(x(),y,5,height);
-    ctx.fillStyle = '#fff';
+    ctx.fillStyle = GOLD;
     lines.forEach((line,index) => ctx.fillText(line,x()+17,y+30+index*30));
     y += height + 10;
   }
   function rowLayout(item) {
     const price = priceFormat.format(Number(item.price));
-    ctx.font = 'bold 25px Arial, sans-serif';
+    ctx.font = 'bold 27px Arial, sans-serif';
     const priceWidth = ctx.measureText(price).width;
-    ctx.font = '25px Arial, sans-serif';
+    ctx.font = '26px Arial, sans-serif';
     const lines = wrapName(ctx,item.name,COLUMN-priceWidth-28);
-    return {price,lines,height:Math.max(42,lines.length*30+12)};
+    return {price,lines,height:Math.max(50,lines.length*31+19)};
   }
   function row(item) {
     const {price,lines,height} = rowLayout(item);
-    ctx.font = '25px Arial, sans-serif';
+    ctx.font = '26px Arial, sans-serif';
     ctx.fillStyle = INK;
     lines.forEach((line,index) => ctx.fillText(line,x()+5,y+28+index*30));
-    ctx.font = 'bold 25px Arial, sans-serif';
+    ctx.font = 'bold 27px Arial, sans-serif';
     ctx.textAlign = 'right';
-    ctx.fillStyle = TEAL;
+    ctx.fillStyle = INK;
     ctx.fillText(price,x()+COLUMN-5,y+28);
     ctx.textAlign = 'left';
-    ctx.strokeStyle = '#e0ddd4';
+    ctx.strokeStyle = 'rgba(212,242,244,0.48)';
     ctx.lineWidth = 1;
     ctx.beginPath();ctx.moveTo(x()+5,y+height);ctx.lineTo(x()+COLUMN-5,y+height);ctx.stroke();
     y += height;
@@ -132,7 +127,7 @@ export async function renderDrinksMenu(groups,generatedAt = new Date()) {
   for (const group of groups) {
     if (!group.items.length) continue;
     ctx.font = 'bold 26px Arial, sans-serif';
-    const headerHeight = wrapName(ctx,group.name,COLUMN-34).length*30+30;
+    const headerHeight = wrapName(ctx,group.name.toUpperCase(),COLUMN-34).length*30+30;
     if (y + headerHeight + rowLayout(group.items[0]).height > CONTENT_END) nextColumn();
     categoryHeader(group.name,false);
     for (const item of group.items) {
@@ -148,12 +143,15 @@ export async function renderDrinksMenu(groups,generatedAt = new Date()) {
     const context = page.getContext('2d');
     context.strokeStyle = GOLD;
     context.lineWidth = 2;
-    context.beginPath();context.moveTo(MARGIN,1657);context.lineTo(WIDTH-MARGIN,1657);context.stroke();
+    context.beginPath();context.moveTo(MARGIN,1627);context.lineTo(WIDTH-MARGIN,1627);context.stroke();
     context.fillStyle = INK;
+    context.font = 'bold 28px Georgia, serif';
+    context.fillText('bilorblounge.com',MARGIN,1673);
+    context.fillStyle = SOFT;
     context.font = '22px Arial, sans-serif';
-    context.fillText('bilorblounge.com  ·  Updated ' + date,MARGIN,1702);
+    context.fillText('Updated ' + date,MARGIN,1705);
     context.textAlign = 'right';
-    context.fillText(`${index+1} / ${pages.length}`,WIDTH-MARGIN,1702);
+    context.fillText(`${index+1} / ${pages.length}`,WIDTH-MARGIN,1705);
     context.textAlign = 'left';
   });
   return pages;

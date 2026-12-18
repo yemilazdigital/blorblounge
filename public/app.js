@@ -469,7 +469,7 @@ async function loadWeeklyProgramme() {
   }
 }
 
-const menuGroups = { food:'Food', drinks:'Drinks', 'shisha-vape-cigars':'Shisha & Tobacco' };
+const menuGroups = { food:'Food', drinks:'Drinks', 'shisha-vape-cigars':'Shisha & Tobacco', games:'Games & Entertainment' };
 const menuGroup = (category) => category.menu_group ??
   (/^(?:soft drinks|juice|water|cocktails|beer & wine|spirits)$/i.test(category.name.trim()) ? 'drinks' : 'food');
 
@@ -720,7 +720,7 @@ async function loadGuestMenu() {
   try {
     const initialStockPhotos = publicStockPhotos().catch(() => null);
     const [categories, items, tableLabel, orderStates] = await Promise.all([
-      rows('menu_categories', 'order=id',{ token:null }), publicMenuRows('available=eq.true&order=name'),
+      rows('menu_categories', 'order=id',{ token:null }), publicMenuRows('available=eq.true&game_kind=is.null&order=name'),
       receiptTokenPattern.test(tableToken ?? '') ?
         rpc('read_order_table',{ table_token:tableToken },{ token:null }).catch(() => null) : null,
       rpc('menu_order_states',{}, { token:null }).catch(() => null)
@@ -768,7 +768,7 @@ async function loadGuestMenu() {
       '<div class="menu-search-field"><label for="menu-search">Search food and drinks</label>' +
       '<input id="menu-search" type="search" placeholder="Search food and drinks" autocomplete="off"></div>' +
       '<div class="menu-filter-groups"><nav class="menu-links menu-main-groups" aria-label="Menu groups">' +
-      Object.entries(menuGroups).map(([id,label]) => '<button type="button" data-menu-group="' + id +
+      Object.entries(menuGroups).filter(([id]) => id !== 'games').map(([id,label]) => '<button type="button" data-menu-group="' + id +
         '" aria-pressed="false" aria-controls="menu-subcategories menu-results">' + text(label) + '</button>').join('') +
       '</nav><nav id="menu-subcategories" class="menu-links menu-subcategories" aria-label="Menu subcategories"></nav></div>' +
       '</div><p class="menu-summary" role="status"></p><div class="menu-results" id="menu-results"></div>' +
@@ -1341,7 +1341,7 @@ const quickActionDestinations = {
   bar:['Bar log','Work Log','job-log'],
   patrol:['Patrol & incidents','Work Log','job-log'],
   trips:['Trip log','Work Log','job-log'],
-  snooker:['Snooker sessions','Work Log','job-log']
+  snooker:['Game House','Game House']
 };
 
 const quickActionIcons = {
@@ -1803,7 +1803,7 @@ async function staffDashboard() {
       'stock-losses':['Stock Loss Reports','stock_losses-heading'], 'stock-counts':['Stock Counts','stock-count-heading'],
       cash:['Cash Reconciliation','cash-reconciliation-heading'], corrections:['Purchase Corrections','purchase-corrections-heading'],
       'day-close':['Day Close','business-day-close-heading'],
-      'kitchen-orders':['Kitchen Orders'], 'kitchen-stock':['Kitchen Stock'], 'service-orders':[staffWorkspace === 'server' ? 'My Table Orders' : 'Service Orders']
+      'game-house':['Game House'], 'kitchen-orders':['Kitchen Orders'], 'kitchen-stock':['Kitchen Stock'], 'service-orders':[staffWorkspace === 'server' ? 'My Table Orders' : 'Service Orders']
     }[notice.destination];
     if (!destination || !session) return;
     let [view,anchor] = destination;
@@ -2298,7 +2298,7 @@ async function staffDashboard() {
   const supportsOrderVoice = Boolean(window.speechSynthesis && window.SpeechSynthesisUtterance);
   const pushButton = orderAlertSettings.querySelector('[data-enable-order-push]');
   const supportsOrderPush = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
-  const orderAlertRoles = ['admin','deputy_administrator','manager','cashier','server','staff','chef'];
+  const orderAlertRoles = ['admin','deputy_administrator','manager','cashier','server','staff','chef','snooker_attendant'];
   let orderAlertTimer;
   let orderAlertRun = 0;
   let orderVoiceEnabled = false;
@@ -2559,7 +2559,7 @@ async function staffDashboard() {
       fresh.forEach(notice => seenOrders.add(notice.id + ':' + notice.event_count));
       const latest = fresh.at(-1);
       orderAlertDestination = {
-        'orders':'Table Orders','bills':'Bill Requests','kitchen-orders':'Kitchen Orders',
+        'orders':'Table Orders','bills':'Bill Requests','kitchen-orders':'Kitchen Orders','game-house':'Game House',
         'pending-sales':staffWorkspace === 'cashier' ? 'Pending Sales' : 'Pending Bookings',
         'service-orders':staffWorkspace === 'server' ? 'My Table Orders' : 'Service Orders'
       }[latest.destination] || 'Dashboard';
@@ -3115,23 +3115,28 @@ async function staffDashboard() {
     async 'Menu Transactions'() {
       await views.renderFilteredTransactions(false);
     },
+    async 'Game Sales'() {
+      await views.renderFilteredTransactions(false);
+    },
     async renderFilteredTransactions(foodOnly) {
       const request = generation;
       const today = localDay();
+      const gameOnly = current === 'Game Sales';
       const from = staffWorkspace === 'server' ? new Date(Date.parse(today + 'T00:00:00Z') - 6 * 86400000).toISOString().slice(0,10) : today;
-      panel.innerHTML = '<h2>' + (foodOnly ? 'Food transactions' : staffWorkspace === 'server' ? 'My transactions' : 'Menu transactions') + '</h2>' +
+      panel.innerHTML = '<h2>' + (gameOnly ? 'Game sales' : foodOnly ? 'Food transactions' : staffWorkspace === 'server' ? 'My transactions' : 'Menu transactions') + '</h2>' +
         form('kitchen-transaction-filters','<div class="staff-menu-fields">' +
           input('From','first_day','type="date" required max="' + today + '" value="' + from + '"') +
           input('To','last_day','type="date" required max="' + today + '" value="' + today + '"') +
           (foodOnly ? '' : '<label>Department<select name="department_filter">' +
             option('food_drinks','Food & drinks') + option('food','Food') + option('drinks','Drinks') +
-            option('all','All departments') + option('shisha-vape-cigars','Shisha & tobacco') + '</select></label>') +
+            option('all','All departments') + option('shisha-vape-cigars','Shisha & tobacco') + option('games','Games & Entertainment') + '</select></label>') +
           '<label>Subcategory<select name="category_filter">' + option('','All subcategories') + '</select></label>' +
           '<label>Menu item<select name="item_filter">' + option('','All menu items') + '</select></label>' +
           '</div>','Apply filters') + '<div id="kitchen-transaction-results"></div>' +
           action('older-kitchen-sales','Load older transactions','id="kitchen-older-sales" hidden');
       const filters = select('#kitchen-transaction-filters');
-      if (staffWorkspace === 'server') filters.elements.department_filter.value = 'all';
+      if (gameOnly) filters.elements.department_filter.value = 'games';
+      else if (staffWorkspace === 'server') filters.elements.department_filter.value = 'all';
       const category = filters.elements.category_filter;
       const item = filters.elements.item_filter;
       const results = select('#kitchen-transaction-results');
@@ -3611,7 +3616,7 @@ async function staffDashboard() {
       const saleFields = 'select=*,waitresses(name),cashier:staff_profiles!sales_recorded_by_fkey(name),sale_items(menu_item_id,item_name,quantity,unit_price)';
       const [serviceNames, menu, sales, ready, pending, onDuty, checkoutSettings] = await Promise.all([
         cashier ? rows('waitresses', 'select=id,name,manually_entered&active=eq.true&order=name') : [],
-        rows('menu_items', 'select=id,name,price,photo_path,menu_categories(name)&available=eq.true&order=name,id'),
+        rows('menu_items', 'select=id,name,price,photo_path,game_kind,menu_categories(name,menu_group)&available=eq.true&order=name,id'),
         historyOnly ? rows('sales', saleFields + '&' + recent('created_at.desc')) : [],
         canEnter ? rpc('sale_ready_menu_items',{}) : [],
         canEnter ? rpc('list_pending_sales_with_kitchen',{}) : [],
@@ -3908,7 +3913,10 @@ async function staffDashboard() {
         const preview = select('#sale-preview');
         const unitCount = select('#sale-unit-count');
         const itemsById = new Map(sellable.map((item) => [String(item.id),item]));
-        const itemOptions = sellable.map(({ id,name,price }) => option(id,name + ' · ' + money.format(price))).join('');
+        const itemOptions = Object.entries(menuGroups).map(([group,label]) => {
+          const entries = sellable.filter(item => (item.menu_categories?.menu_group || 'food') === group);
+          return entries.length ? '<optgroup label="' + text(label) + '">' + entries.map(({id,name,price}) => option(id,name + ' · ' + money.format(price))).join('') + '</optgroup>' : '';
+        }).join('');
         const addLine = () => {
           lines.insertAdjacentHTML('beforeend','<div class="sale-line"><div class="sale-line-product">' +
             '<img class="sale-item-photo" width="48" height="48" alt="" hidden>' +
@@ -4674,7 +4682,7 @@ async function staffDashboard() {
       const canEditStockCost = managerCan('inventory_purchases');
       const [items, menu, links, payrollPeople, unitCosts] = await Promise.all([
         rows('inventory', 'order=name'),
-        rows('menu_items','select=id,name,available,photo_path,menu_categories(name)&order=name,id'), rows('menu_stock_links'),
+        rows('menu_items','select=id,name,available,photo_path,menu_categories(name)&game_kind=is.null&order=name,id'), rows('menu_stock_links'),
         admin() ? rows('staff_profiles','select=id,name,role&status=neq.archived&order=name,id') : [],
         canEditStockCost ? rpc('staff_inventory_unit_costs',{}) : []
       ]);
@@ -6602,6 +6610,95 @@ async function staffDashboard() {
     },
     'Add Menu Item': () => views['Menu Management'](),
     'Menu Categories': () => views['Menu Management'](),
+    async 'Game House'() {
+      const request = generation;
+      const data = await rpc('game_desk',{});
+      if (request !== generation || !session) return;
+      const activeSessions = data.sessions.filter(entry => !entry.ended_at);
+      const isCurrent = entry => !entry.ended_at && (!entry.ends_at || Date.parse(entry.ends_at) > Date.now());
+      const stationSession = station => activeSessions.find(entry => entry.station_id === station.id && isCurrent(entry));
+      const rateForms = admin() ? '<section class="game-house-section"><h3>Game prices</h3><div class="game-house-rates">' +
+        data.prices.map(rate => '<article class="game-house-card"><h4>' + text(rate.name) + '</h4>' +
+          form('game-rate-' + rate.kind,input('Price (₦)','price','type="number" min="0" step="0.01" required value="' + text(rate.price) + '"') +
+            '<label class="check"><input name="enabled" type="checkbox"' + (rate.available ? ' checked' : '') + '> Publish and allow sales</label>','Save price') + '</article>').join('') + '</div>' +
+        '<details><summary>Add another gaming station</summary>' + form('add-game-station',nameField() +
+          dropdown('Game','kind',[option('snooker','Snooker'),option('ps5','PlayStation 5')]),'Add station') + '</details></section>' : '';
+      panel.innerHTML = '<div class="table-orders-heading"><div><h2>Game House</h2><p>Use paid snooker coins and PS5 tickets to start or extend sessions.</p></div>' +
+        action('refresh-game-house','Refresh') + '</div>' + workspaceLinks(['Sales','Game Sales','Work Log']) +
+        '<section class="game-house-section"><h3>Gaming stations</h3><div class="game-house-rates">' + data.stations.filter(station => station.active).map(station => {
+          const running = stationSession(station);
+          return '<article class="game-house-card"><h4>' + text(station.name) + '</h4><span class="sales-state"' +
+            (running?.ends_at ? ' data-game-end="' + text(running.ends_at) + '"' : '') + '>' + (running ? running.ends_at ? 'Playing' : 'In use' : 'Available') + '</span>' +
+            (running ? action('finish-game-session','End session',record(running.id)) : '') + '</article>';
+        }).join('') + '</div></section>' +
+        '<section class="game-house-section"><h3>Paid tickets available</h3><div id="game-ticket-list">' +
+        (data.tickets.length ? '<ul class="sales-list">' + data.tickets.map(ticket => {
+          const kind = ticket.game_kind === 'snooker' ? 'snooker' : 'ps5';
+          const availableStations = data.stations.filter(station => station.active && station.kind === kind && !stationSession(station));
+          const options = availableStations.map(station => option('start:' + station.id,station.name + ' · Start'));
+          if (kind === 'ps5') activeSessions.filter(entry => entry.kind === 'ps5' && isCurrent(entry)).forEach(entry =>
+            options.push(option('extend:' + entry.id + ':' + entry.station_id,entry.station_name + ' · Extend')));
+          const key = ticket.sale_id + '-' + ticket.menu_item_id;
+          return '<li class="sales-record"><div class="sales-record-top"><strong>' + text(ticket.item_name) + '</strong><span class="sales-state">' + text(ticket.remaining) + ' unused</span></div><p>' +
+            text(saleReference(ticket.sale_number) || ticket.sale_id) + ' · ' + text(moment.format(new Date(ticket.created_at))) + '</p>' +
+            (options.length ? form('game-ticket-' + key,dropdown('Station / session','target',options,'game-target-' + key) + input('Units to use','units','type="number" min="1" max="' + text(ticket.remaining) + '" value="1" required'),'Use paid ticket') : '<p>No compatible station is free.</p>') + '</li>';
+        }).join('') + '</ul>' : '<p>No unused paid game tickets. Record payment in Sales first.</p>') + '</div></section>' +
+        '<section class="game-house-section"><h3>Session history</h3><div id="game-session-history">' +
+        (data.sessions.length ? '<ul class="sales-list">' + data.sessions.map(entry => '<li class="sales-record"><div class="sales-record-top"><strong>' + text(entry.station_name) + '</strong><span class="sales-state"' +
+          (!entry.ended_at && entry.ends_at ? ' data-game-end="' + text(entry.ends_at) + '"' : '') + '>' + (entry.ended_at ? 'Ended' : entry.ends_at ? 'Playing' : 'In use') + '</span></div><p>Started ' + text(moment.format(new Date(entry.starts_at))) +
+          (entry.ends_at ? ' · Ends ' + text(moment.format(new Date(entry.ends_at))) : '') + '</p>' +
+          (!entry.ended_at ? action('finish-game-session','End session',record(entry.id)) : '') + '</li>').join('') + '</ul>' : '<p>No sessions recorded yet.</p>') + '</div></section>' + rateForms;
+      for (const id of ['game-ticket-list','game-session-history']) {
+        const list = select('#' + id)?.querySelector('ul');
+        if (list) addListSearch(list,list.children,id === 'game-ticket-list' ? 'Search paid tickets' : 'Search game sessions');
+      }
+      for (const ticket of data.tickets) {
+        const id = 'game-ticket-' + ticket.sale_id + '-' + ticket.menu_item_id;
+        if (!select('#' + id)) continue;
+        const requestKey = crypto.randomUUID();
+        register(id,({target,units}) => {
+          const [operation,first,station] = target.split(':');
+          return rpc('redeem_game_ticket',{request_key:requestKey,sale_key:ticket.sale_id,item_key:ticket.menu_item_id,
+            station_key:operation === 'extend' ? station : first,units_to_use:Number(units),extend_session:operation === 'extend' ? first : null});
+        },'Paid game ticket used.');
+      }
+      if (admin()) {
+        for (const rate of data.prices) register('game-rate-' + rate.kind,({price,enabled}) => rpc('save_game_rate',{game_type:rate.kind,new_price:Number(price),enabled:enabled === 'on'}),'Game price updated.');
+        register('add-game-station',({name,kind}) => rpc('add_game_station',{station_name:name,station_kind:kind}),'Gaming station added.');
+      }
+      onActions(async ({action:operation,id}) => {
+        if (operation === 'refresh-game-house') return show('Game House');
+        if (operation === 'finish-game-session') {
+          if (!await confirmAction('End this session?','The station will become available.','End session')) return;
+          await rpc('end_game_session',{session_key:id});
+          if (request === generation && session) await show('Game House','Session ended.');
+        }
+      });
+      const expired = new Set();
+      let lastRefresh = Date.now();
+      function tick() {
+        if (request !== generation || !session) return;
+        for (const badge of panel.querySelectorAll('[data-game-end]')) {
+          const seconds = Math.max(0,Math.ceil((Date.parse(badge.dataset.gameEnd)-Date.now())/1000));
+          badge.textContent = seconds ? Math.floor(seconds/60) + ':' + String(seconds%60).padStart(2,'0') + ' remaining' : 'Time expired';
+          badge.classList.toggle('game-time-expired',seconds === 0);
+          if (seconds === 0 && !expired.has(badge.dataset.gameEnd)) {
+            expired.add(badge.dataset.gameEnd);
+            status.textContent = 'PS5 playing time has expired. End the session or record another paid ticket to play again.';
+          }
+        }
+        // Refresh only when the staff member is not editing a payment or rate form.
+        if (Date.now()-lastRefresh>15000 && !panel.contains(document.activeElement) && !confirmation.open &&
+          !Array.from(panel.querySelectorAll('input[type="search"]')).some(field => field.value.trim()) &&
+          !panel.querySelector('[data-page-number][aria-current="page"]:not([data-page-number="1"])')) {
+          lastRefresh = Date.now();
+          void show('Game House');
+          return;
+        }
+        orderQueueTimer = setTimeout(tick,1000);
+      }
+      tick();
+    },
     async 'Drinks Price List'() {
       if (!administrator()) throw new Error('Administrator access is required.');
       const request = generation;
@@ -6614,7 +6711,7 @@ async function staffDashboard() {
       const preview = panel.querySelector('.drinks-menu-preview');
       const info = panel.querySelector('.drinks-menu-status');
       const controls = panel.querySelectorAll('.drinks-menu-controls button');
-      const {renderDrinksMenu,drinksMenuPdf} = await import('/drinks-price-list.js');
+      const {renderDrinksMenu,drinksMenuPdf} = await import('/drinks-price-list.js?v=cyan-watermark');
       async function loadMenu() {
         const [categories,items] = await Promise.all([
           rows('menu_categories','select=id,name,menu_group,merged_into&order=name,id',{cache:'no-store'}),
@@ -6673,14 +6770,14 @@ async function staffDashboard() {
       const menuPage = current;
       const canEditStockCost = managerCan('inventory_purchases');
       const [categories, items, orderingStates, stockOptions] = await Promise.all([
-        rows('menu_categories','order=id'),rows('menu_items','order=name'),
+        rows('menu_categories','order=id'),rows('menu_items','game_kind=is.null&order=name'),
         rpc('menu_order_states',{}).catch(() => []),rpc('menu_stock_options',{})
       ]);
       if (request !== generation || !session) return;
       const soldOut = new Set(orderingStates.filter(item => item.sold_out).map(item => String(item.id)));
       const categoryNames = new Map(categories.map(({ id, name }) => [id, name]));
       const categoryOptions = Object.entries(menuGroups).map(([group,label]) => {
-        const entries = categories.filter(category => !category.merged_into && menuGroup(category) === group);
+        const entries = categories.filter(category => !category.merged_into && menuGroup(category) === group && group !== 'games');
         return entries.length ? '<optgroup label="' + text(label) + '">' +
           entries.map(({ id,name }) => option(id,name)).join('') + '</optgroup>' : '';
       });
@@ -6693,7 +6790,7 @@ async function staffDashboard() {
         workspaceLinks(['Menu Management','Add Menu Item','Menu Categories','Drinks Price List'].filter(view => view !== menuPage)) +
         '<details class="staff-menu-section staff-menu-category"' + (menuPage === 'Menu Categories' ? ' open' : ' hidden') + '><summary>Add a subcategory</summary>' +
         form('category','<div class="staff-menu-fields">' +
-          dropdown('Menu group','menu_group',Object.entries(menuGroups).map(([group,label]) => option(group,label))) +
+          dropdown('Menu group','menu_group',Object.entries(menuGroups).filter(([group]) => group !== 'games').map(([group,label]) => option(group,label))) +
           input('Subcategory name','name','maxlength="100" required') + '</div>','Add subcategory') +
         '<h3>Current subcategories</h3>' + table(['Menu group','Subcategory'],categories.filter(category => !category.merged_into)
           .map(category => [text(menuGroups[menuGroup(category)]),text(category.name)])) + '</details>' +
@@ -7660,6 +7757,8 @@ async function staffDashboard() {
         ['Pending Sales',staffWorkspace === 'cashier'],
         ['Sales History',handlesSales()], ['My Transactions',staffWorkspace === 'server']
       ]],
+      ['Game House',[['Game House',managerCan('sales') || ['cashier','snooker_attendant'].includes(staffWorkspace)],
+        ['Game Sales',managerCan('sales') || staffWorkspace === 'cashier']]],
       ['Table orders',[
         ['Table Orders',handlesOrders()], ['Bill Requests',handlesOrders()], ['Table Order History',handlesOrders()],
         ['Table Setup',managerCan('orders')], ['Add Dining Table',managerCan('orders')]
@@ -7769,7 +7868,7 @@ async function staffDashboard() {
       'Stock Alerts':'low stock threshold notification',
       'Stock Recipes & Batches':'recipe ingredients kitchen production portions',
       'Add Menu Item':'add edit price item photo selling unit',
-      'Menu Categories':'food drinks menu subcategory', 'Drinks Price List':'download pdf print drinks beverages prices bar price list',
+      'Game House':'snooker coin PS5 PlayStation game session timer station paid ticket rates','Game Sales':'snooker PS5 game revenue transactions', 'Menu Categories':'food drinks menu subcategory', 'Drinks Price List':'download pdf print drinks beverages prices bar price list',
       'Day Close':'end of day close reopen sign off shift summary daily cash reconciliation till drawer variance pos',
       'POS & VAT':'payment terminal card transfer machine tax rate exempt inclusive exclusive receipt',
       'Shift Access':'require role check in on duty attendance permissions',
@@ -8017,6 +8116,16 @@ async function staffDashboard() {
 if (page === 'menu') {
   void loadGuestMenu();
   void loadMenuWelcome();
+}
+if (page === 'games') {
+  void rpc('game_price_list',{}, {token:null,cache:'no-store'}).then(prices => {
+    for (const kind of ['snooker','ps5']) {
+      const output = document.querySelector('[data-game-prices="' + kind + '"]');
+      if (!output) continue;
+      const matching = prices.filter(rate => kind === 'snooker' ? rate.kind === 'snooker' : rate.kind.startsWith('ps5_'));
+      output.innerHTML = matching.length ? matching.map(rate => '<p><strong>' + text(rate.name) + '</strong> · ' + text(money.format(rate.price)) + '</p>').join('') : '<p>Ask the Game House attendant for current rates.</p>';
+    }
+  }).catch(() => {});
 }
 if (page === 'gallery') void loadGuestGallery();
 if (page === 'receipt') void loadCustomerReceipt();
