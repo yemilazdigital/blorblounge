@@ -1584,13 +1584,18 @@ async function staffDashboard() {
   });
   removalForm.elements.handling.addEventListener('change',() => {
     const choice = removalForm.elements.handling.value;
+    const permanent = staffRemoval?.permanent;
     removalRecipient.hidden = removalForm.elements.recipient.disabled = choice !== 'transfer';
     removalForm.elements.recipient.required = choice === 'transfer';
-    select('#staff-removal-detail').textContent = {
+    select('#staff-removal-detail').textContent = (permanent ? {
+      keep:'The sign-in will be permanently deleted and cannot be reinstated. Existing sales, receipts and assignments will be retained.',
+      transfer:'Sales attribution and eligible open orders and bills will transfer to the selected staff member. The recipient must have the required roles. Closed business days must be reopened first.',
+      clear:'Related sales, including those shared with another cashier or waitstaff member, and receipts will be permanently removed. Stock will be restored and unfinished orders and bills cancelled. Closed business days must be reopened first. Audit and payroll records remain.'
+    } : {
       keep:'The account will lose access and any open shift will close. Records and assignments stay as they are.',
       transfer:'The recipient takes eligible open orders and payment work. Finalized transactions keep their original staff names. A replacement cashier must be on shift.',
       clear:'Open orders and pending bills are cancelled. Served orders and finalized transactions are kept. A cashier can pick up any served order that still needs payment.'
-    }[choice];
+    })[choice];
     removalStatus.textContent = '';
   });
   submit(removalForm,removalStatus,async ({ handling,recipient,confirmed_name }) => {
@@ -1600,6 +1605,21 @@ async function staffDashboard() {
     const back = select('#staff-removal-cancel');
     back.disabled = true;
     try {
+      if (pending.permanent) {
+        const previous = pending.preview.removal;
+        const auth = await getStaffSession();
+        const response = await fetch('/api/staff-permanent-removal',{ method:'POST',
+          headers:{ Authorization:'Bearer ' + auth.access_token,'Content-Type':'application/json',...workspaceHeader() },
+          body:JSON.stringify({ target:pending.person.id,handling:previous?.handling || handling,
+            recipient:previous?.recipient || recipient || null,confirmed_name,reviewed:pending.preview }) });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.message || 'Permanent deletion failed. Refresh the archive and retry.');
+        if (pending.request !== generation || !session) return;
+        removal.close();
+        staffRemoval = undefined;
+        await show(current,result.message || 'Staff account permanently deleted.');
+        return;
+      }
       await rpc('remove_staff_account',{
         target:pending.person.id,handling,recipient:recipient || null,confirmed_name,reviewed:pending.preview
       });
@@ -1612,9 +1632,9 @@ async function staffDashboard() {
         clear:'Staff account archived and unfinished work cleared.'
       }[handling]);
     } catch (error) {
-      if (pending.request === generation && session && /changed.*preview/i.test(error.message)) {
-        const preview = await rpc('preview_staff_removal',{ target:pending.person.id });
-        if (pending.request === generation && session) populateStaffRemoval(pending.person,pending.people,preview);
+      if (pending.request === generation && session && (pending.permanent || /changed.*preview/i.test(error.message))) {
+        const preview = await rpc(pending.permanent ? 'preview_permanent_staff_removal' : 'preview_staff_removal',{ target:pending.person.id }).catch(() => null);
+        if (preview && pending.request === generation && session) populateStaffRemoval(pending.person,pending.people,preview,pending.permanent);
       }
       throw error;
     } finally {
@@ -1622,21 +1642,40 @@ async function staffDashboard() {
       back.disabled = false;
     }
   });
-  function populateStaffRemoval(person,people,preview) {
-    staffRemoval = { person,people,preview,request:generation };
+  function populateStaffRemoval(person,people,preview,permanent = false) {
+    staffRemoval = { person,people,preview,permanent,request:generation };
     removalForm.reset();
-    select('#staff-removal-title').textContent = 'Delete staff account for ' + person.name;
+    const handling = removalForm.elements.handling;
+    handling.disabled = false;
+    handling.closest('label').firstChild.textContent = permanent ? 'Sales and unfinished work' : 'Unfinished work';
+    const labels = permanent ? ['Keep sales and orders','Transfer sales and open work','Clear sales and unfinished work'] :
+      ['Keep records as they are','Transfer open work to another staff member','Clear unfinished orders and bills'];
+    for (const [index,label] of labels.entries()) handling.options[index].textContent = label;
+    removalForm.querySelector('[type=submit]').textContent = permanent ? 'Permanently delete staff' : 'Delete staff account';
+    select('#staff-removal-title').textContent = (permanent ? 'Permanently delete ' : 'Delete staff account for ') + person.name;
     select('#staff-removal-summary').textContent =
+      (permanent ? (preview.sales?.length || 0) + ' recorded sales · ' : '') +
       preview.orders.length + ' open orders · ' + preview.served.length + ' served orders awaiting payment · ' +
       preview.bills.length + ' pending bills · ' + preview.shifts.length + ' open shifts';
     const matches = people.filter(candidate => candidate.id !== person.id && candidate.status === 'active' &&
-      (!preview.cashier_needed || assignedWorkspaces(candidate).includes('cashier')) &&
-      (!preview.waitstaff_needed || assignedWorkspaces(candidate).includes('server')));
+      (!(preview.cashier_needed || preview.sales_cashier_needed) || assignedWorkspaces(candidate).includes('cashier')) &&
+      (!(preview.waitstaff_needed || preview.sales_waitstaff_needed) || assignedWorkspaces(candidate).includes('server')));
     removalForm.elements.recipient.innerHTML = option('','Choose a staff member') +
       matches.map(candidate => option(candidate.id,candidate.name)).join('');
     removalForm.elements.handling.querySelector('[value="transfer"]').disabled =
-      matches.length === 0 || preview.orders.length + preview.served.length + preview.bills.length === 0;
+      matches.length === 0 || preview.orders.length + preview.served.length + preview.bills.length + (preview.sales?.length || 0) === 0;
+    if (permanent && preview.removal) {
+      const previous = preview.removal;
+      removalForm.elements.handling.querySelector('[value="transfer"]').disabled = false;
+      removalForm.elements.handling.value = previous.handling;
+      removalForm.elements.handling.disabled = true;
+      if (previous.recipient && !matches.some(candidate => candidate.id === previous.recipient)) {
+        removalForm.elements.recipient.insertAdjacentHTML('beforeend',option(previous.recipient,'Previously selected staff member'));
+      }
+      removalForm.elements.recipient.value = previous.recipient || '';
+    }
     removalForm.elements.handling.dispatchEvent(new Event('change'));
+    if (permanent && preview.removal) removalForm.elements.recipient.disabled = true;
   }
   const notificationBell = createStaffNotificationBell(async notice => {
     if (notice.destination === 'orders' || notice.destination === 'bills') orderQueueFilter = '';
@@ -6485,7 +6524,7 @@ async function staffDashboard() {
       const archivePage = accountPage === 'Archived Staff';
       const rolesPage = accountPage === 'Staff Roles';
       const managerPage = accountPage === 'Manager Permissions';
-      const people = await rows('staff_profiles', 'order=name');
+      const people = (await rows('staff_profiles', 'order=name')).filter(person => !person.permanently_deleted_at);
       if (request !== generation || !session) return;
       const deputy = people.find(person => person.deputy_administrator);
       const hasManagerRole = person => [person.role,person.secondary_role,person.deputy_workspace_role].includes('manager');
@@ -6513,7 +6552,7 @@ async function staffDashboard() {
           dropdown('Job role','access_role',roleOptions,roleId);
       panel.innerHTML = '<div class="staff-access-heading"><div><h2>' + text(accountPage) + '</h2>' +
         '<p>' + text(rosterPage ? 'Review current staff accounts and manage access status.' :
-          archivePage ? 'Review removed staff accounts, restore access or resolve unfinished work. Historical records are retained.' :
+          archivePage ? 'Review archived staff, restore access, resolve unfinished work or permanently delete the account.' :
           rolesPage ? 'Edit staff details and assign second roles.' :
           managerPage ? 'Grant or revoke individual manager permissions.' :
           accountPage === 'Deputy Access' ? 'Manage the Deputy Administrator seat.' :
@@ -6556,10 +6595,12 @@ async function staffDashboard() {
             (person.manager_access_enabled === false ? 'Manager access paused' : 'Manager access granted') + '</span>' : '') +
           '</div></div>' +
           ((rosterPage || archivePage) && canManage(person) ? '<div class="staff-account-actions">' +
-            (person.status === 'archived' ? '' : action('edit-staff','Edit',record(person.id))) +
-            (person.status === 'active' ? action('suspend','Suspend',record(person.id)) : action('reinstate','Reinstate',record(person.id))) +
-            (administrator() ? action('remove-staff',person.status === 'archived' ? 'Resolve open work' : 'Delete staff account',record(person.id)) :
-              person.status === 'archived' ? '' : action('archive','Archive',record(person.id))) + '</div>' : '') +
+            (person.permanent_removal ? (administrator() ? action('permanent-remove-staff','Retry permanent deletion',record(person.id)) : '<span>Permanent deletion pending</span>') :
+              (person.status === 'archived' ? '' : action('edit-staff','Edit',record(person.id))) +
+              (person.status === 'active' ? action('suspend','Suspend',record(person.id)) : action('reinstate','Reinstate',record(person.id))) +
+              (administrator() ? action('remove-staff',person.status === 'archived' ? 'Resolve open work' : 'Delete staff account',record(person.id)) :
+                person.status === 'archived' ? '' : action('archive','Archive',record(person.id))) +
+              (archivePage && administrator() ? action('permanent-remove-staff','Permanently delete',record(person.id)) : '')) + '</div>' : '') +
           (rolesPage && canAssignExtra(person) ? '<details class="manager-permission-editor"><summary>Second role</summary>' +
             '<form data-second-role="' + text(person.id) + '"><label>Additional workspace<select name="additional_role">' +
             option('',person.deputy_administrator ? 'Use primary job role' : 'No second role') +
@@ -6704,10 +6745,12 @@ async function staffDashboard() {
           return;
         }
         if (!person || !canManage(person)) return;
-        if (operation === 'remove-staff' && administrator()) {
-          const preview = await rpc('preview_staff_removal',{ target:id });
+        if (['remove-staff','permanent-remove-staff'].includes(operation) && administrator()) {
+          const permanent = operation === 'permanent-remove-staff';
+          if (permanent && !archivePage) return;
+          const preview = await rpc(permanent ? 'preview_permanent_staff_removal' : 'preview_staff_removal',{ target:id });
           if (!session || current !== accountPage || request !== generation) return;
-          populateStaffRemoval(person,people,preview);
+          populateStaffRemoval(person,people,preview,permanent);
           removal.showModal();
           return;
         }
