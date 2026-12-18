@@ -2842,7 +2842,7 @@ async function staffDashboard() {
             '<label>Food preparation note (optional)<textarea name="order_note" maxlength="200" rows="2"></textarea></label>' +
             '<p id="service-order-total" aria-live="polite"></p>','Send table order') +
           action('cancel-service-edit','Cancel edit','id="service-cancel-edit" hidden') + '</section>' :
-          (!cashier && !tableQueue ? '<p>An active table and an available menu item with a stock recipe are required.</p>' : '')) +
+          (!cashier && !tableQueue ? '<p>An active table and an available food or stock-backed drink are required.</p>' : '')) +
         (cashier || tableQueue ? '<section class="table-order-section"><h3>' + (cashier ? 'Served bills awaiting a cashier' : 'My table orders') +
         '</h3><div id="service-order-queue"></div></section>' : '');
       const list = select('#service-order-queue');
@@ -3330,7 +3330,7 @@ async function staffDashboard() {
           input('Photo (optional)','photo','type="file" accept="image/jpeg,image/png,image/webp"') +
           '<label class="check"><input name="is_extra" type="checkbox"> Offer as an extra or side</label>' +
           '<label class="check"><input name="ordering_paused" type="checkbox"> Pause table ordering</label>' +
-          '<p>New dishes start with ordering paused. Add a stock recipe, then edit the dish to resume ordering.</p>' +
+          '<p>Prepared food has unlimited sales. Pause ordering when the dish is unavailable; recipes are optional for kitchen batches.</p>' +
           '<label class="check"><input name="available" type="checkbox" checked> Show on the public menu</label>','Save dish') +
           action('cancel-food-edit','Cancel edit','id="chef-food-cancel" hidden') + '</section>' +
         '<section class="staff-menu-section"><h3>Food items</h3><ul class="menu-management-list" id="chef-food-list">' +
@@ -3374,14 +3374,14 @@ async function staffDashboard() {
               const item = stock.get(String(link.inventory_id));
               return '<li>' + text(link.units_per_sale + ' ' + item.unit + ' · ' + item.name) +
                 action('remove-ingredient','Remove',record(item.id)) + '</li>';
-            }).join('') + '</ul>' : '<p>Choose a dish with a recipe to see its deductions.</p>';
+            }).join('') + '</ul>' : '<p>Choose a dish with a recipe to review ingredient quantities for kitchen batches.</p>';
         };
         recipe.elements.food_id.addEventListener('change',previewRecipe);
         register('chef-recipe',data => rpc('kitchen_recipe',data),'Ingredient saved.');
       }
       onActions(async ({ action:operation,id }) => {
         if (operation === 'remove-ingredient') {
-          if (!await confirmAction('Remove ingredient?','Future sales will stop deducting this stock for the selected dish.','Remove ingredient')) return;
+          if (!await confirmAction('Remove ingredient?','Future batches will stop using this ingredient in the selected recipe.','Remove ingredient')) return;
           await rpc('kitchen_recipe',{ food_id:recipe.elements.food_id.value,stock_id:id,units:null });
           if (request === generation && session) await show('Food Menu','Ingredient removed.');
           return;
@@ -3616,7 +3616,7 @@ async function staffDashboard() {
       const saleFields = 'select=*,waitresses(name),cashier:staff_profiles!sales_recorded_by_fkey(name),sale_items(menu_item_id,item_name,quantity,unit_price)';
       const [serviceNames, menu, sales, ready, pending, onDuty, checkoutSettings] = await Promise.all([
         cashier ? rows('waitresses', 'select=id,name,manually_entered&active=eq.true&order=name') : [],
-        rows('menu_items', 'select=id,name,price,photo_path,game_kind,menu_categories(name,menu_group)&available=eq.true&order=name,id'),
+        rows('menu_items', 'select=id,name,price,photo_path,game_kind,ordering_paused,menu_categories(name,menu_group)&available=eq.true&order=name,id'),
         historyOnly ? rows('sales', saleFields + '&' + recent('created_at.desc')) : [],
         canEnter ? rpc('sale_ready_menu_items',{}) : [],
         canEnter ? rpc('list_pending_sales_with_kitchen',{}) : [],
@@ -3632,8 +3632,11 @@ async function staffDashboard() {
       const readyIds = new Set(ready.map(({ menu_item_id }) => String(menu_item_id)));
       const menuPhotos = new Map(menu.map((item) => [String(item.id),
         publishedImage('menu-media',item.photo_path) || menuArtwork(item.menu_categories?.name)]));
-      const sellable = menu.filter(({ id }) => readyIds.has(String(id)));
-      const unlinked = menu.length - sellable.length;
+      const editingDraft = pending.find(draft => draft.id === editingBookingId);
+      const existingFoodIds = new Set((editingDraft?.items || []).map(item => String(item.id)));
+      const sellable = menu.filter(item => readyIds.has(String(item.id)) ||
+        (item.menu_categories?.menu_group === 'food' && existingFoodIds.has(String(item.id))));
+      const unlinked = menu.filter(item => item.menu_categories?.menu_group !== 'food' && !item.game_kind && !readyIds.has(String(item.id))).length;
       const latestSale = !waitstaff && sales.find(({ id }) => id === lastSaleId);
       const nameCounts = new Map();
       for (const { name } of servers) {
@@ -3644,7 +3647,7 @@ async function staffDashboard() {
       const formatDay = new Intl.DateTimeFormat('en-NG',{dateStyle:'medium',timeZone:'UTC'});
       const receiptNumber = (id) => String(id).replaceAll('-','').slice(0,12).toUpperCase();
       const recordedBy = (sale) => sale.cashier?.name || (sale.recorded_by === profile.id ? profile.name : '—');
-      const editorAvailable = canEnter && sellable.length;
+      const editorAvailable = canEnter && (sellable.length || (pendingQueue && pending.length));
       const hasEditor = !pendingQueue && !historyOnly && editorAvailable;
       const bookingRef = number => 'BL-P-' + String(number).padStart(6,'0');
       const paymentFields = () => '<div data-checkout-fields>' +
@@ -3690,7 +3693,7 @@ async function staffDashboard() {
           ' · ' + text(latestSale.payment) + ' · ' + text(saleReference(latestSale.sale_number) || '#' + receiptNumber(latestSale.id)) + '</p></div>' +
           action('print-sale','Print receipt',record(latestSale.id)) + '</aside>' : '') +
         (canEnter && !pendingQueue && !historyOnly && unlinked ? '<aside class="inventory-alert"><div><strong>' + unlinked + (unlinked === 1 ?
-          ' menu item needs' : ' menu items need') + ' a stock recipe</strong><p>Only items linked to stock can be sold.</p></div>' +
+          ' menu item needs' : ' menu items need') + ' a stock recipe</strong><p>Drinks and other stock-backed items need a recipe. Prepared food is unlimited.</p></div>' +
           (managerCan('stock') ? action('open-recipes','Set up recipes') : '') + '</aside>' : '') +
         (pendingQueue ? '<section class="sales-history pending-sale-section" aria-labelledby="pending-sales-heading">' +
           '<div class="sales-history-heading"><h3 id="pending-sales-heading">' + (waitstaff ? 'Awaiting payment' : 'Pending sales') +
@@ -6860,8 +6863,15 @@ async function staffDashboard() {
       const quantity = new Intl.NumberFormat('en-NG',{ maximumFractionDigits:3 });
       addPickerSearch(linkedPicker,'Search existing stock');
       function previewMenuStock() {
+        const selectedCategory = categories.find(category => String(category.id) === editor.elements.category_id.value);
+        const preparedFood = selectedCategory && menuGroup(selectedCategory) === 'food';
         const linked = stockOptions.find(item => String(item.id) === linkedPicker.value);
-        stockFields.hidden = stockFields.disabled = Boolean(selected || linked);
+        stockFields.hidden = stockFields.disabled = Boolean(preparedFood || selected || linked);
+        if (editor.elements.apply_threshold) {
+          editor.elements.apply_threshold.disabled = Boolean(preparedFood && !linked);
+          if (editor.elements.apply_threshold.disabled) editor.elements.apply_threshold.checked = false;
+          editor.elements.threshold.disabled = editor.elements.apply_threshold.disabled;
+        }
         deductionFields.hidden = deductionFields.disabled = !linked;
         select('#menu-stock-choice').textContent = linked ? quantity.format(linked.quantity) + ' ' + linked.unit + ' on hand' +
           (canEditStockCost ? ' · ' + (linked.unit_cost == null ? 'Cost missing' : money.format(linked.unit_cost) + ' per stock unit') : '') : '';
@@ -6869,7 +6879,7 @@ async function staffDashboard() {
           const units = item === linked ? editor.elements.deduction.valueAsNumber : selected ? item.recipes[String(selected.id)] : null;
           return units ? [{ item,units:Number(units) }] : [];
         });
-        if (!selected && !linked) {
+        if (!preparedFood && !selected && !linked) {
           const unit = editor.elements.stock_unit.value;
           const itemName = editor.elements.name.value.trim();
           const matching = stockOptions.filter(item => !item.archived && matchesSearch(item.name,itemName) &&
@@ -6878,10 +6888,11 @@ async function staffDashboard() {
             unit_cost:editor.elements.cost_price?.valueAsNumber},units:1});
           if (matching.length === 1) recipe.push({item:matching[0],units:1});
         }
-        let preview = recipe.length ? '<h4>Stock deducted per ' + text(editor.elements.selling_unit.value || 'sale') + '</h4><ul>' +
+        let preview = recipe.length ? '<h4>' + (preparedFood ? 'Optional batch ingredients per ' : 'Stock deducted per ') + text(editor.elements.selling_unit.value || 'sale') + '</h4><ul>' +
           recipe.map(({item,units}) => '<li>' + text(quantity.format(units) + ' ' + item.unit + ' · ' + item.name +
             (item.archived ? ' (archived)' : '')) + '</li>').join('') + '</ul>' : '';
-        if (canEditStockCost && recipe.length) {
+        if (preparedFood) preview = '<p>Prepared food is unlimited. Stock quantities and recipes are optional for kitchen batches; sales do not deduct ingredients automatically.</p>' + preview;
+        if (!preparedFood && canEditStockCost && recipe.length) {
           const price = editor.elements.price.valueAsNumber;
           const complete = recipe.every(({item}) => item.unit_cost != null && Number.isFinite(Number(item.unit_cost)));
           if (!complete) preview += '<p>Gross profit unavailable. Add the missing stock costs.</p>';
@@ -6902,6 +6913,7 @@ async function staffDashboard() {
         previewMenuStock();
       });
       editor.addEventListener('input',previewMenuStock);
+      editor.elements.category_id.addEventListener('change',previewMenuStock);
       previewMenuStock();
       register('item',async ({ photo,remove_photo,stock_unit,opening_quantity,cost_price,
         stock_id,deduction,apply_threshold,threshold,...data }) => {
