@@ -1377,6 +1377,20 @@ function createStaffNotificationBell(openDestination) {
   const dialog = select('#staff-notification-dialog');
   const list = select('#staff-notification-list');
   const status = select('#staff-notification-status');
+  const noticeSearch = select('#staff-notification-search');
+  const noticeSearchResults = select('#staff-notification-search-results');
+  function filterNoticePage() {
+    const words = noticeSearch.value.normalize('NFKC').trim().toLocaleLowerCase().split(/\s+/);
+    let count = 0;
+    for (const row of list.children) {
+      const value = row.textContent.normalize('NFKC').toLocaleLowerCase();
+      row.hidden = !words.every(word => value.includes(word));
+      if (!row.hidden) count++;
+    }
+    noticeSearchResults.hidden = !noticeSearch.value.trim();
+    noticeSearchResults.textContent = count ? count + (count === 1 ? ' match' : ' matches') : 'No matching notifications on this page.';
+  }
+  noticeSearch.addEventListener('input',filterNoticePage);
   const markAll = dialog.querySelector('[data-notice-command="read-all"]');
   const newer = dialog.querySelector('[data-notice-command="newer"]');
   const older = dialog.querySelector('[data-notice-command="older"]');
@@ -1432,6 +1446,7 @@ function createStaffNotificationBell(openDestination) {
         '<button type="button" class="button" data-notice-command="open">Open section</button>' +
         (!notice.read_at ? '<button type="button" class="button" data-notice-command="read">Mark read</button>' : '') +
         '</div></li>').join('');
+      filterNoticePage();
       if (focusedId && focusedCommand) {
         const row = Array.from(list.children).find(element => element.dataset.noticeId === focusedId);
         const controls = row && Array.from(row.querySelectorAll('[data-notice-command]'));
@@ -1470,6 +1485,8 @@ function createStaffNotificationBell(openDestination) {
   bell.addEventListener('click',() => {
     if (!accountId || dialog.open) return;
     cursors = [null];
+    noticeSearch.value = '';
+    noticeSearchResults.hidden = true;
     status.textContent = 'Loading notifications…';
     dialog.showModal();
     bell.setAttribute('aria-expanded','true');
@@ -1940,6 +1957,32 @@ async function staffDashboard() {
     const searchable = value.normalize('NFKC').toLocaleLowerCase();
     return query.normalize('NFKC').trim().toLocaleLowerCase().split(/\s+/).every((word) => searchable.includes(word));
   };
+  function createRecordSearch(container,label,placeholder = '') {
+    const control = document.createElement('div');
+    control.className = 'staff-list-search';
+    control.innerHTML = input(label,'record_search','type="search" autocomplete="off" placeholder="' + text(placeholder) + '"') +
+      '<p class="staff-search-status" role="status" hidden></p>';
+    container.before(control);
+    const field = control.querySelector('input');
+    const result = control.querySelector('p');
+    return { field, showCount(count) {
+      result.hidden = !field.value.trim();
+      result.textContent = count ? count + (count === 1 ? ' match' : ' matches') : 'No matching records.';
+    } };
+  }
+  function searchRenderedRecords(container,label,selector,placeholder = '') {
+    if (!container) return () => {};
+    const search = createRecordSearch(container,'Search ' + label.toLowerCase(),placeholder);
+    const updatePage = paginateRenderedRecords(container,label,selector);
+    function filter(reset = false) {
+      const matches = item => matchesSearch(item.dataset.searchText ?? item.textContent,search.field.value);
+      const count = Array.from(container.querySelectorAll(selector)).filter(matches).length;
+      updatePage(reset,matches);
+      search.showCount(count);
+    }
+    search.field.addEventListener('input',() => filter(true));
+    return filter;
+  }
   function addListSearch(container, items, label) {
     if (!container || !items.length) return;
     const control = document.createElement('div');
@@ -2590,7 +2633,7 @@ async function staffDashboard() {
         (cashier || tableQueue ? '<section class="table-order-section"><h3>' + (cashier ? 'Served bills awaiting a cashier' : 'My table orders') +
         '</h3><div id="service-order-queue"></div></section>' : '');
       const list = select('#service-order-queue');
-      const updateServicePage = paginateRenderedRecords(list,'Table service orders',':scope > ul > li');
+      const updateServicePage = searchRenderedRecords(list,cashier ? 'Table bills' : 'My table orders',':scope > ul > li','Order number, booking, table, item or waitstaff');
       const editor = select('#service-order');
       const lines = select('#service-order-lines');
       const labels = { sent:'Sent to kitchen',preparing:'Preparing',ready:'Ready to collect',drinks:'Ready for service',
@@ -2615,7 +2658,9 @@ async function staffDashboard() {
             action('queue-service-bill',cashier ? 'Pick up bill' : 'Send full bill to cashier',record(ticket.id)) :
             ((ticket.stage === 'ready' || ticket.stage === 'drinks') ? action('serve-service-order','Mark served',record(ticket.id)) : '') +
             (tableQueue && ['sent','preparing','ready','drinks'].includes(ticket.stage) ? action('edit-service-order','Edit order',record(ticket.id)) : '');
-          return '<li class="table-order-card"><div class="table-order-card-heading"><div><strong>' + text(ticket.table_label) +
+          const searchText = [ticket.id,'#' + ticket.id,ticket.table_label,ticket.waitstaff_name,bill,ticket.note,
+            ...ticket.items.map(item => item.name)].filter(Boolean).join(' ');
+          return '<li class="table-order-card" data-search-text="' + text(searchText) + '"><div class="table-order-card-heading"><div><strong>' + text(ticket.table_label) +
             ' · Order #' + text(ticket.id) + '</strong><p>' + text(ticket.waitstaff_name + ' · ' + moment.format(new Date(ticket.created_at))) +
             '</p></div><div class="table-order-state"><span>' + text(bill) + '</span><strong>' + text(money.format(checkoutTotals(checkoutSettings,ticket.items).total)) +
             '</strong></div></div><ul class="table-order-items">' + ticket.items.map(item =>
@@ -2789,15 +2834,16 @@ async function staffDashboard() {
       const day = panel.querySelector('[name="kitchen_history_day"]');
       const open = select('#kitchen-open');
       const closed = select('#kitchen-closed');
-      const updateKitchenOpenPage = paginateRenderedRecords(open,'Live kitchen orders',':scope > ul > li');
-      const updateKitchenHistoryPage = paginateRenderedRecords(closed,'Kitchen order history',':scope > ul > li');
+      const updateKitchenOpenPage = searchRenderedRecords(open,'Kitchen orders',':scope > ul > li','Booking number, table, food item or waitstaff');
+      const updateKitchenHistoryPage = searchRenderedRecords(closed,'Kitchen order history',':scope > ul > li','Booking number, table, food item or waitstaff');
       let liveMarkup;
       let historyMarkup;
       let historyDate;
       let loadSequence = 0;
       const orderCards = (orders,empty) => orders.length ? '<ul class="table-orders-list">' + orders.map(order =>
-        '<li class="table-order-card"><div class="table-order-card-heading"><div><strong>' +
-        text(order.label) + (order.source === 'booking' ? '' : ' · Order #' + text(order.id)) + '</strong><p>' +
+        '<li class="table-order-card" data-search-text="' + text([order.label,order.id,'#' + order.id,order.booking_number,
+          order.waitstaff_name,order.stage,order.payment_state,order.note,...order.items.map(item => item.name)].filter(Boolean).join(' ')) +
+        '"><div class="table-order-card-heading"><div><strong>' + text(order.label) + (order.source === 'booking' ? '' : ' · Order #' + text(order.id)) + '</strong><p>' +
         text((order.waitstaff_name ? order.waitstaff_name + ' · ' : '') + moment.format(new Date(order.created_at))) + '</p></div><div class="table-order-state">' +
         text(order.payment_state === 'finalized' ? 'Paid' : order.payment_state === 'cancelled' ? 'Cancelled' :
           { new:'New',preparing:'Preparing',ready:'Ready to serve',served:'Served · awaiting payment',cancelled:'Cancelled' }[order.stage]) +
@@ -2874,7 +2920,7 @@ async function staffDashboard() {
       const item = filters.elements.item_filter;
       const results = select('#kitchen-transaction-results');
       const older = select('#kitchen-older-sales');
-      const updateTransactionPage = paginateRenderedRecords(results,'Menu transactions',':scope > ul > li');
+      const updateTransactionPage = searchRenderedRecords(results,'Loaded transactions',':scope > ul > li','Receipt number, date, item or cashier');
       let options = [];
       let activeFilters;
       let last;
@@ -2994,7 +3040,7 @@ async function staffDashboard() {
             input('Batch note','batch_note','maxlength="120" required'),'Record batch') + '</details>' : '') +
         '</div></section>';
       const stockTable = panel.querySelector('.stock-summary > .table-wrap');
-      if (stockTable) paginateElements(stockTable,stockTable.querySelectorAll('tbody tr'),'Kitchen stock');
+      if (stockTable) addTableSearch(stockTable,'Search kitchen stock');
       const stockForm = (id,operation,transform,message) => {
         const key = crypto.randomUUID();
         register(id,data => rpc('kitchen_save_stock',{ request_key:key,details:{ operation,...transform(data) } }),message);
@@ -3029,7 +3075,7 @@ async function staffDashboard() {
         '<div id="chef-stock-history-results"></div></section>';
       const historyForm = select('#chef-stock-history');
       const historyResults = select('#chef-stock-history-results');
-      const updateStockHistoryPage = paginateRenderedRecords(historyResults,'Kitchen stock history','tbody tr');
+      const updateStockHistoryPage = searchRenderedRecords(historyResults,'Kitchen stock history','tbody tr','Item, date or reason');
       const load = async data => {
         const history = await rpc('kitchen_stock_history',data);
         if (request !== generation || !session) return;
@@ -5144,9 +5190,17 @@ async function staffDashboard() {
           recordsView.textContent = 'No records in this date range.';
           return;
         }
-        paginate(recordsView,heading,entries => {
+        const search = createRecordSearch(recordsView,'Search ' + heading.toLowerCase(),'Find a record');
+        const updatePage = paginate(recordsView,heading,entries => {
           recordsView.innerHTML = table(columns,entries.map(row => row.map(text)));
-        },10)(records);
+        },10);
+        function filterRecords() {
+          const matches = records.filter(row => matchesSearch(row.join(' '),search.field.value));
+          updatePage(matches);
+          search.showCount(matches.length);
+        }
+        search.field.addEventListener('input',filterRecords);
+        filterRecords();
       };
       const totalLabel = (label,value) => '<dl class="report-metrics"><div><dt>' + label +
         '</dt><dd>' + text(value) + '</dd></div></dl>';
@@ -5416,7 +5470,7 @@ async function staffDashboard() {
                   [entry.event === 'closed' ? 'Closed' : 'Reopened',moment.format(new Date(entry.recorded_at)),
                     entry.actor,entry.note || '—'].map(text))) + '</details>' : '');
             const historyTable = dayResults.querySelector('.count-review > .table-wrap');
-            if (historyTable) paginateElements(historyTable,historyTable.querySelectorAll('tbody tr'),'Day close history');
+            if (historyTable) addTableSearch(historyTable,'Search day close history');
             showDayAction();
           } catch (error) {
             if (request === generation && load === dayRequest && session) dayResults.textContent = error.message;
@@ -5671,7 +5725,7 @@ async function staffDashboard() {
         const countInputs = select('#stock-count-inputs');
         const countStatus = select('#stock-count-status');
         const countHistory = select('#stock-count-history');
-        const updateCountHistoryPage = paginateRenderedRecords(countHistory,'Stock count history',':scope > .count-review');
+        const updateCountHistoryPage = searchRenderedRecords(countHistory,'Stock count history',':scope > .count-review','Date, staff, item or status');
         const submitCount = countForm.querySelector('[type="submit"]');
         let countKey = crypto.randomUUID();
         let candidates = [];
@@ -5830,7 +5884,7 @@ async function staffDashboard() {
               '<div class="table-order-actions">' + (handlesOrders() ? action('close-orders','Review orders and bills') : '') +
               (managerCan('stock') && managerCan('stock_losses') ? action('close-stock','Review stock losses') : '') + '</div>';
             const lossList = closeResults.querySelector('details > .menu-management-list');
-            if (lossList) paginateElements(lossList,lossList.children,'Recent stock losses');
+            if (lossList) addListSearch(lossList,lossList.children,'Search recent stock losses');
           } catch (error) {
             if (request === generation && load === summaryRequest && session) closeResults.textContent = error.message;
           }
@@ -5987,6 +6041,7 @@ async function staffDashboard() {
         '<p>Sent to Resend means Resend accepted the message. Delivered means the receiving mail server accepted it.</p></details>' +
         '<div class="staff-email-results"></div></section>';
       const results = panel.querySelector('.staff-email-results');
+      const emailSearch = createRecordSearch(results,'Search recent emails','Subject or recipient');
       const filter = panel.querySelector('[name="email_delivery_status"]');
       const count = panel.querySelector('.staff-email-count');
       filter.options[0].textContent = 'All statuses';
@@ -6003,14 +6058,16 @@ async function staffDashboard() {
             (email.last_error ? '<p>' + text(email.last_error) + '</p>' : '') +
             (email.delivery_status === 'retrying' ? '<p>Next attempt ' + timestamp(email.next_attempt_at) + '</p>' : '') +
             '</div>' : '') + '</li>').join('') + '</ul>' :
-          '<p class="staff-email-empty">' + (filter.value ? 'No emails match this status.' : 'No emails have been queued yet.') + '</p>';
+          '<p class="staff-email-empty">' + (filter.value || emailSearch.field.value.trim() ? 'No emails match your search or status.' : 'No emails have been queued yet.') + '</p>';
       },10);
       function filterEmails() {
-        const matches = emails.filter(email => !filter.value || email.delivery_status === filter.value);
+        const matches = emails.filter(email => (!filter.value || email.delivery_status === filter.value) &&
+          matchesSearch([email.subject,email.recipient,labels[email.delivery_status],email.last_error].filter(Boolean).join(' '),emailSearch.field.value));
         count.textContent = matches.length + (matches.length === 1 ? ' email' : ' emails');
         pages(matches);
       }
       filter.addEventListener('change',filterEmails);
+      emailSearch.field.addEventListener('input',filterEmails);
       filterEmails();
       register('send-staff-test-email',async () => { await rpc('queue_staff_test_email',{}); },
         'Test email queued. Refresh status in about a minute.');
@@ -6176,6 +6233,7 @@ async function staffDashboard() {
           'Send message') : '<p>There are no other active staff accounts to message.</p>') +
         '</section></div></div>';
       const mailbox = select('#staff-message-list');
+      const mailboxSearch = createRecordSearch(mailbox,'Search loaded messages','Sender, recipient, subject or message');
       const composer = select('#staff-message');
       const recipientChoices = [...(composer?.querySelectorAll('[name="recipient"]') ?? [])];
       const selectedRecipients = composer?.querySelector('.staff-message-selected');
@@ -6188,7 +6246,7 @@ async function staffDashboard() {
           panel.querySelector('[data-action="' + tab + '"]')?.setAttribute('aria-pressed',String(sent === (tab === 'sent')));
         }
         olderButton.hidden = batch.length <= pageSize;
-        updateMailbox(messages,{ reset:!append });
+        filterMailbox(!append);
       }
       const updateMailbox = paginate(mailbox,'Messages',(visible) => {
         mailbox.innerHTML = visible.length ? visible.map((message) =>
@@ -6200,8 +6258,15 @@ async function staffDashboard() {
           (message.unread ? action('read','Mark as read',record(message.id)) : '') +
           (!sent && peopleById.has(message.sender_id) ? action('reply','Reply to sender',record(message.id)) : '') +
           '</div></article>').join('') :
-          '<p class="staff-message-empty">' + (sent ? 'You haven’t sent any messages yet.' : 'Your inbox is empty.') + '</p>';
+          '<p class="staff-message-empty">' + (mailboxSearch.field.value.trim() ? 'No loaded messages match your search.' : sent ? 'You haven’t sent any messages yet.' : 'Your inbox is empty.') + '</p>';
       });
+      function filterMailbox(reset = true) {
+        const matches = messages.filter(message => matchesSearch([message.sender_name,...(message.recipients || []),
+          message.subject,message.body].filter(Boolean).join(' '),mailboxSearch.field.value));
+        updateMailbox(matches,{reset});
+        mailboxSearch.showCount(matches.length);
+      }
+      mailboxSearch.field.addEventListener('input',() => filterMailbox());
 
       async function loadMessages(nextSent, older = false) {
         if (loading) return;
@@ -6380,7 +6445,7 @@ async function staffDashboard() {
           action('menu-ordering',item.ordering_paused ? 'Resume ordering' : 'Pause ordering',record(item.id)) + '</div></li>';
         }).join('') + '</ul>' : '<p>No menu items yet.</p>') + '</section>';
       const categoryTable = panel.querySelector('.staff-menu-category > .table-wrap');
-      if (categoryTable) paginateElements(categoryTable,categoryTable.querySelectorAll('tbody tr'),'Menu subcategories');
+      if (categoryTable) addTableSearch(categoryTable,'Search menu subcategories');
       register('category',({ name,menu_group }) => insert('menu_categories',{ name:name.trim(),menu_group }),'Subcategory added.');
       let selected;
       let upload;
@@ -6610,7 +6675,7 @@ async function staffDashboard() {
             visibility(slide.published), 'Save photo') + '</details></div></li>').join('') + '</ul>' :
           '<p>No slideshow photos have been added yet.</p>') + '</section>';
       const slideList = select('#hero-slide-list');
-      if (slides.length) paginateElements(slideList,slideList.children,'Slideshow photos');
+      if (slides.length) addListSearch(slideList,slideList.children,'Search slideshow photos');
       const saveSlide = (id) => {
         let upload;
         return async ({ picture,sort_order,published }) => {

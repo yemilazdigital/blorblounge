@@ -10,7 +10,7 @@
   <link rel="apple-touch-icon" href="/bilorb-email-mark.png">
   <link rel="stylesheet" href="/style.css?v=20261211-pos-laptop">
   <link rel="stylesheet" id="staff-styles" href="/staff.css?v=20261218-visible-order-items">
-  <script type="module" src="/app.js?v=20261218-pending-search"></script>
+  <script type="module" src="/app.js?v=20261218-workspace-search"></script>
 </head>
 <body data-page="staff">
   <a class="staff-skip" href="#main">Skip to content</a>
@@ -139,6 +139,8 @@
         <p id="staff-notification-status" role="status"></p>
         <button type="button" class="button" data-notice-command="read-all" disabled>Mark all read</button>
       </div>
+      <label>Search this notification page<input id="staff-notification-search" type="search" placeholder="Title or message" autocomplete="off"></label>
+      <p id="staff-notification-search-results" role="status" hidden></p>
       <ol id="staff-notification-list" class="staff-notification-list" aria-label="Staff notifications"></ol>
       <div class="staff-notification-pagination" aria-label="Notification pages">
         <button type="button" class="button" data-notice-command="newer" hidden>Newer</button>
