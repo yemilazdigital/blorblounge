@@ -1613,8 +1613,13 @@ async function staffDashboard() {
           headers:{ Authorization:'Bearer ' + auth.access_token,'Content-Type':'application/json',...workspaceHeader() },
           body:JSON.stringify({ target:pending.person.id,handling:previous?.handling || handling,
             recipient:previous?.recipient || recipient || null,confirmed_name,reviewed:pending.preview }) });
-        const result = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(result.message || 'Permanent deletion failed. Refresh the archive and retry.');
+        const result = await response.json().catch(() => null);
+        if (response.status === 404 || response.status === 405) {
+          throw new Error('The permanent deletion endpoint is unavailable on this deployment. Deploy the latest website and retry.');
+        }
+        if (!response.ok || typeof result?.message !== 'string') {
+          throw new Error(result?.message || 'The server could not confirm permanent deletion (HTTP ' + response.status + '). Refresh Archived Staff before retrying.');
+        }
         if (pending.request !== generation || !session) return;
         removal.close();
         staffRemoval = undefined;
@@ -1635,7 +1640,19 @@ async function staffDashboard() {
     } catch (error) {
       if (pending.request === generation && session && (pending.permanent || /changed.*preview/i.test(error.message))) {
         const preview = await rpc(pending.permanent ? 'preview_permanent_staff_removal' : 'preview_staff_removal',{ target:pending.person.id }).catch(() => null);
-        if (preview && pending.request === generation && session) populateStaffRemoval(pending.person,pending.people,preview,pending.permanent);
+        if (preview && pending.request === generation && session) {
+          populateStaffRemoval(pending.person,pending.people,preview,pending.permanent);
+          const choice = removalForm.elements.handling;
+          if (!choice.disabled && Array.from(choice.options).some(item => item.value === handling && !item.disabled)) {
+            choice.value = handling;
+            choice.dispatchEvent(new Event('change'));
+            const picker = removalForm.elements.recipient;
+            if (handling === 'transfer' && Array.from(picker.options).some(item => item.value === recipient)) {
+              picker.value = recipient;
+            }
+          }
+          removalForm.elements.confirmed_name.value = confirmed_name;
+        }
       }
       throw error;
     } finally {
