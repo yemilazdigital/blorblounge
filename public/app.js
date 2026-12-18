@@ -141,6 +141,18 @@ function paginateElements(container, items, label) {
   return update;
 }
 
+// Keep the current page when a live queue is refreshed. Cards remain in the DOM
+// so payment inputs and other per-record controls retain their values.
+function paginateRenderedRecords(container,label,selector) {
+  if (!container) return () => {};
+  const records = () => Array.from(container.querySelectorAll(selector));
+  const update = paginate(container,label,visible => {
+    const shown = new Set(visible);
+    records().forEach(item => { item.hidden = !shown.has(item); });
+  });
+  return (reset = false) => update(records(),{ reset });
+}
+
 async function api(path, { method = 'GET', body, token, signal, prefer, cache } = {}) {
   if (!config.url || !config.key) throw new Error(notConfigured);
   const roleHeaders = workspaceHeader();
@@ -2578,6 +2590,7 @@ async function staffDashboard() {
         (cashier || tableQueue ? '<section class="table-order-section"><h3>' + (cashier ? 'Served bills awaiting a cashier' : 'My table orders') +
         '</h3><div id="service-order-queue"></div></section>' : '');
       const list = select('#service-order-queue');
+      const updateServicePage = paginateRenderedRecords(list,'Table service orders',':scope > ul > li');
       const editor = select('#service-order');
       const lines = select('#service-order-lines');
       const labels = { sent:'Sent to kitchen',preparing:'Preparing',ready:'Ready to collect',drinks:'Ready for service',
@@ -2610,6 +2623,7 @@ async function staffDashboard() {
             '</ul>' + (ticket.note ? '<p>' + text(ticket.note) + '</p>' : '') +
             '<div class="table-order-actions">' + controls + '</div></li>';
         }).join('') + '</ul>' : '<p>' + (cashier ? 'No served bills awaiting a cashier.' : 'Your open service orders will appear here.') + '</p>';
+        updateServicePage();
       }
 
       function updateTotal() {
@@ -2775,6 +2789,11 @@ async function staffDashboard() {
       const day = panel.querySelector('[name="kitchen_history_day"]');
       const open = select('#kitchen-open');
       const closed = select('#kitchen-closed');
+      const updateKitchenOpenPage = paginateRenderedRecords(open,'Live kitchen orders',':scope > ul > li');
+      const updateKitchenHistoryPage = paginateRenderedRecords(closed,'Kitchen order history',':scope > ul > li');
+      let liveMarkup;
+      let historyMarkup;
+      let historyDate;
       let loadSequence = 0;
       const orderCards = (orders,empty) => orders.length ? '<ul class="table-orders-list">' + orders.map(order =>
         '<li class="table-order-card"><div class="table-order-card-heading"><div><strong>' +
@@ -2796,8 +2815,19 @@ async function staffDashboard() {
           if (request !== generation || !session || sequence !== loadSequence) return;
           const live = orderCards(orders.filter(order => order.payment_state === 'pending').reverse(),'No open food orders.');
           const history = orderCards(orders.filter(order => order.payment_state !== 'pending'),'No completed food orders on this date.');
-          if (open.innerHTML !== live) open.innerHTML = live;
-          if (closed.innerHTML !== history) closed.innerHTML = history;
+          if (liveMarkup !== live) {
+            liveMarkup = live;
+            open.innerHTML = live;
+            updateKitchenOpenPage();
+          }
+          const date = day.value || today;
+          if (historyMarkup !== history || historyDate !== date) {
+            const dateChanged = historyDate !== date;
+            historyDate = date;
+            historyMarkup = history;
+            closed.innerHTML = history;
+            updateKitchenHistoryPage(dateChanged);
+          }
         } catch (error) {
           if (request === generation && sequence === loadSequence) status.textContent = error.message;
         } finally {
@@ -2844,6 +2874,7 @@ async function staffDashboard() {
       const item = filters.elements.item_filter;
       const results = select('#kitchen-transaction-results');
       const older = select('#kitchen-older-sales');
+      const updateTransactionPage = paginateRenderedRecords(results,'Menu transactions',':scope > ul > li');
       let options = [];
       let activeFilters;
       let last;
@@ -2886,6 +2917,7 @@ async function staffDashboard() {
         results.innerHTML = markup ? '<p><strong>' + text(money.format(page[0]?.period_total ?? 0)) +
           '</strong> · ' + text(page[0]?.period_units ?? 0) + ' units sold in this selection</p><ul class="sales-list">' +
           markup + '</ul>' : '<p>No transactions match these filters.</p>';
+        updateTransactionPage(!append);
         older.hidden = sales.length <= 50;
         activeFilters = data;
       }
@@ -2961,6 +2993,8 @@ async function staffDashboard() {
             input('Plates prepared','plate_count','type="number" min="1" max="100000" step="1" required') +
             input('Batch note','batch_note','maxlength="120" required'),'Record batch') + '</details>' : '') +
         '</div></section>';
+      const stockTable = panel.querySelector('.stock-summary > .table-wrap');
+      if (stockTable) paginateElements(stockTable,stockTable.querySelectorAll('tbody tr'),'Kitchen stock');
       const stockForm = (id,operation,transform,message) => {
         const key = crypto.randomUUID();
         register(id,data => rpc('kitchen_save_stock',{ request_key:key,details:{ operation,...transform(data) } }),message);
@@ -2994,12 +3028,15 @@ async function staffDashboard() {
           input('To','last_day','type="date" required value="' + today + '"') + '</div>','Apply dates') +
         '<div id="chef-stock-history-results"></div></section>';
       const historyForm = select('#chef-stock-history');
+      const historyResults = select('#chef-stock-history-results');
+      const updateStockHistoryPage = paginateRenderedRecords(historyResults,'Kitchen stock history','tbody tr');
       const load = async data => {
         const history = await rpc('kitchen_stock_history',data);
         if (request !== generation || !session) return;
-        select('#chef-stock-history-results').innerHTML = table(['Date','Food stock','Movement','Balance','Reason'],history.map(row => [
+        historyResults.innerHTML = table(['Date','Food stock','Movement','Balance','Reason'],history.map(row => [
           moment.format(new Date(row.created_at)),row.item_name,number.format(row.delta) + ' ' + row.unit,number.format(row.balance),row.reason
         ]));
+        updateStockHistoryPage(true);
       };
       submit(historyForm,status,load);
       await load(Object.fromEntries(new FormData(historyForm)));
@@ -3473,6 +3510,7 @@ async function staffDashboard() {
       let cashierChoices = onDuty;
       const queue = select('#pending-sales-list');
       const queueCount = select('#pending-sales-count');
+      const updatePendingPage = paginateRenderedRecords(queue,waitstaff ? 'Pending bookings' : 'Pending sales','[data-pending-card]');
       const cashierPicker = panel.querySelector('[name="assigned_cashier"]');
       let refreshingPending = false;
       let cashierChoiceRequest = 0;
@@ -3519,6 +3557,7 @@ async function staffDashboard() {
           }
           syncPaymentFields(fields);
         }
+        updatePendingPage();
       }
       function updateCashierPicker() {
         if (!cashierPicker) return;
@@ -5361,6 +5400,8 @@ async function staffDashboard() {
                 table(['Action','Recorded (Ibadan)','By','Note'],result.events.map(entry =>
                   [entry.event === 'closed' ? 'Closed' : 'Reopened',moment.format(new Date(entry.recorded_at)),
                     entry.actor,entry.note || '—'].map(text))) + '</details>' : '');
+            const historyTable = dayResults.querySelector('.count-review > .table-wrap');
+            if (historyTable) paginateElements(historyTable,historyTable.querySelectorAll('tbody tr'),'Day close history');
             showDayAction();
           } catch (error) {
             if (request === generation && load === dayRequest && session) dayResults.textContent = error.message;
@@ -5615,6 +5656,7 @@ async function staffDashboard() {
         const countInputs = select('#stock-count-inputs');
         const countStatus = select('#stock-count-status');
         const countHistory = select('#stock-count-history');
+        const updateCountHistoryPage = paginateRenderedRecords(countHistory,'Stock count history',':scope > .count-review');
         const submitCount = countForm.querySelector('[type="submit"]');
         let countKey = crypto.randomUUID();
         let candidates = [];
@@ -5633,6 +5675,7 @@ async function staffDashboard() {
                 action('apply-stock-count','Apply adjustments',record(count.id)) +
                 action('discard-stock-count','Discard count',record(count.id)) + '</div>' : '') + '</details>').join('') :
               '<p>No stock counts recorded yet.</p>';
+            updateCountHistoryPage();
           } catch (error) {
             if (request === generation && session) countHistory.textContent = error.message;
           }
@@ -5771,6 +5814,8 @@ async function staffDashboard() {
                   text(moment.format(new Date(loss.created_at))) + '</time></li>').join('') + '</ul></details>' : '') +
               '<div class="table-order-actions">' + (handlesOrders() ? action('close-orders','Review orders and bills') : '') +
               (managerCan('stock') && managerCan('stock_losses') ? action('close-stock','Review stock losses') : '') + '</div>';
+            const lossList = closeResults.querySelector('details > .menu-management-list');
+            if (lossList) paginateElements(lossList,lossList.children,'Recent stock losses');
           } catch (error) {
             if (request === generation && load === summaryRequest && session) closeResults.textContent = error.message;
           }
@@ -6319,6 +6364,8 @@ async function staffDashboard() {
           action('delete','Delete',record(item.id)) : '') +
           action('menu-ordering',item.ordering_paused ? 'Resume ordering' : 'Pause ordering',record(item.id)) + '</div></li>';
         }).join('') + '</ul>' : '<p>No menu items yet.</p>') + '</section>';
+      const categoryTable = panel.querySelector('.staff-menu-category > .table-wrap');
+      if (categoryTable) paginateElements(categoryTable,categoryTable.querySelectorAll('tbody tr'),'Menu subcategories');
       register('category',({ name,menu_group }) => insert('menu_categories',{ name:name.trim(),menu_group }),'Subcategory added.');
       let selected;
       let upload;
