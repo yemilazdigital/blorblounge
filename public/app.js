@@ -1269,8 +1269,8 @@ const jobWorkspaces = {
 };
 
 const quickActionDestinations = {
-  addMenu:['Add menu item','Menu Management','item'],
-  addStock:['Add stock item','Stock Management','add-stock'],
+  addMenu:['Add menu item','Add Menu Item','item'],
+  addStock:['Add stock item','Stock Items','add-stock'],
   accounts:['Staff accounts','Staff Accounts'],
   reports:['Business reports','Business Reports'],
   close:['Day close','Day Close'],
@@ -1625,8 +1625,8 @@ async function staffDashboard() {
         'Purchases & Suppliers' : 'Stock Management'], orders:['Table Orders'], bills:['Table Orders','bill-requests'],
       access:[admin() || managerCan('accounts') ? 'Staff Accounts' : 'Dashboard'],
       reservations:['Reservations'], messages:['Messages'], attendance:['Attendance'],
-      'stock-losses':['Business Reports','stock_losses-heading'], 'stock-counts':['Stock Counts','stock-count-heading'],
-      cash:['Day Close','cash-reconciliation-heading'], corrections:['Purchases & Suppliers','purchase-corrections-heading'],
+      'stock-losses':['Stock Loss Reports','stock_losses-heading'], 'stock-counts':['Stock Counts','stock-count-heading'],
+      cash:['Cash Reconciliation','cash-reconciliation-heading'], corrections:['Purchase Corrections','purchase-corrections-heading'],
       'day-close':['Day Close','business-day-close-heading'],
       'kitchen-orders':['Kitchen Orders'], 'kitchen-stock':['Kitchen Stock'], 'service-orders':[staffWorkspace === 'server' ? 'My Table Orders' : 'Service Orders']
     }[notice.destination];
@@ -1759,7 +1759,6 @@ async function staffDashboard() {
     });
   }
   let welcomePreview;
-  let openInventoryTools = new Set();
   let openStockCostEditor;
   const manager = () => admin() ||
     (staffWorkspace === 'manager' && profile.manager_access_enabled !== false);
@@ -2146,6 +2145,8 @@ async function staffDashboard() {
   };
   let editingBookingId;
   let editingServiceOrderId;
+  let pendingStockTask;
+  let editingMenuItemId;
   const views = {
     async Dashboard() {
       const request = generation;
@@ -3748,7 +3749,7 @@ async function staffDashboard() {
           return;
         }
         if (operation === 'open-recipes' && managerCan('stock')) {
-          await navigate('Stock Management');
+          await navigate('Stock Recipes & Batches');
           const recipes = select('#inventory-recipes');
           if (recipes) {
             recipes.open = true;
@@ -4058,8 +4059,20 @@ async function staffDashboard() {
       const movementList = panel.querySelector('.inventory-movement-list');
       addListSearch(movementList,movementList?.children,'Search stock movements');
     },
+    'Stock Items': () => views['Stock Management'](),
+    'Stock Adjustments': () => views['Stock Management'](),
+    'Stock Alerts': () => views['Stock Management'](),
+    'Stock Recipes & Batches': () => views['Stock Management'](),
     async 'Stock Management'() {
       const request = generation;
+      const stockPage = current;
+      const overview = stockPage === 'Stock Management';
+      const toolsByPage = {
+        'Stock Items':['inventory-editor'],
+        'Stock Adjustments':['inventory-loss','inventory-adjust'],
+        'Stock Alerts':['inventory-thresholds'],
+        'Stock Recipes & Batches':['inventory-kitchen-batch','inventory-recipes']
+      };
       const canEditStockCost = managerCan('inventory_purchases');
       const [items, menu, links, payrollPeople, unitCosts] = await Promise.all([
         rows('inventory', 'order=name'),
@@ -4103,12 +4116,17 @@ async function staffDashboard() {
       const menuEntries = menu.map(({ id,name,available }) =>
         option(id,name + (available ? '' : ' (hidden)') + (linkedMenuIds.has(String(id)) ? ' · Ready' : ' · Needs recipe')));
       const tool = (id,title,content) => '<details class="inventory-tool" id="' + id + '"' +
-        (openInventoryTools.has(id) ? ' open' : '') + '><summary>' + title + '</summary>' +
+        (toolsByPage[stockPage]?.includes(id) ? ' open' : ' hidden') + '><summary>' + title + '</summary>' +
         '<div class="inventory-tool-content">' + content + '</div></details>';
-      panel.innerHTML = '<div class="inventory-heading"><div><h2>Stock management</h2>' +
-        '<p>View stock levels, record movements, and manage menu recipes.</p></div>' +
-        '<div class="inventory-heading-actions">' + action('new-item','Add stock item') + '</div></div>' +
-        workspaceLinks(['Stock Movements','Purchases & Suppliers','Stock Counts','Stock Costs']) +
+      panel.innerHTML = '<div class="inventory-heading"><div><h2>' + text(stockPage) + '</h2>' +
+        '<p>' + text(overview ? 'Review quantities, stock levels and availability.' :
+          stockPage === 'Stock Items' ? 'Add stock or edit item details.' :
+          stockPage === 'Stock Adjustments' ? 'Record stock movements and missing stock.' :
+          stockPage === 'Stock Alerts' ? 'Set low-stock notification thresholds.' :
+          'Manage ingredients and record prepared batches.') + '</p></div>' +
+        (overview ? '<div class="inventory-heading-actions">' + action('new-item','Add stock item') + '</div>' : '') + '</div>' +
+        workspaceLinks(['Stock Management','Stock Items','Stock Adjustments','Stock Alerts','Stock Recipes & Batches','Stock Movements']
+          .filter(view => view !== stockPage)) +
         '<dl class="inventory-metrics"><div><dt>Stock items</dt><dd>' + stock.length + '</dd></div>' +
         '<div data-alert="' + Boolean(lowCount) + '"><dt>Running low</dt><dd>' + lowCount +
         '</dd></div><div data-alert="' + Boolean(outCount) + '"><dt>Out of stock</dt><dd>' + outCount + '</dd></div></dl>' +
@@ -4173,6 +4191,12 @@ async function staffDashboard() {
           input('Stock units used per serving','units','type="number" inputmode="decimal" min="0.001" max="999999999.999" step="0.001" value="1" required'),
           'Save ingredient') + '<div id="stock-recipe-results" aria-live="polite"></div>' :
           '<p>Add a stock item and a menu item to create your first link.</p>')) + '</div></section>' ;
+      for (const section of panel.querySelectorAll('.inventory-metrics,.inventory-alert,.stock-summary')) section.hidden = !overview;
+      const toolsSection = panel.querySelector('.inventory-management');
+      toolsSection.hidden = overview;
+      if (!overview && !toolsSection.querySelector('.inventory-tool:not([hidden])')) {
+        toolsSection.insertAdjacentHTML('beforeend','<p>Add a stock item before using this section.</p>');
+      }
       const search = select('#stock-search');
       const filter = select('#inventory-filter');
       const results = select('#stock-results');
@@ -4242,12 +4266,21 @@ async function staffDashboard() {
         renderStock();
       });
       renderStock();
-      onActions(async ({ action:operation,id }) => {
+      async function handleStockAction({ action:operation,id }) {
+        const destination = {
+          'new-item':'Stock Items','edit-item':'Stock Items','adjust':'Stock Adjustments','threshold':'Stock Alerts'
+        }[operation];
+        if (destination && current !== destination) {
+          pendingStockTask = { action:operation,id };
+          try { await navigate(destination); }
+          finally { pendingStockTask = undefined; }
+          return;
+        }
         if (operation === 'remove-ingredient') {
           const menuId = select('#menu-stock-link')?.elements.menu_id.value;
           if (!menuId) return;
           await rpc('set_menu_stock_link',{ menu_id:menuId, stock_id:id, units:null });
-          if (session && current === 'Stock Management') await show('Stock Management','Ingredient removed.');
+          if (session && current === stockPage) await show(stockPage,'Ingredient removed.');
           return;
         }
         if (operation === 'new-item' || operation === 'edit-item') {
@@ -4288,7 +4321,8 @@ async function staffDashboard() {
         editor.closest('details').open = true;
         editor.elements.namedItem('item').value = id;
         editor.elements.direction.focus();
-      });
+      }
+      onActions(handleStockAction);
       register('add-stock', async ({ name,unit,opening_quantity,remove_photo,cost_price }) => {
         const item = selectedItem;
         const file = itemForm.elements.photo.files[0];
@@ -4400,6 +4434,11 @@ async function staffDashboard() {
         addPickerSearch(stock_id,'Find a stock item');
         register('menu-stock-link', ({ menu_id,stock_id,units }) => rpc('set_menu_stock_link',{ menu_id,stock_id,units }),
           'Stock ingredient saved.');
+      }
+      if (pendingStockTask) {
+        const task = pendingStockTask;
+        pendingStockTask = undefined;
+        await handleStockAction(task);
       }
     },
     async 'Payment Details'() {
@@ -4682,6 +4721,14 @@ async function staffDashboard() {
       }
     },
     'Business Reports': () => views.renderBusinessWorkspace('Business Reports'),
+    'Daily Profit': () => views.renderBusinessWorkspace('Daily Profit'),
+    'Stock Loss Reports': () => views.renderBusinessWorkspace('Stock Loss Reports'),
+    'Inventory Purchases': () => views.renderBusinessWorkspace('Inventory Purchases'),
+    'Supplier Balances': () => views.renderBusinessWorkspace('Supplier Balances'),
+    'Purchase Corrections': () => views.renderBusinessWorkspace('Purchase Corrections'),
+    'Cash Reconciliation': () => views.renderBusinessWorkspace('Cash Reconciliation'),
+    'Shift Summary': () => views.renderBusinessWorkspace('Shift Summary'),
+    'Cost Price History': () => views.renderBusinessWorkspace('Cost Price History'),
     'Day Close': () => views.renderBusinessWorkspace('Day Close'),
     'Operating Expenses': () => views.renderBusinessWorkspace('Operating Expenses'),
     'Purchases & Suppliers': () => views.renderBusinessWorkspace('Purchases & Suppliers'),
@@ -4693,22 +4740,22 @@ async function staffDashboard() {
       const closing = view === 'Day Close';
       const purchasing = view === 'Purchases & Suppliers';
       const canViewOperations = reporting && managerCan('reports');
-      const canViewShiftSummary = closing && managerCan('reports');
+      const canViewShiftSummary = view === 'Shift Summary' && managerCan('reports');
       const financialReports = [
-        [purchasing,'inventory_purchases','Inventory purchases','inventory_purchases_report'],
-        [reporting,'daily_profit','Daily gross profit','daily_profit_report'],
+        [view === 'Inventory Purchases','inventory_purchases','Inventory purchases','inventory_purchases_report'],
+        [view === 'Daily Profit','daily_profit','Daily gross profit','daily_profit_report'],
         [view === 'Operating Expenses','operating_expenses','Operating expense activity','operating_expenses_report'],
-        [reporting,'stock_losses','Stock losses','stock_losses_report'],
-        [view === 'Stock Costs','cost_history','Cost price history','inventory_cost_history_report']
+        [view === 'Stock Loss Reports','stock_losses','Stock losses','stock_losses_report'],
+        [view === 'Cost Price History','cost_history','Cost price history','inventory_cost_history_report']
       ].filter(([inView,permission]) => inView && managerCan(permission)).map(([, ...report]) => report);
       const showMissingCosts = view === 'Stock Costs' && managerCan('inventory_purchases');
       const canCountStock = view === 'Stock Counts' && managerCan('stock_counts');
       const canReviewCounts = canCountStock && managerCan('stock');
-      const canReconcileCash = closing && managerCan('cash_reconciliation');
+      const canReconcileCash = view === 'Cash Reconciliation' && managerCan('cash_reconciliation');
       const canCloseDay = closing && managerCan('day_close');
       const canManageExpenses = view === 'Operating Expenses' && managerCan('operating_expenses');
-      const canManageSupplierBalances = purchasing && managerCan('supplier_balances');
-      const canCorrectPurchases = purchasing && managerCan('purchase_corrections');
+      const canManageSupplierBalances = view === 'Supplier Balances' && managerCan('supplier_balances');
+      const canCorrectPurchases = view === 'Purchase Corrections' && managerCan('purchase_corrections');
       const canReceive = purchasing && managerCan('stock') && managerCan('inventory_purchases');
       const [people,incomingStock] = await Promise.all([
         canViewOperations ? rows('staff_profiles','select=id,name,role,status&order=name,id') : [],
@@ -4749,12 +4796,20 @@ async function staffDashboard() {
       const staffLabel = ({ name,role,status }) => name + ' · ' + (jobWorkspaces[role]?.label || role) +
         (status && status !== 'active' ? ' · ' + status : '');
       const introductions = {
-        'Business Reports':'Review sales, profit, stock losses and staff activity by Ibadan date.',
-        'Day Close':'Review the shift, reconcile cash and sign off the business day.',
+        'Business Reports':'Review sales and staff activity by Ibadan date.',
+        'Daily Profit':'Review revenue, cost, gross profit and margin by date.',
+        'Stock Loss Reports':'Review missing stock and its recorded costs.',
+        'Inventory Purchases':'Review supplier purchases and inventory costs by date.',
+        'Supplier Balances':'Review outstanding supplier invoices and record payments.',
+        'Purchase Corrections':'Review and correct supplier invoices.',
+        'Cash Reconciliation':'Compare counted cash with recorded cash sales.',
+        'Shift Summary':'Review payment totals and open service work.',
+        'Cost Price History':'Review changes to inventory unit costs.',
+        'Day Close':'Review the closing summary and sign off the business day.',
         'Operating Expenses':'Record and review non-inventory expenses.',
-        'Purchases & Suppliers':'Receive invoices, review purchases and manage supplier balances.',
+        'Purchases & Suppliers':'Receive supplier invoices and add purchased stock.',
         'Stock Counts':'Record physical inventory and review submitted counts.',
-        'Stock Costs':'Review missing costs and changes to item costs.'
+        'Stock Costs':'Review stock items with missing costs.'
       };
       const pageSections = [
         [canViewOperations,'report-setup-title','Build a report'],
@@ -4773,12 +4828,20 @@ async function staffDashboard() {
         (pageSections.length > 1 ? '<nav class="workspace-jump-links" aria-label="On this page">' +
           pageSections.map(([,id,title]) => '<a href="#' + id + '">' + text(title) + '</a>').join('') + '</nav>' : '') +
         workspaceLinks({
-          'Business Reports':['Menu Transactions','Purchases & Suppliers','Stock Costs','Day Close','Operating Expenses'],
-          'Day Close':['Sales History','Table Orders','Stock Counts'],
-          'Purchases & Suppliers':['Stock Management','Stock Costs','Business Reports'],
+          'Business Reports':['Menu Transactions','Daily Profit','Stock Loss Reports','Inventory Purchases','Shift Summary','Operating Expenses'],
+          'Daily Profit':['Business Reports','Stock Costs','Cost Price History'],
+          'Stock Loss Reports':['Business Reports','Stock Movements','Stock Adjustments'],
+          'Inventory Purchases':['Purchases & Suppliers','Supplier Balances','Purchase Corrections'],
+          'Supplier Balances':['Purchases & Suppliers','Inventory Purchases','Purchase Corrections'],
+          'Purchase Corrections':['Purchases & Suppliers','Inventory Purchases','Supplier Balances'],
+          'Day Close':['Shift Summary','Cash Reconciliation','Stock Counts'],
+          'Shift Summary':['Day Close','Cash Reconciliation','Sales History','Table Orders'],
+          'Cash Reconciliation':['Day Close','Shift Summary'],
+          'Purchases & Suppliers':['Inventory Purchases','Supplier Balances','Purchase Corrections','Stock Management'],
           'Operating Expenses':['Day Close','Business Reports'],
           'Stock Counts':['Stock Management','Day Close'],
-          'Stock Costs':['Stock Management','Purchases & Suppliers','Business Reports']
+          'Stock Costs':['Stock Items','Cost Price History','Daily Profit'],
+          'Cost Price History':['Stock Costs','Inventory Purchases','Daily Profit']
         }[view]) +
         (canReceive && incomingStock.length ? '<section class="report-setup" aria-labelledby="receive-invoice-title"><h3 id="receive-invoice-title">Receive a supplier invoice</h3>' +
           '<p>Enter the supplier and reference once, then add each item received.</p>' +
@@ -5354,8 +5417,8 @@ async function staffDashboard() {
       }
       onActions(async ({ action:operation,id }) => {
         if (operation === 'edit-stock-cost' && showMissingCosts && managerCan('stock')) {
-          await navigate('Stock Management');
-          if (current === 'Stock Management' && session) openStockCostEditor?.(id);
+          await navigate('Stock Items');
+          if (current === 'Stock Items' && session) openStockCostEditor?.(id);
           return;
         }
         if (!canReviewCounts || !['apply-stock-count','discard-stock-count'].includes(operation)) return;
@@ -5403,7 +5466,7 @@ async function staffDashboard() {
         closeResults.addEventListener('click',(event) => {
           const target = event.target.closest('[data-action]')?.dataset.action;
           if (target === 'close-orders') void navigate('Table Orders');
-          if (target === 'close-stock') void navigate('Stock Management');
+          if (target === 'close-stock') void navigate('Stock Loss Reports');
         });
         void showShiftClose(today);
       }
@@ -5853,8 +5916,11 @@ async function staffDashboard() {
         }
       });
     },
+    'Add Menu Item': () => views['Menu Management'](),
+    'Menu Categories': () => views['Menu Management'](),
     async 'Menu Management'() {
       const request = generation;
+      const menuPage = current;
       const canEditStockCost = managerCan('inventory_purchases');
       const [categories, items, orderingStates, stockOptions] = await Promise.all([
         rows('menu_categories','order=id'),rows('menu_items','order=name'),
@@ -5868,16 +5934,20 @@ async function staffDashboard() {
         return entries.length ? '<optgroup label="' + text(label) + '">' +
           entries.map(({ id,name }) => option(id,name)).join('') + '</optgroup>' : '';
       });
-      panel.innerHTML = '<div class="staff-menu-heading"><div><h2>Menu management</h2>' +
-        (admin() ? '<p>Manage menu items, pricing, and what guests can see.</p>' :
-          '<p>Add menu items and link their opening stock in one step.</p>') + '</div><div class="staff-menu-links">' +
+      panel.innerHTML = '<div class="staff-menu-heading"><div><h2>' + text(menuPage) + '</h2>' +
+        '<p>' + text(menuPage === 'Menu Categories' ? 'Create and review menu subcategories.' :
+          menuPage === 'Add Menu Item' ? 'Enter item details, prices and stock links.' :
+          'Review prices and guest menu availability.') + '</p></div><div class="staff-menu-links">' +
         '<a class="button" href="/menu/" target="_blank" rel="noopener">View guest menu <span aria-hidden="true">↗</span></a>' +
         '<a class="button" href="/menu-qr.svg" download="bilorb-menu-qr.svg">Download menu QR</a></div></div>' +
-        '<details class="staff-menu-section staff-menu-category"' + (categories.length ? '' : ' open') + '><summary>Add a subcategory</summary>' +
+        workspaceLinks(['Menu Management','Add Menu Item','Menu Categories'].filter(view => view !== menuPage)) +
+        '<details class="staff-menu-section staff-menu-category"' + (menuPage === 'Menu Categories' ? ' open' : ' hidden') + '><summary>Add a subcategory</summary>' +
         form('category','<div class="staff-menu-fields">' +
           dropdown('Menu group','menu_group',Object.entries(menuGroups).map(([group,label]) => option(group,label))) +
-          input('Subcategory name','name','maxlength="100" required') + '</div>','Add subcategory') + '</details>' +
-        '<section class="staff-menu-section" aria-labelledby="menu-heading"><h3 id="menu-heading">Add a menu item</h3>' + form('item',
+          input('Subcategory name','name','maxlength="100" required') + '</div>','Add subcategory') +
+        '<h3>Current subcategories</h3>' + table(['Menu group','Subcategory'],categories.filter(category => !category.merged_into)
+          .map(category => [text(menuGroups[menuGroup(category)]),text(category.name)])) + '</details>' +
+        '<section class="staff-menu-section" aria-labelledby="menu-heading"' + (menuPage === 'Add Menu Item' ? '' : ' hidden') + '><h3 id="menu-heading">Add a menu item</h3>' + form('item',
           '<fieldset class="staff-menu-form-group"><legend>Item details</legend><div class="staff-menu-fields">' +
           nameField() + dropdown('Subcategory','category_id',categoryOptions) +
           dropdown('Selling unit','selling_unit',['each','plate','bottle','can','serving','platter'].map(unit =>
@@ -5911,7 +5981,7 @@ async function staffDashboard() {
           input('Verified allergen information (optional)','allergen_notes','maxlength="240"') + '</div>' +
           '<label class="check"><input name="available" type="checkbox" checked> Show on guest menu</label></fieldset>', 'Save menu item') +
         action('cancel','Cancel edit','id="menu-cancel" hidden') + '</section>' +
-        '<section class="staff-menu-section" aria-labelledby="staff-menu-library-title"><h3 id="staff-menu-library-title">Menu items</h3>' +
+        '<section class="staff-menu-section" aria-labelledby="staff-menu-library-title"' + (menuPage === 'Menu Management' ? '' : ' hidden') + '><h3 id="staff-menu-library-title">Menu items</h3>' +
         (items.length ? '<ul class="menu-management-list staff-menu-items">' + items.map((item) => {
           const category = categoryNames.get(item.category_id) || '';
           const photo = publishedImage('menu-media',item.photo_path) || menuArtwork(category);
@@ -6038,6 +6108,15 @@ async function staffDashboard() {
           if (request === generation && session) await show('Menu Management',item.available ? 'Item hidden from the guest menu.' : 'Item shown on the guest menu.');
           return;
         }
+        if (menuPage !== 'Add Menu Item') {
+          editingMenuItemId = item.id;
+          try { await navigate('Add Menu Item'); }
+          finally { editingMenuItemId = undefined; }
+          return;
+        }
+        openMenuEditor(item);
+      });
+      function openMenuEditor(item) {
         selected = item;
         linkedPicker.value = 'auto';
         if (editor.elements.apply_threshold) editor.elements.apply_threshold.checked = false;
@@ -6057,7 +6136,12 @@ async function staffDashboard() {
         select('#menu-heading').textContent = 'Edit ' + item.name;
         previewMenuStock();
         editor.elements.name.focus();
-      });
+      }
+      if (menuPage === 'Add Menu Item' && editingMenuItemId) {
+        const item = items.find(row => String(row.id) === String(editingMenuItemId));
+        editingMenuItemId = undefined;
+        if (item && admin()) openMenuEditor(item);
+      }
     },
     async Gallery() {
       const request = generation;
@@ -6582,9 +6666,6 @@ async function staffDashboard() {
     if (confirmation.open) confirmation.close('cancel');
     welcomePreview?.stop();
     welcomePreview = undefined;
-    if (current === 'Stock Management') {
-      openInventoryTools = new Set(Array.from(panel.querySelectorAll('.inventory-tool[open]'),({ id }) => id));
-    }
     const request = ++generation;
     current = view;
     currentSection.textContent = sectionLabel(view);
@@ -6718,7 +6799,6 @@ async function staffDashboard() {
     recipeMenuId = undefined;
     inventoryFilter = 'all';
     orderQueueFilter = '';
-    openInventoryTools = new Set();
     login.reset();
     login.hidden = true;
     chooser.hidden = true;
@@ -6759,19 +6839,34 @@ async function staffDashboard() {
         ['Team Updates',managerCan('team')], ['Payroll',managerCan('payroll_payments') || managerCan('shortfalls')]
       ]],
       ['Inventory',[
-        ['Stock Management',managerCan('stock')], ['Stock Movements',managerCan('stock')], ['Purchases & Suppliers',hasAny('inventory_purchases','supplier_balances','purchase_corrections')],
-        ['Stock Counts',managerCan('stock_counts')], ['Stock Costs',hasAny('inventory_purchases','cost_history')]
+        ['Stock Management',managerCan('stock')], ['Stock Items',managerCan('stock')],
+        ['Stock Adjustments',managerCan('stock')], ['Stock Alerts',managerCan('stock')],
+        ['Stock Recipes & Batches',managerCan('stock')], ['Stock Movements',managerCan('stock')],
+        ['Stock Counts',managerCan('stock_counts')], ['Stock Costs',managerCan('inventory_purchases')],
+        ['Cost Price History',managerCan('cost_history')]
+      ]],
+      ['Suppliers',[
+        ['Purchases & Suppliers',hasAny('inventory_purchases','supplier_balances','purchase_corrections')],
+        ['Inventory Purchases',managerCan('inventory_purchases')], ['Supplier Balances',managerCan('supplier_balances')],
+        ['Purchase Corrections',managerCan('purchase_corrections')]
       ]],
       ['Finance',[
-        ['Day Close',hasAny('reports','cash_reconciliation','day_close')], ['Operating Expenses',managerCan('operating_expenses')],
-        ['POS & VAT',administrator()],
+        ['Day Close',managerCan('day_close')], ['Shift Summary',managerCan('reports')],
+        ['Cash Reconciliation',managerCan('cash_reconciliation')], ['Operating Expenses',managerCan('operating_expenses')],
+        ['POS & VAT',administrator()]
+      ]],
+      ['Reports',[
         ['Business Reports',hasAny('reports','daily_profit','stock_losses')],
+        ['Daily Profit',managerCan('daily_profit')], ['Stock Loss Reports',managerCan('stock_losses')],
         ['My Transactions',staffWorkspace === 'server'],
         ['Sales History',handlesSales()],
         ['Menu Transactions',staffWorkspace !== 'server' && (canOpenSales() || managerCan('reports'))]
       ]],
+      ['Menu',[
+        ['Menu Management',managerCan('menu')], ['Add Menu Item',managerCan('menu')], ['Menu Categories',managerCan('menu')], ['Menu Welcome',admin()]
+      ]],
       ['Website',[
-        ['Menu Management',managerCan('menu')], ['Menu Welcome',admin()], ['Weekly Programme',managerCan('programme')],
+        ['Weekly Programme',managerCan('programme')],
         ['Gallery',managerCan('gallery')], ['Homepage Editor',admin()], ['Homepage Slideshow',admin()]
       ]],
       ['Administration',[
@@ -6820,12 +6915,26 @@ async function staffDashboard() {
       'Waitstaff Roster':'register server waiter waitress table service', 'Stock Management':'inventory stock goods quantities adjust threshold recipes missing stock',
       'Purchases & Suppliers':'receive goods inventory buying invoices due date supplier balances payments purchase corrections reverse invoice',
       'Stock Counts':'physical inventory quantity discrepancy count review approve',
-      'Stock Costs':'missing cost unit cost price history inventory costing',
+      'Stock Costs':'missing cost unit cost history inventory costing',
+      'Stock Items':'add edit stock inventory cost unit',
+      'Stock Adjustments':'stock in out missing loss waste adjust',
+      'Stock Alerts':'low stock threshold notification',
+      'Stock Recipes & Batches':'recipe ingredients kitchen production portions',
+      'Add Menu Item':'add edit price item photo selling unit',
+      'Menu Categories':'food drinks menu subcategory',
       'Day Close':'end of day close reopen sign off shift summary daily cash reconciliation till drawer variance pos',
       'POS & VAT':'payment terminal card transfer machine tax rate exempt inclusive exclusive receipt',
       'Shift Access':'require role check in on duty attendance permissions',
       'Operating Expenses':'record void cost fuel rent utilities payments operating costs',
-      'Business Reports':'revenue staff performance csv daily gross profit margins stock losses activity attendance',
+      'Business Reports':'revenue staff performance csv sales activity attendance',
+      'Daily Profit':'gross profit margin revenue costs',
+      'Stock Loss Reports':'stock losses missing stock waste cost',
+      'Inventory Purchases':'invoices supplier stock purchase history',
+      'Supplier Balances':'supplier due dates payments balances',
+      'Purchase Corrections':'reverse incorrect invoice purchase',
+      'Cash Reconciliation':'cash drawer daily count variance',
+      'Shift Summary':'pos terminals card transfer payment totals open orders',
+      'Cost Price History':'inventory unit cost change history',
       'Audit Trail':'changes history audit log', 'Menu Management':'food drinks prices items categories qr',
       'Menu Welcome':'audio spoken greeting voice qr', 'Homepage Editor':'public display featured content announcements',
       'Homepage Slideshow':'hero header slideshow pictures', 'Staff Accounts':'access team roster job roles permissions',

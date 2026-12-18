@@ -2206,3 +2206,5 @@
 }
 
 .staff-header #staff-shift-control { white-space: nowrap; }
+
+#panel :is(.inventory-metrics,.inventory-alert,.stock-summary,.inventory-management,.inventory-tool,.staff-menu-section)[hidden] { display: none; }
