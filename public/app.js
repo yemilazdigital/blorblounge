@@ -1282,7 +1282,8 @@ const quickActionDestinations = {
   book:['Book customer order','Sales','sale'],
   serviceOrders:['Take a table order','Service Orders','service-order'],
   tableBills:['Table bills','Service Orders'],
-  bookings:['My customer orders','Sales','pending-sales-heading'],
+  bookings:['Pending bookings','Pending Bookings'],
+  myTableOrders:['My table orders','My Table Orders'],
   orders:['Table orders','Table Orders'],
   attendance:['Check in or out','Attendance'],
   messages:['Messages','Messages'],
@@ -1305,7 +1306,7 @@ function workspaceQuickActions(role, canOpen) {
     deputy_administrator:['addMenu','addStock','close','accounts'],
     manager:['addMenu','addStock','reports','close','purchases','counts','reservations','orders','accounts'],
     cashier:['sale','pending','tableBills','orders'],
-    server:['serviceOrders','bookings','orders','attendance'],
+    server:['serviceOrders','myTableOrders','book','bookings'],
     staff:['attendance','reservations','orders','work'],
     cook:['kitchen','attendance','messages','pay'],
     chef:['kitchenOrders','foodTransactions','kitchenStock','foodMenu'],
@@ -1618,7 +1619,7 @@ async function staffDashboard() {
     const destination = {
       payroll:['Payroll'], menu:[admin() || managerCan('menu') ? 'Menu Management' :
         handlesSales() ? 'Sales' : handlesOrders() ? 'Table Orders' : 'Dashboard'],
-      'pending-sales':[staffWorkspace === 'cashier' ? 'Sales' : 'Dashboard','pending-sales-heading'],
+      'pending-sales':[staffWorkspace === 'cashier' ? 'Sales' : staffWorkspace === 'server' ? 'Pending Bookings' : 'Dashboard','pending-sales-heading'],
       dashboard:['Dashboard'], stock:[notice.kind === 'stock-received' && managerCan('inventory_purchases') ?
         'Purchases & Suppliers' : 'Stock Management'], orders:['Table Orders'], bills:['Table Orders','bill-requests'],
       access:[admin() || managerCan('accounts') ? 'Staff Accounts' : 'Dashboard'],
@@ -1626,7 +1627,7 @@ async function staffDashboard() {
       'stock-losses':['Business Reports','stock_losses-heading'], 'stock-counts':['Stock Counts','stock-count-heading'],
       cash:['Day Close','cash-reconciliation-heading'], corrections:['Purchases & Suppliers','purchase-corrections-heading'],
       'day-close':['Day Close','business-day-close-heading'],
-      'kitchen-orders':['Kitchen Orders'], 'kitchen-stock':['Kitchen Stock'], 'service-orders':['Service Orders']
+      'kitchen-orders':['Kitchen Orders'], 'kitchen-stock':['Kitchen Stock'], 'service-orders':[staffWorkspace === 'server' ? 'My Table Orders' : 'Service Orders']
     }[notice.destination];
     if (!destination || !session) return;
     const [view,anchor] = destination;
@@ -1791,10 +1792,12 @@ async function staffDashboard() {
   const form = (id, fields, label) => '<form id="' + id + '">' + fields + button(label, 'type="submit"') + '</form>';
   const action = (id, label, data = '') => button(label, 'type="button" data-action="' + id + '" ' + data);
   const record = (id) => 'data-id="' + text(id) + '"';
+  const sectionLabel = view => staffWorkspace === 'server' && view === 'Sales' ? 'Book a Customer Order' :
+    staffWorkspace === 'server' && view === 'Service Orders' ? 'Take a Table Order' : view;
   const workspaceLinks = (destinations) => {
     const links = destinations.filter(canOpenSection);
     return links.length ? '<nav class="workspace-related" aria-label="Related sections">' +
-      links.map(view => button(view,'type="button" data-workspace-link="' + text(view) + '"')).join('') + '</nav>' : '';
+      links.map(view => button(sectionLabel(view),'type="button" data-workspace-link="' + text(view) + '"')).join('') + '</nav>' : '';
   };
   const register = (id, callback, success) => submit(document.getElementById(id), status, async (data) => {
     const view = current;
@@ -2138,6 +2141,8 @@ async function staffDashboard() {
     }
     if (current === view && session) await show(view, name === 'clock_in' ? 'You are checked in.' : 'You are checked out.');
   };
+  let editingBookingId;
+  let editingServiceOrderId;
   const views = {
     async Dashboard() {
       const request = generation;
@@ -2314,9 +2319,11 @@ async function staffDashboard() {
       typeFilter.addEventListener('change',filterUpdates);
       filterUpdates();
     },
+    async 'My Table Orders'() { await views['Service Orders'](); },
     async 'Service Orders'() {
       const request = generation;
       const cashier = staffWorkspace === 'cashier';
+      const tableQueue = !cashier && current === 'My Table Orders';
       const [orders,tables,menu,states,ready,cashiers,checkoutSettings] = await Promise.all([
         rpc('service_order_queue',{}),
         cashier ? [] : rpc('service_order_tables',{}),
@@ -2336,20 +2343,21 @@ async function staffDashboard() {
         return entries.length ? '<optgroup label="' + text(label) + '">' +
           entries.map(item => option(item.id,item.name + ' · ' + money.format(item.price))).join('') + '</optgroup>' : '';
       });
-      panel.innerHTML = '<div class="sale-heading"><div><h2>' + (cashier ? 'Table bills' : 'Service orders') + '</h2><p>' +
+      panel.innerHTML = '<div class="sale-heading"><div><h2>' + (cashier ? 'Table bills' : tableQueue ? 'My table orders' : 'Take a table order') + '</h2><p>' +
         (cashier ? 'Pick up a served table bill and take payment in Pending Sales.' :
           'Send a table order to the kitchen, collect the food when ready, then send the full bill to a cashier.') +
-        '</p></div>' + action('refresh-service-orders','Refresh orders') + '</div>' +
-        (!cashier && tables.length && available.length ? '<section class="staff-menu-section"><h3 id="service-order-title">New table order</h3>' +
+        '</p></div>' + (cashier || tableQueue ? action('refresh-service-orders','Refresh orders') : '') + '</div>' +
+        (!cashier ? workspaceLinks([tableQueue ? 'Service Orders' : 'My Table Orders']) : '') +
+        (!cashier && !tableQueue && tables.length && available.length ? '<section class="staff-menu-section"><h3 id="service-order-title">New table order</h3>' +
           form('service-order',dropdown('Table','table_key',tables.map(item => option(item.id,item.label))) +
             '<fieldset class="sale-items"><legend>Food and drinks ordered</legend><div id="service-order-lines"></div>' +
             button('Add another item','type="button" id="service-add-line"') + '</fieldset>' +
             '<label>Food preparation note (optional)<textarea name="order_note" maxlength="200" rows="2"></textarea></label>' +
             '<p id="service-order-total" aria-live="polite"></p>','Send table order') +
           action('cancel-service-edit','Cancel edit','id="service-cancel-edit" hidden') + '</section>' :
-          (!cashier ? '<p>An active table and an available menu item with a stock recipe are required.</p>' : '')) +
-        '<section class="table-order-section"><h3>' + (cashier ? 'Served bills awaiting a cashier' : 'My table orders') +
-        '</h3><div id="service-order-queue"></div></section>';
+          (!cashier && !tableQueue ? '<p>An active table and an available menu item with a stock recipe are required.</p>' : '')) +
+        (cashier || tableQueue ? '<section class="table-order-section"><h3>' + (cashier ? 'Served bills awaiting a cashier' : 'My table orders') +
+        '</h3><div id="service-order-queue"></div></section>' : '');
       const list = select('#service-order-queue');
       const editor = select('#service-order');
       const lines = select('#service-order-lines');
@@ -2363,7 +2371,8 @@ async function staffDashboard() {
       let refreshing = false;
 
       function renderQueue() {
-        list.innerHTML = currentOrders.length ? '<ul class="table-orders-list">' + currentOrders.map(ticket => {
+        const visibleOrders = tableQueue ? currentOrders.filter(ticket => ticket.bill_state !== 'finalized' && ticket.stage !== 'cancelled') : currentOrders;
+        list.innerHTML = visibleOrders.length ? '<ul class="table-orders-list">' + visibleOrders.map(ticket => {
           const bill = ticket.bill_state === 'finalized' ? 'Paid' : ticket.bill_state === 'pending' ?
             'Awaiting payment · BL-P-' + String(ticket.booking_number).padStart(6,'0') : labels[ticket.stage];
           const controls = ticket.stage === 'served' && !ticket.bill_state ?
@@ -2373,7 +2382,7 @@ async function staffDashboard() {
                 (person.pending_count >= 20 ? ' · Queue full' : '')) + '</option>').join('') + '</select></label>') +
             action('queue-service-bill',cashier ? 'Pick up bill' : 'Send full bill to cashier',record(ticket.id)) :
             ((ticket.stage === 'ready' || ticket.stage === 'drinks') ? action('serve-service-order','Mark served',record(ticket.id)) : '') +
-            (editor && ['sent','preparing','ready','drinks'].includes(ticket.stage) ? action('edit-service-order','Edit order',record(ticket.id)) : '');
+            (tableQueue && ['sent','preparing','ready','drinks'].includes(ticket.stage) ? action('edit-service-order','Edit order',record(ticket.id)) : '');
           return '<li class="table-order-card"><div class="table-order-card-heading"><div><strong>' + text(ticket.table_label) +
             ' · Order #' + text(ticket.id) + '</strong><p>' + text(ticket.waitstaff_name + ' · ' + moment.format(new Date(ticket.created_at))) +
             '</p></div><div class="table-order-state"><span>' + text(bill) + '</span><strong>' + text(money.format(checkoutTotals(checkoutSettings,ticket.items).total)) +
@@ -2381,7 +2390,7 @@ async function staffDashboard() {
               '<li><span>' + text(item.quantity) + ' ×</span> ' + text(item.name) + '</li>').join('') +
             '</ul>' + (ticket.note ? '<p>' + text(ticket.note) + '</p>' : '') +
             '<div class="table-order-actions">' + controls + '</div></li>';
-        }).join('') + '</ul>' : '<p>' + (cashier ? 'No served bills awaiting a cashier.' : 'Your service orders will appear here.') + '</p>';
+        }).join('') + '</ul>' : '<p>' + (cashier ? 'No served bills awaiting a cashier.' : 'Your open service orders will appear here.') + '</p>';
       }
 
       function updateTotal() {
@@ -2493,8 +2502,11 @@ async function staffDashboard() {
         if (operation === 'refresh-service-orders') return refresh();
         if (operation === 'edit-service-order') {
           const ticket = currentOrders.find(item => String(item.id) === id);
-          if (ticket && (!lines.querySelector('select')?.value || await confirmAction('Open this order?',
-            'Any unsent items in the form will be cleared.','Open order',false))) openEditor(ticket);
+          if (ticket) {
+            editingServiceOrderId = ticket.id;
+            try { await navigate('Service Orders','service-order'); }
+            finally { editingServiceOrderId = undefined; }
+          }
           return;
         }
         if (operation === 'cancel-service-edit') return openEditor();
@@ -2518,8 +2530,15 @@ async function staffDashboard() {
           }
         }
       });
-      renderQueue();
-      orderQueueTimer = setTimeout(refresh,8000);
+      if (list) {
+        renderQueue();
+        orderQueueTimer = setTimeout(refresh,8000);
+      } else if (editingServiceOrderId) {
+        const ticket = orders.find(order => order.id === editingServiceOrderId && ['sent','preparing','ready','drinks'].includes(order.stage));
+        editingServiceOrderId = undefined;
+        if (ticket && editor) openEditor(ticket);
+        else status.textContent = 'This order is no longer editable.';
+      }
     },
 
     async 'Kitchen Orders'() {
@@ -2576,15 +2595,17 @@ async function staffDashboard() {
     async 'Food Transactions'() {
       await views.renderFilteredTransactions(true);
     },
+    async 'My Transactions'() { await views.renderFilteredTransactions(false); },
     async 'Menu Transactions'() {
       await views.renderFilteredTransactions(false);
     },
     async renderFilteredTransactions(foodOnly) {
       const request = generation;
       const today = localDay();
-      panel.innerHTML = '<h2>' + (foodOnly ? 'Food transactions' : 'Menu transactions') + '</h2>' +
+      const from = staffWorkspace === 'server' ? new Date(Date.parse(today + 'T00:00:00Z') - 6 * 86400000).toISOString().slice(0,10) : today;
+      panel.innerHTML = '<h2>' + (foodOnly ? 'Food transactions' : staffWorkspace === 'server' ? 'My transactions' : 'Menu transactions') + '</h2>' +
         form('kitchen-transaction-filters','<div class="staff-menu-fields">' +
-          input('From','first_day','type="date" required max="' + today + '" value="' + today + '"') +
+          input('From','first_day','type="date" required max="' + today + '" value="' + from + '"') +
           input('To','last_day','type="date" required max="' + today + '" value="' + today + '"') +
           (foodOnly ? '' : '<label>Department<select name="department_filter">' +
             option('food_drinks','Food & drinks') + option('food','Food') + option('drinks','Drinks') +
@@ -2594,6 +2615,7 @@ async function staffDashboard() {
           '</div>','Apply filters') + '<div id="kitchen-transaction-results"></div>' +
           action('older-kitchen-sales','Load older transactions','id="kitchen-older-sales" hidden');
       const filters = select('#kitchen-transaction-filters');
+      if (staffWorkspace === 'server') filters.elements.department_filter.value = 'all';
       const category = filters.elements.category_filter;
       const item = filters.elements.item_filter;
       const results = select('#kitchen-transaction-results');
@@ -3037,16 +3059,18 @@ async function staffDashboard() {
         }
       });
     },
+    async 'Pending Bookings'() { await views.Sales(); },
     async Sales() {
       const request = generation;
       const cashier = staffWorkspace === 'cashier';
       const waitstaff = staffWorkspace === 'server';
       const canEnter = cashier || waitstaff;
+      const bookingQueue = waitstaff && current === 'Pending Bookings';
       const saleFields = 'select=*,waitresses(name),cashier:staff_profiles!sales_recorded_by_fkey(name),sale_items(menu_item_id,item_name,quantity,unit_price)';
       const [servers, menu, sales, ready, pending, onDuty, checkoutSettings] = await Promise.all([
         cashier ? rows('waitresses', 'active=eq.true&order=name') : [],
         rows('menu_items', 'select=id,name,price,photo_path,menu_categories(name)&available=eq.true&order=name,id'),
-        waitstaff ? rpc('list_my_completed_customer_orders',{}) : rows('sales', saleFields + '&' + recent('created_at.desc')),
+        waitstaff ? [] : rows('sales', saleFields + '&' + recent('created_at.desc')),
         canEnter ? rpc('sale_ready_menu_items',{}) : [],
         canEnter ? rpc('list_pending_sales',{}) : [],
         canEnter ? rpc('pending_sale_cashiers',{}) : [],
@@ -3071,7 +3095,8 @@ async function staffDashboard() {
       const formatDay = new Intl.DateTimeFormat('en-NG',{dateStyle:'medium',timeZone:'UTC'});
       const receiptNumber = (id) => String(id).replaceAll('-','').slice(0,12).toUpperCase();
       const recordedBy = (sale) => sale.cashier?.name || (sale.recorded_by === profile.id ? profile.name : '—');
-      const hasEditor = canEnter && (waitstaff || servers.length) && sellable.length;
+      const editorAvailable = canEnter && (waitstaff || servers.length) && sellable.length;
+      const hasEditor = !bookingQueue && editorAvailable;
       const bookingRef = number => 'BL-P-' + String(number).padStart(6,'0');
       const paymentFields = () => '<div data-checkout-fields>' +
         '<label>Payment method<select name="payment">' + option('','Choose payment') +
@@ -3107,23 +3132,22 @@ async function staffDashboard() {
         if (fields) syncPaymentFields(fields);
       };
       panel.innerHTML = '<div class="sale-heading" id="sale-start"><div><h2>' +
-        (waitstaff ? 'Book a customer order' : cashier ? 'Record a sale' : 'Sales history') + '</h2><p>' +
-        (waitstaff ? 'Add the customer’s items and send the order to a cashier on shift for payment.' :
+        (bookingQueue ? 'Pending bookings' : waitstaff ? 'Book a customer order' : cashier ? 'Record a sale' : 'Sales history') + '</h2><p>' +
+        (bookingQueue ? 'Review or edit bookings awaiting payment.' : waitstaff ? 'Add the customer’s items and send the order to a cashier on shift for payment.' :
           cashier ? 'Save a payment or park an unpaid sale and start another.' : 'Review recorded sales and receipts.') +
         '</p></div>' + (waitstaff ? '' : '<a class="button" href="#sales-history-heading">Recent sales</a>') + '</div>' +
-        workspaceLinks(['Service Orders','Menu Transactions','POS & VAT']) +
+        (waitstaff ? workspaceLinks(bookingQueue ? ['Sales','My Transactions'] : ['Pending Bookings']) : workspaceLinks(['Service Orders','Menu Transactions','POS & VAT'])) +
         (latestSale && !latestSale.voided ? '<aside class="sale-receipt-ready" aria-label="Most recent saved sale"><div><strong>Receipt ready</strong><p>' + text(money.format(latestSale.amount)) +
           ' · ' + text(latestSale.payment) + ' · ' + text(saleReference(latestSale.sale_number) || '#' + receiptNumber(latestSale.id)) + '</p></div>' +
           action('print-sale','Print receipt',record(latestSale.id)) + '</aside>' : '') +
-        (canEnter && unlinked ? '<aside class="inventory-alert"><div><strong>' + unlinked + (unlinked === 1 ?
+        (canEnter && !bookingQueue && unlinked ? '<aside class="inventory-alert"><div><strong>' + unlinked + (unlinked === 1 ?
           ' menu item needs' : ' menu items need') + ' a stock recipe</strong><p>Only items linked to stock can be sold.</p></div>' +
           (managerCan('stock') ? action('open-recipes','Set up recipes') : '') + '</aside>' : '') +
-        (canEnter ? '<section class="sales-history pending-sale-section" aria-labelledby="pending-sales-heading">' +
-          '<div class="sales-history-heading"><h3 id="pending-sales-heading">' + (waitstaff ? 'My customer orders' : 'Pending sales') +
+        (canEnter && (!waitstaff || bookingQueue) ? '<section class="sales-history pending-sale-section" aria-labelledby="pending-sales-heading">' +
+          '<div class="sales-history-heading"><h3 id="pending-sales-heading">' + (waitstaff ? 'Awaiting payment' : 'Pending sales') +
           '</h3>' + action('refresh-pending-sales','Refresh queue') + '</div>' +
-          (waitstaff ? '<h4>Awaiting payment</h4>' : '') +
           '<p id="pending-sales-count" role="status"></p><div id="pending-sales-list"></div>' +
-          (waitstaff ? '<h4>Recently finalized</h4><div id="completed-customer-orders"></div>' : '') + '</section>' : '') +
+          '</section>' : '') +
         (hasEditor ? '<div class="sale-entry">' + form('sale','<p id="sale-booking-source" class="sale-booking-source" hidden></p>' +
         '<fieldset class="sale-items sale-payment"><legend id="sale-editor-title">' + (waitstaff ? 'Booking details' : 'Sale details') +
         '</legend><div class="sale-fields">' +
@@ -3147,7 +3171,7 @@ async function staffDashboard() {
           '<div class="pending-sale-actions"><button type="button" class="button" id="park-sale">Save as pending</button>' +
           '<button type="button" class="button" id="new-sale" hidden>Start another sale</button></div>' :
           '<button type="button" class="button" id="new-sale" hidden>Cancel editing</button>'),
-        waitstaff ? 'Send order to cashier' : 'Finalize sale') + '</div>' : canEnter ?
+        waitstaff ? 'Send order to cashier' : 'Finalize sale') + '</div>' : canEnter && !bookingQueue ?
         '<p class="sale-entry">' + (cashier && !servers.length ?
           'No active waitstaff are available. Assign the Waitstaff role in Staff Accounts to add someone to Sales.' :
           'No menu items are ready for sale. Ask a manager to set up recipes in Stock Management.') + '</p>' : '') +
@@ -3210,7 +3234,6 @@ async function staffDashboard() {
       }
       let openPendingSale;
       let currentPending = pending;
-      let completedOrders = waitstaff ? sales : [];
       let cashierChoices = onDuty;
       const queue = select('#pending-sales-list');
       const queueCount = select('#pending-sales-count');
@@ -3242,7 +3265,7 @@ async function staffDashboard() {
             paymentFields() +
               (checkoutSettings.mode === 'off' ? '' : '<p>VAT ' + text(money.format(checkoutTotals(checkoutSettings,draft.items).tax)) + '</p>') +
               action('finalize-table-bill','Finalize table bill',record(draft.id)) :
-            hasEditor && !draft.service_order_id && (cashier || (waitstaff && customerOrder)) ? action('resume-pending-sale',
+            editorAvailable && !draft.service_order_id && (cashier || (waitstaff && customerOrder)) ? action('resume-pending-sale',
               waitstaff ? 'Edit booking' : customerOrder ? 'Review customer order' : 'Resume sale',record(draft.id)) : '') +
           action('print-booking','Print booking slip',record(draft.id)) +
           action('cancel-pending-sale','Cancel booking',record(draft.id)) + '</div></li>';
@@ -3256,21 +3279,6 @@ async function staffDashboard() {
           }
           syncPaymentFields(fields);
         }
-      }
-      function renderCompletedOrders() {
-        const list = select('#completed-customer-orders');
-        list.innerHTML = completedOrders.length ? '<ul class="sales-list">' + completedOrders.map(order => {
-          const reference = saleReference(order.sale_number) || '#' + receiptNumber(order.id);
-          const source = order.booking_number == null ? 'Recorded by cashier' : 'Booking ' + bookingRef(order.booking_number);
-          const details = order.items.map(item => item.quantity + ' × ' + item.name).join(', ');
-          return '<li class="sales-record"><div class="sales-record-top"><div><strong>' + text(reference) +
-            '</strong><p>' + text(moment.format(new Date(order.created_at))) + '</p></div><strong>' +
-            text(money.format(order.amount)) + '</strong></div><p>' +
-            text(source + (order.cashier_name ? ' · ' + order.cashier_name : '')) + '</p>' +
-            (details ? '<p>' + text(details) + '</p>' : '') +
-            '<div class="sales-record-bottom"><span class="sales-state">' +
-            (order.voided ? 'Voided' : 'Finalized') + '</span></div></li>';
-        }).join('') + '</ul>' : '<p>Finalized sales credited to you will appear here.</p>';
       }
       function updateCashierPicker() {
         if (!cashierPicker) return;
@@ -3296,9 +3304,8 @@ async function staffDashboard() {
         if (refreshingPending || request !== generation || !session) return;
         refreshingPending = true;
         try {
-          const [updated, completed] = await Promise.all([
+          const [updated] = await Promise.all([
             rpc('list_pending_sales',{}),
-            waitstaff ? rpc('list_my_completed_customer_orders',{}) : [],
             refreshCashierChoices()
           ]);
           if (request !== generation || !session) return;
@@ -3307,10 +3314,6 @@ async function staffDashboard() {
             currentPending = updated;
             renderPendingSales();
           }
-          if (waitstaff && JSON.stringify(completedOrders) !== JSON.stringify(completed)) {
-            completedOrders = completed;
-            renderCompletedOrders();
-          }
         } catch (error) {
           if (showError && request === generation && session) status.textContent = error.message;
         } finally {
@@ -3318,10 +3321,9 @@ async function staffDashboard() {
           if (request === generation && session) pendingSalesTimer = setTimeout(refreshPendingSales,12000);
         }
       }
+      updateCashierPicker();
       if (queue) {
         renderPendingSales();
-        if (waitstaff) renderCompletedOrders();
-        updateCashierPicker();
         pendingSalesTimer = setTimeout(refreshPendingSales,12000);
       }
       if (hasEditor) {
@@ -3617,6 +3619,12 @@ async function staffDashboard() {
         window.addEventListener('afterprint',() => slip.remove(),{ once:true });
         window.print();
       }
+      if (waitstaff && !bookingQueue && editingBookingId) {
+        const draft = currentPending.find(entry => entry.id === editingBookingId);
+        editingBookingId = undefined;
+        if (draft && openPendingSale) await openPendingSale(draft);
+        else status.textContent = 'This booking is no longer editable.';
+      }
       let printingReceipt = false;
       async function printReceipt(sale) {
         select('.print-receipt')?.remove();
@@ -3698,12 +3706,20 @@ async function staffDashboard() {
             }
             return;
           }
-          if (operation === 'resume-pending-sale') return openPendingSale?.(draft);
+          if (operation === 'resume-pending-sale') {
+            if (bookingQueue) {
+              editingBookingId = draft.id;
+              try { await navigate('Sales','sale'); }
+              finally { editingBookingId = undefined; }
+              return;
+            }
+            return openPendingSale?.(draft);
+          }
           if (operation === 'print-booking') return printBookingSlip(draft);
           if (!await confirmAction('Are you sure?','This pending booking will be cancelled. No payment or stock movement will be recorded.',
             'Cancel booking')) return;
           await rpc('cancel_pending_sale',{ draft_key:id,expected_version:draft.version });
-          if (request === generation && session) await show('Sales','Pending sale cancelled.');
+          if (request === generation && session) await show(bookingQueue ? 'Pending Bookings' : 'Sales','Pending sale cancelled.');
           return;
         }
         if (operation === 'open-recipes' && managerCan('stock')) {
@@ -6539,7 +6555,7 @@ async function staffDashboard() {
     }
     const request = ++generation;
     current = view;
-    currentSection.textContent = view;
+    currentSection.textContent = sectionLabel(view);
     menuToggle.disabled = true;
     for (const tab of tabs.querySelectorAll('[data-view]')) tab.setAttribute('aria-pressed',String(tab.dataset.view === view));
     tabs.inert = true;
@@ -6694,6 +6710,8 @@ async function staffDashboard() {
       ['Overview',[['Dashboard',true]]],
       ['Guest service',[
         ['Service Orders',['server','cashier'].includes(staffWorkspace)],
+        ['My Table Orders',staffWorkspace === 'server'],
+        ['Pending Bookings',staffWorkspace === 'server'],
         ['Table Orders',handlesOrders()], ['Sales',canOpenSales()], ['Reservations',handlesReservations()],
         ['Table Setup',managerCan('orders')], ['Waitstaff Roster',managerCan('roster')]
       ]],
@@ -6709,7 +6727,8 @@ async function staffDashboard() {
         ['Day Close',hasAny('reports','cash_reconciliation','day_close')], ['Operating Expenses',managerCan('operating_expenses')],
         ['POS & VAT',administrator()],
         ['Business Reports',hasAny('reports','daily_profit','stock_losses')],
-        ['Menu Transactions',canOpenSales() || managerCan('reports')]
+        ['My Transactions',staffWorkspace === 'server'],
+        ['Menu Transactions',staffWorkspace !== 'server' && (canOpenSales() || managerCan('reports'))]
       ]],
       ['Website',[
         ['Menu Management',managerCan('menu')], ['Menu Welcome',admin()], ['Weekly Programme',managerCan('programme')],
@@ -6725,7 +6744,7 @@ async function staffDashboard() {
     tabs.innerHTML = groups.map(([label,entries]) => {
       const links = entries.filter(([,allowed]) => allowed);
       return links.length ? '<div class="team-nav-group"><p>' + text(label) + '</p>' +
-        links.map(([view]) => '<button type="button" data-view="' + text(view) + '">' + text(view) + '</button>').join('') +
+        links.map(([view]) => '<button type="button" data-view="' + text(view) + '">' + text(sectionLabel(view)) + '</button>').join('') +
         '</div>' : '';
     }).join('');
     const quickActions = workspaceQuickActions(staffWorkspace,canOpenSection);
@@ -6740,8 +6759,11 @@ async function staffDashboard() {
     const tasks = {
       'Kitchen Orders':'food order queue prepare ready serve',
       'Food Transactions':'food sales receipts dates voids cashier',
+      'My Transactions':'finalized customer orders paid sales receipt history food drinks date subcategory item',
       'Menu Transactions':'sales food drinks receipts date subcategory item',
-      'Service Orders':'take customer table order kitchen ready served full bill cashier',
+      'Service Orders':'take customer table order kitchen',
+      'My Table Orders':'live table order kitchen ready served full bill cashier',
+      'Pending Bookings':'awaiting payment edit booking cancel print',
       'Kitchen Stock':'ingredients inventory batches plates waste stock counts',
       'Food Menu':'dishes prices plates extras meals recipes',
       Dashboard:'overview home quick actions', Attendance:'shift clock in clock out check in check out',
