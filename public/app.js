@@ -2722,14 +2722,15 @@ async function staffDashboard() {
       let loadSequence = 0;
       const orderCards = (orders,empty) => orders.length ? '<ul class="table-orders-list">' + orders.map(order =>
         '<li class="table-order-card"><div class="table-order-card-heading"><div><strong>' +
-        text(order.label) + ' · Order #' + text(order.id) + '</strong><p>' +
+        text(order.label) + (order.source === 'booking' ? '' : ' · Order #' + text(order.id)) + '</strong><p>' +
         text((order.waitstaff_name ? order.waitstaff_name + ' · ' : '') + moment.format(new Date(order.created_at))) + '</p></div><div class="table-order-state">' +
-        text({ new:'New',preparing:'Preparing',ready:'Ready to serve',served:'Served',cancelled:'Cancelled' }[order.stage]) +
+        text(order.payment_state === 'finalized' ? 'Paid' : order.payment_state === 'cancelled' ? 'Cancelled' :
+          { new:'New',preparing:'Preparing',ready:'Ready to serve',served:'Served · awaiting payment',cancelled:'Cancelled' }[order.stage]) +
         '</div></div><ul class="table-order-items">' + order.items.map(item =>
           '<li><span>' + text(item.quantity) + ' ×</span> ' + text(item.name) + '</li>').join('') + '</ul>' +
         (order.note ? '<p>' + text(order.note) + '</p>' : '') +
-        (order.stage === 'new' ? action('preparing','Start preparing',record(order.id)) :
-          order.stage === 'preparing' ? action('ready','Mark ready',record(order.id)) : '') + '</li>').join('') +
+        (order.payment_state === 'pending' && order.stage === 'new' ? action('preparing','Start preparing',record(order.id) + ' data-source="' + text(order.source) + '"') :
+          order.payment_state === 'pending' && order.stage === 'preparing' ? action('ready','Mark ready',record(order.id) + ' data-source="' + text(order.source) + '"') : '') + '</li>').join('') +
         '</ul>' : '<p>' + text(empty) + '</p>';
       async function refresh() {
         const sequence = ++loadSequence;
@@ -2737,8 +2738,8 @@ async function staffDashboard() {
         try {
           const orders = await rpc('kitchen_orders',{ history_day:day.value || today });
           if (request !== generation || !session || sequence !== loadSequence) return;
-          const live = orderCards(orders.filter(order => !['served','cancelled'].includes(order.stage)).reverse(),'No open food orders.');
-          const history = orderCards(orders.filter(order => ['served','cancelled'].includes(order.stage)),'No completed food orders on this date.');
+          const live = orderCards(orders.filter(order => order.payment_state === 'pending').reverse(),'No open food orders.');
+          const history = orderCards(orders.filter(order => order.payment_state !== 'pending'),'No completed food orders on this date.');
           if (open.innerHTML !== live) open.innerHTML = live;
           if (closed.innerHTML !== history) closed.innerHTML = history;
         } catch (error) {
@@ -2748,9 +2749,10 @@ async function staffDashboard() {
         }
       }
       day.addEventListener('change',refresh);
-      onActions(async ({action: operation,id}) => {
+      onActions(async ({action: operation,id,source}) => {
         if (operation !== 'refresh-kitchen') {
-          await rpc('kitchen_set_order',{ order_key:id,next_stage:operation });
+          if (source === 'booking') await rpc('kitchen_set_booking_stage',{ booking_key:id,next_stage:operation });
+          else await rpc('kitchen_set_order',{ order_key:id,next_stage:operation });
           if (request !== generation || !session) return;
           status.textContent = operation === 'ready' ? 'Food marked ready for service.' : 'Kitchen preparation started.';
         }
@@ -3253,7 +3255,7 @@ async function staffDashboard() {
         rows('menu_items', 'select=id,name,price,photo_path,menu_categories(name)&available=eq.true&order=name,id'),
         historyOnly ? rows('sales', saleFields + '&' + recent('created_at.desc')) : [],
         canEnter ? rpc('sale_ready_menu_items',{}) : [],
-        canEnter ? rpc('list_pending_sales',{}) : [],
+        canEnter ? rpc('list_pending_sales_with_kitchen',{}) : [],
         canEnter ? rpc('pending_sale_cashiers',{}) : [],
         canEnter ? rpc('get_checkout_settings',{}) : null
       ]);
@@ -3442,6 +3444,8 @@ async function staffDashboard() {
           saleItemSummary(draft.items,'Items ordered',{ vatMode:checkoutSettings.mode,vatAmount:quote.tax }) +
           (draft.notes ? '<p>' + text(draft.notes) + '</p>' : '') +
           '<div class="sales-record-bottom"><span class="sales-state pending-sale-state">Awaiting payment</span>' +
+          (draft.kitchen_stage ? '<span class="sales-state">' + text({new:'Kitchen · New',preparing:'Kitchen · Preparing',ready:'Food ready',served:'Food served'}[draft.kitchen_stage]) + '</span>' : '') +
+          (draft.kitchen_stage === 'ready' ? action('serve-booking-food','Mark food served',record(draft.id)) : '') +
           (cashier && draft.service_order_id ?
             paymentFields() +
               action('finalize-table-bill','Finalize table bill',record(draft.id)) :
@@ -3485,7 +3489,7 @@ async function staffDashboard() {
         refreshingPending = true;
         try {
           const [updated] = await Promise.all([
-            rpc('list_pending_sales',{}),
+            rpc('list_pending_sales_with_kitchen',{}),
             refreshCashierChoices()
           ]);
           if (request !== generation || !session) return;
@@ -3907,9 +3911,14 @@ async function staffDashboard() {
       }
       onActions(async ({ action:operation,id }) => {
         if (operation === 'refresh-pending-sales') return refreshPendingSales(true);
-        if (['resume-pending-sale','print-booking','cancel-pending-sale','finalize-table-bill'].includes(operation)) {
+        if (['resume-pending-sale','print-booking','cancel-pending-sale','finalize-table-bill','serve-booking-food'].includes(operation)) {
           const draft = currentPending.find(entry => entry.id === id);
           if (!draft) return;
+          if (operation === 'serve-booking-food') {
+            await rpc('kitchen_set_booking_stage',{booking_key:id,next_stage:'served'});
+            await refreshPendingSales(true);
+            return;
+          }
           if (operation === 'finalize-table-bill') {
             const control = queue.querySelector('[data-action="finalize-table-bill"][data-id="' + CSS.escape(id) + '"]');
             const fields = control.closest('li').querySelector('[data-checkout-fields]');
