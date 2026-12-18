@@ -1622,7 +1622,7 @@ async function staffDashboard() {
         handlesSales() ? 'Sales' : handlesOrders() ? 'Table Orders' : 'Dashboard'],
       'pending-sales':[staffWorkspace === 'cashier' ? 'Pending Sales' : staffWorkspace === 'server' ? 'Pending Bookings' : 'Dashboard','pending-sales-heading'],
       dashboard:['Dashboard'], stock:[notice.kind === 'stock-received' && managerCan('inventory_purchases') ?
-        'Purchases & Suppliers' : 'Stock Management'], orders:['Table Orders'], bills:['Table Orders','bill-requests'],
+        'Purchases & Suppliers' : 'Stock Management'], orders:['Table Orders'], bills:['Bill Requests','bill-requests'],
       access:[admin() || managerCan('accounts') ? 'Staff Accounts' : 'Dashboard'],
       reservations:['Reservations'], messages:['Messages'], attendance:['Attendance'],
       'stock-losses':['Stock Loss Reports','stock_losses-heading'], 'stock-counts':['Stock Counts','stock-count-heading'],
@@ -1792,7 +1792,7 @@ async function staffDashboard() {
   const form = (id, fields, label) => '<form id="' + id + '">' + fields + button(label, 'type="submit"') + '</form>';
   const action = (id, label, data = '') => button(label, 'type="button" data-action="' + id + '" ' + data);
   const record = (id) => 'data-id="' + text(id) + '"';
-  const sectionLabel = view => staffWorkspace === 'cashier' && view === 'Sales' ? 'Record a Sale' :
+  const sectionLabel = view => view === 'Reservations' ? 'Reservation Requests' : view === 'Messages' ? 'Message Inbox' : staffWorkspace === 'cashier' && view === 'Sales' ? 'Record a Sale' :
     staffWorkspace === 'server' && view === 'Sales' ? 'Book a Customer Order' :
     staffWorkspace === 'server' && view === 'Service Orders' ? 'Take a Table Order' :
     staffWorkspace === 'cashier' && view === 'Service Orders' ? 'Table Bills' : view;
@@ -2005,7 +2005,7 @@ async function staffDashboard() {
       const previous = shiftAccess?.allowed;
       try {
         const next = await syncShiftAccess(request);
-        if (next && previous !== undefined && previous !== next.allowed && current !== 'Attendance') {
+        if (next && previous !== undefined && previous !== next.allowed && !['Attendance','Attendance History'].includes(current)) {
           await show(current,next.allowed ? 'Shift access restored.' : 'Check in to use your workspace.');
         }
       } catch (error) {
@@ -2147,6 +2147,7 @@ async function staffDashboard() {
   let editingServiceOrderId;
   let pendingStockTask;
   let editingMenuItemId;
+  let editingStaffId;
   const views = {
     async Dashboard() {
       const request = generation;
@@ -2163,12 +2164,12 @@ async function staffDashboard() {
       const tableNames = new Map(tables.map(({ id,label }) => [String(id),label]));
       const attention = [
         ...newOrders.map(({ id,table_id }) => ['Table Orders',id,tableNames.get(String(table_id)) ?? 'Table order','New order #' + id]),
-        ...upcoming.map(({ id,guest_name,visit_date,visit_time,status }) => ['Reservations',id,guest_name,
+        ...upcoming.map(({ id,guest_name,visit_date,visit_time,status }) => [status === 'pending' ? 'Reservations' : 'Confirmed Reservations',id,guest_name,
           (status === 'pending' ? 'Awaiting confirmation · ' : 'Confirmed · ') +
           moment.format(new Date(visit_date + 'T' + visit_time.slice(0,5) + ':00+01:00'))]),
         ...restock.map(({ id,name,quantity,unit }) => ['Stock Management',id,name,quantity + ' ' + unit + ' remaining'])
       ];
-      const shortcuts = [['Attendance','View shifts','Review check-in and check-out history.']];
+      const shortcuts = [['Attendance History','View shifts','Review check-in and check-out history.']];
       if (handlesOrders()) shortcuts.push(['Table Orders','Table orders','Review orders sent from table QR codes.']);
       shortcuts.push(['Messages','Staff messages','Send private updates to selected coworkers.']);
       if (canOpenSales()) shortcuts.unshift(staffWorkspace === 'server' ?
@@ -2214,7 +2215,7 @@ async function staffDashboard() {
           await navigate(data.view);
           if (current !== data.view) return;
           const search = panel.querySelector({
-            'Table Orders':'[name="table_order_search"]',Reservations:'[name="reservation_search"]','Stock Management':'#stock-search'
+            'Table Orders':'[name="table_order_search"]',Reservations:'[name="reservation_search"]','Confirmed Reservations':'[name="reservation_search"]','Stock Management':'#stock-search'
           }[data.view]);
           if (!search) return;
           search.value = '#' + data.id;
@@ -2552,13 +2553,16 @@ async function staffDashboard() {
       }
     },
 
+    'Kitchen Order History': () => views['Kitchen Orders'](),
     async 'Kitchen Orders'() {
+      const kitchenPage = current;
       const request = generation;
       const today = localDay();
-      panel.innerHTML = '<div class="table-orders-heading"><h2>Kitchen orders</h2>' +
+      panel.innerHTML = '<div class="table-orders-heading"><h2>' + text(kitchenPage) + '</h2>' +
         action('refresh-kitchen','Refresh orders') + '</div>' +
-        '<section class="table-order-section"><h3>Live food orders</h3><div id="kitchen-open"></div></section>' +
-        '<section class="table-order-section"><h3>Order history</h3>' +
+        workspaceLinks(['Kitchen Orders','Kitchen Order History'].filter(view => view !== kitchenPage)) +
+        '<section class="table-order-section"' + (kitchenPage === 'Kitchen Orders' ? '' : ' hidden') + '><h3>Live food orders</h3><div id="kitchen-open"></div></section>' +
+        '<section class="table-order-section"' + (kitchenPage === 'Kitchen Order History' ? '' : ' hidden') + '><h3>Order history</h3>' +
         input('Completed on','kitchen_history_day','type="date" value="' + today + '" max="' + today + '"') +
         '<div id="kitchen-closed"></div></section>';
       const day = panel.querySelector('[name="kitchen_history_day"]');
@@ -2885,7 +2889,10 @@ async function staffDashboard() {
       });
     },
 
+    'Bill Requests': () => views['Table Orders'](),
+    'Table Order History': () => views['Table Orders'](),
     async 'Table Orders'() {
+      const orderPage = current;
       const request = generation;
       const fields = 'select=id,table_id,items,total,status,created_at,ready_at,taken_by&order=id.desc';
       const readOpen = () => rows('table_orders',fields + '&status=in.(pending,accepted)');
@@ -2903,27 +2910,27 @@ async function staffDashboard() {
       const orderCount = open.filter((order) => order.status === 'pending').length;
       const queue = [...open].sort((first,second) => (first.status === 'accepted') - (second.status === 'accepted') ||
         Date.parse(first.created_at) - Date.parse(second.created_at));
-      panel.innerHTML = '<div class="table-orders-heading"><div><h2>Table orders</h2>' +
+      panel.innerHTML = '<div class="table-orders-heading"><div><h2>' + text(orderPage) + '</h2>' +
         '<p class="table-queue-update" role="status"></p></div>' +
         action('order-refresh','Refresh orders') + '</div>' +
-        workspaceLinks(['Table Setup','Menu Management','Day Close']) +
-        '<section class="table-order-section" id="bill-requests"><h3>Bill requests <span>' + bills.length + '</span></h3>' +
+        workspaceLinks(['Table Orders','Bill Requests','Table Order History','Table Setup','Menu Management','Day Close'].filter(view => view !== orderPage)) +
+        '<section class="table-order-section" id="bill-requests"' + (orderPage === 'Bill Requests' ? '' : ' hidden') + '><h3>Bill requests <span>' + bills.length + '</span></h3>' +
         (bills.length ? '<ul class="menu-management-list bill-request-list">' + bills.map((bill) =>
           '<li><div><strong>' + text(names.get(String(bill.table_id)) ?? 'Table') + '</strong><p>Requested ' +
           text(moment.format(new Date(bill.requested_at))) + '</p></div>' +
           action('handle-bill','Mark handled',record(bill.id)) + '</li>').join('') + '</ul>' :
           '<p>No outstanding bill requests.</p>') + '</section>' +
-        '<div class="table-order-counts" role="group" aria-label="Filter open orders">' +
+        '<div class="table-order-counts" role="group" aria-label="Filter open orders"' + (orderPage === 'Table Orders' ? '' : ' hidden') + '>' +
         [['','All open',open.length],['pending','New orders',orderCount],
           ['accepted','Preparing',open.filter(order => order.status === 'accepted' && !order.ready_at).length],
           ['ready','Ready to serve',open.filter(order => order.status === 'accepted' && order.ready_at).length]]
           .map(([value,label,count]) => '<button type="button" data-queue-filter="' + value + '" aria-pressed="false">' +
             '<span>' + label + '</span><strong>' + count + '</strong></button>').join('') + '</div>' +
-        '<section class="table-order-section" aria-labelledby="open-orders-title"><h3 id="open-orders-title">Open orders</h3>' +
+        '<section class="table-order-section" aria-labelledby="open-orders-title"' + (orderPage === 'Table Orders' ? '' : ' hidden') + '><h3 id="open-orders-title">Open orders</h3>' +
         (queue.length ? input('Search open orders','table_order_search','type="search" placeholder="Table, order number or item" autocomplete="off"') +
           '<p class="table-order-results" role="status"></p>' : '') + orderList(queue,'No open table orders.') + '</section>' +
-        '<details class="table-order-section table-order-history"><summary>Recent closed orders <span>' + closed.length + '</span></summary>' +
-        orderList(closed,'No served or cancelled orders.') + '</details>' +
+        '<section class="table-order-section table-order-history"' + (orderPage === 'Table Order History' ? '' : ' hidden') + '><h3>Recent closed orders <span>' + closed.length + '</span></h3>' +
+        orderList(closed,'No served or cancelled orders.') + '</section>' +
         workspaceLinks(['Table Setup','Menu Management','Day Close']);
 
       function orderList(orders,empty) {
@@ -2976,7 +2983,7 @@ async function staffDashboard() {
       search?.addEventListener('input',filterQueue);
       filterQueue();
       const queueStatus = panel.querySelector('.table-queue-update');
-      const liveSummary = 'Live queue · ' + orderCount + ' new · ' + bills.length + ' bill requests';
+      const liveSummary = orderPage === 'Table Order History' ? 'Last 50 closed orders' : 'Live queue · ' + orderCount + ' new · ' + bills.length + ' bill requests';
       queueStatus.textContent = liveSummary;
       const snapshot = JSON.stringify([open,bills,kitchenProgress]);
       function canRefreshQueue() {
@@ -2992,7 +2999,7 @@ async function staffDashboard() {
           const next = await Promise.all([readOpen(),readBills()]);
           next.push(await rpc('kitchen_order_progress',{ order_ids:next[0].map(order => order.id) }));
           if (!canRefreshQueue()) return;
-          if (JSON.stringify(next) !== snapshot) await show('Table Orders');
+          if (JSON.stringify(next) !== snapshot) await show(orderPage);
           else if (queueStatus.textContent !== liveSummary) queueStatus.textContent = liveSummary;
         } catch {
           if (request === generation) queueStatus.textContent = 'Live updates interrupted. Retrying automatically.';
@@ -3000,7 +3007,7 @@ async function staffDashboard() {
           if (request === generation && session) orderQueueTimer = setTimeout(refreshQueue,8000);
         }
       }
-      orderQueueTimer = setTimeout(refreshQueue,8000);
+      if (orderPage !== 'Table Order History') orderQueueTimer = setTimeout(refreshQueue,8000);
       const closedList = panel.querySelector('.table-order-history .table-orders-list');
       if (closedList) addListSearch(closedList,closedList.children,'Search closed orders');
       const tableList = panel.querySelector('.display-editor .menu-management-list');
@@ -3009,37 +3016,39 @@ async function staffDashboard() {
       if (billList) addListSearch(billList,billList.children,'Bill requests');
 
       onActions(async ({ action:operation,id }) => {
-        if (operation === 'order-refresh') return show('Table Orders');
+        if (operation === 'order-refresh') return show(orderPage);
         if (operation === 'handle-bill') {
           await rpc('handle_table_bill',{ bill_id:Number(id) });
-          if (request === generation && session) await show('Table Orders','Bill request marked handled.');
+          if (request === generation && session) await show(orderPage,'Bill request marked handled.');
           return;
         }
         const next = { 'accept-order':'accepted','ready-order':'ready','serve-order':'served','cancel-order':'cancelled' }[operation];
         if (!next || (next === 'cancelled' && !await confirmAction('Cancel order #' + id + '?',
           'The order will be marked cancelled and removed from the active queue.','Cancel order'))) return;
         await rpc('set_table_order_status',{ order_id:Number(id),next_status:next });
-        if (request === generation && session) await show('Table Orders','Order ' + next + '.');
+        if (request === generation && session) await show(orderPage,'Order ' + next + '.');
       });
     },
+    'Add Dining Table': () => views['Table Setup'](),
     async 'Table Setup'() {
+      const tablePage = current;
       const request = generation;
       const tables = await rows('dining_tables','select=id,label,scan_token,active&order=label,id');
       if (request !== generation || !session) return;
       const tablesById = new Map(tables.map(entry => [String(entry.id),entry]));
-      panel.innerHTML = '<div class="report-heading"><div><h2>Table setup</h2>' +
+      panel.innerHTML = '<div class="report-heading"><div><h2>' + text(tablePage) + '</h2>' +
         '<p>Manage dining tables and their guest ordering QR codes.</p></div></div>' +
-        workspaceLinks(['Table Orders','Menu Management']) +
+        workspaceLinks(['Table Setup','Add Dining Table','Table Orders','Menu Management'].filter(view => view !== tablePage)) +
         '<section class="display-editor table-order-section"><h3>Table QR codes</h3>' +
           '<p>Print a branded A5 card for each table. Choose Save as PDF in the print dialog to save a PDF copy.</p>' +
-          form('dining-table',input('Table name or number','label','maxlength="40" placeholder="e.g. Table 1" required'),'Add table') +
+          '<div' + (tablePage === 'Add Dining Table' ? '' : ' hidden') + '>' + form('dining-table',input('Table name or number','label','maxlength="40" placeholder="e.g. Table 1" required'),'Add table') + '</div>' + '<div' + (tablePage === 'Table Setup' ? '' : ' hidden') + '>' +
           (tables.length ? '<ul class="menu-management-list">' + tables.map((entry) =>
             '<li><div><strong>' + text(entry.label) + '</strong><p>' +
             (entry.active ? 'Ordering enabled' : 'Ordering paused') + '</p></div><div class="menu-item-actions">' +
             action('print-table-qr','Print QR card',record(entry.id)) +
             action('download-table-qr','Download SVG',record(entry.id)) +
             action('toggle-table',entry.active ? 'Pause orders' : 'Enable orders',record(entry.id)) +
-            '</div></li>').join('') + '</ul>' : '') + '</section>';
+            '</div></li>').join('') + '</ul>' : '<p>No dining tables yet.</p>') + '</div></section>';
       const list = panel.querySelector('.menu-management-list');
       if (list) addListSearch(list,list.children,'Find a table');
       register('dining-table',({ label }) => insert('dining_tables',{ label:label.trim() }),'Table added.');
@@ -3776,10 +3785,19 @@ async function staffDashboard() {
     },
     async Attendance() {
       const request = generation;
-      const [shift, shifts] = await Promise.all([
-        getOpenShift(),
-        rows('shifts', 'select=*,staff_profiles(name)&' + recent('clock_in.desc'))
-      ]);
+      const shift = await getOpenShift();
+      if (request !== generation || !session) return;
+      panel.innerHTML = '<div class="staff-attendance"><div class="attendance-heading">' +
+        '<h2>My shift</h2><p>Check in when your shift starts and check out when it ends.</p></div>' +
+        dutyCard(shift) + workspaceLinks(['Attendance History','Team Attendance','Shift Access']) + '</div>';
+      onActions(handleShift);
+    },
+    'Attendance History': () => views.renderAttendanceHistory(false),
+    'Team Attendance': () => views.renderAttendanceHistory(true),
+    async renderAttendanceHistory(team) {
+      const request = generation;
+      const shifts = await rows('shifts','select=*,staff_profiles(name)&' +
+        (team ? '' : 'staff_id=eq.' + encodeURIComponent(profile.id) + '&') + recent('clock_in.desc'));
       if (request !== generation || !session) return;
       const records = shifts.map((entry) => {
         const name = entry.staff_profiles?.name || (entry.staff_id === profile.id ? profile.name : 'Staff member');
@@ -3790,8 +3808,9 @@ async function staffDashboard() {
         return { name,start,end,duration };
       });
       panel.innerHTML = '<div class="staff-attendance"><div class="attendance-heading">' +
-        '<h2>Staff attendance</h2><p>Manage your shift and review recent attendance. Times are local to Ibadan.</p></div>' +
-        dutyCard(shift) + '<section class="attendance-history" aria-labelledby="attendance-history-title">' +
+        '<h2>' + (team ? 'Team attendance' : 'My attendance history') + '</h2><p>Review shift times in Ibadan.</p></div>' +
+        workspaceLinks(team ? ['Attendance','Attendance History','Shift Access'] : ['Attendance','Team Attendance']) +
+        '<section class="attendance-history" aria-labelledby="attendance-history-title">' +
         '<h3 id="attendance-history-title">Shift history</h3><div class="attendance-filters">' +
         input('Search shifts','attendance_search','type="search" placeholder="Staff name or check-in date" autocomplete="off"') +
         '<label>Shift status<select id="attendance-status"><option value="">All shifts</option>' +
@@ -3820,9 +3839,11 @@ async function staffDashboard() {
       search.addEventListener('input',applyFilters);
       filter.addEventListener('change',applyFilters);
       applyFilters();
-      onActions(handleShift);
     },
+    'Confirmed Reservations': () => views.Reservations(),
+    'Reservation History': () => views.Reservations(),
     async Reservations() {
+      const reservationPage = current;
       const request = generation;
       const today = localDay();
       const historyStart = new Date(today + 'T00:00:00Z');
@@ -3833,19 +3854,23 @@ async function staffDashboard() {
       let list = await fetchReservations();
       if (request !== generation || !session) return;
       const names = { pending:'Pending',confirmed:'Confirmed',declined:'Declined',cancelled:'Cancelled' };
+      const inSection = entry => reservationPage === 'Reservations' ? entry.status === 'pending' :
+        reservationPage === 'Confirmed Reservations' ? entry.status === 'confirmed' && entry.visit_date >= today :
+        ['declined','cancelled'].includes(entry.status) || (entry.status === 'confirmed' && entry.visit_date < today);
       const dateLabel = new Intl.DateTimeFormat('en-NG',{ dateStyle:'medium',timeZone:'UTC' });
       const timeLabel = new Intl.DateTimeFormat('en-NG',{ hour:'numeric',minute:'2-digit',timeZone:'UTC' });
       const dateText = (day) => dateLabel.format(new Date(day + 'T00:00:00Z'));
       const timeText = (time) => timeLabel.format(new Date('2000-01-01T' + time.slice(0,5) + ':00Z'));
-      panel.innerHTML = '<div class="reservation-heading"><div><h2>Table reservations</h2>' +
+      panel.innerHTML = '<div class="reservation-heading"><div><h2>' + text(sectionLabel(reservationPage)) + '</h2>' +
         '<p>Review booking requests, prepare for arrivals, and open Sales when a guest pays. Times are local to Ibadan.</p></div>' +
-        '<div class="reservation-heading-actions">' + action('today','Today’s bookings') +
+        '<div class="reservation-heading-actions">' + (reservationPage === 'Confirmed Reservations' ? action('today','Today’s bookings') : '') +
         action('refresh','Refresh bookings') + '</div></div>' +
+        workspaceLinks(['Reservations','Confirmed Reservations','Reservation History'].filter(view => view !== reservationPage)) +
         '<dl class="reservation-metrics" aria-label="Reservation summary"></dl>' +
         '<div class="reservation-filters">' +
         input('Search reservations','reservation_search','type="search" placeholder="Name, phone or notes" autocomplete="off"') +
         '<label>Status<select id="reservation-filter">' + option('','All statuses') +
-        Object.entries(names).map(([key,label]) => option(key,label)).join('') +
+        Object.entries(names).filter(([key]) => reservationPage === 'Reservations' ? key === 'pending' : reservationPage === 'Confirmed Reservations' ? key === 'confirmed' : key !== 'pending').map(([key,label]) => option(key,label)).join('') +
         '</select></label>' + input('Visit date','reservation_date','type="date"') + '</div>' +
         '<p class="reservation-count" role="status"></p><div class="reservation-results"></div>';
       const search = panel.querySelector('[name="reservation_search"]');
@@ -3886,7 +3911,7 @@ async function staffDashboard() {
         const upcoming = list.filter((entry) => entry.status === 'confirmed' && entry.visit_date > today).length;
         metrics.innerHTML = [['Pending requests',pending],['Confirmed today',todayConfirmed],['Upcoming confirmed',upcoming]]
           .map(([label,value]) => '<div><dt>' + text(label) + '</dt><dd>' + value + '</dd></div>').join('');
-        const matches = list.filter((entry) => (!filter.value || entry.status === filter.value) &&
+        const matches = list.filter((entry) => inSection(entry) && (!filter.value || entry.status === filter.value) &&
           (!day.value || entry.visit_date === day.value) && (/^(?:BL-|#)\d+$/i.test(search.value) ?
             Number(search.value.replace(/\D/g,'')) === Number(entry.id) : matchesSearch([
             entry.guest_name,entry.phone,entry.phone.replace(/\D/g,''),entry.notes,entry.visit_date,dateText(entry.visit_date)
@@ -3896,7 +3921,7 @@ async function staffDashboard() {
           (a.visit_date < today ? b.visit_date.localeCompare(a.visit_date) : a.visit_date.localeCompare(b.visit_date)) ||
           a.visit_time.localeCompare(b.visit_time));
         count.textContent = matches.length + (matches.length === 1 ? ' reservation' : ' reservations') +
-          ' · Last 30 days, upcoming visits and pending requests';
+          ' · ' + (reservationPage === 'Reservation History' ? 'Last 30 days and cancelled future visits' : 'Current bookings');
         updatePage(matches,{ reset });
       }
       search.addEventListener('input',() => render());
@@ -4461,8 +4486,14 @@ async function staffDashboard() {
       editor.elements.holder.value = account?.account_holder ?? '';
       register(editor.id,(data) => rpc('save_my_payment_account',data),'Bank account saved.');
     },
+    'Salary Payments': () => views.Payroll(),
+    'Pay Adjustments': () => views.Payroll(),
+    'Payroll Shortfalls': () => views.Payroll(),
+    'Shortfall History': () => views.Payroll(),
+    'Payroll History': () => views.Payroll(),
     async Payroll() {
       const request = generation;
+      const payrollPage = current;
       const managesPayments = managerCan('payroll_payments');
       const [paymentStaff,shortfallPeople] = await Promise.all([
         managesPayments ? rpc('payroll_payment_staff',{}) : [],
@@ -4470,7 +4501,8 @@ async function staffDashboard() {
       ]);
       if (request !== generation || !session) return;
       const people = Array.from(new Map([[profile.id,profile],...paymentStaff.map(person => [person.id,person])]).values());
-      const person = people.find(({ id }) => id === payrollStaff) || profile;
+      const person = people.find(({ id }) => id === payrollStaff) ||
+        (payrollPage === 'Salary Payments' ? paymentStaff[0] || profile : profile);
       const canPaySelected = paymentStaff.some(({ id }) => id === person.id);
       const currentMonth = localDay().slice(0,7);
       const selectedMonth = payrollMonth || currentMonth;
@@ -4499,12 +4531,19 @@ async function staffDashboard() {
         ['repayment','Record a debt repayment',amount('Amount repaid (₦)') + reason('Repayment reference or note'),'Record repayment']
       ];
       const chargeable = shortfallPeople.filter(({ status,role }) => status === 'active' && (admin() || !['admin','manager'].includes(role)));
-      panel.innerHTML = '<div class="payroll"><div class="payroll-heading"><h2>' + (managesPayments ? 'Staff payroll' : 'My pay') + '</h2>' +
-        '<p>' + (managesPayments ? 'Review salary accrual and record completed bank payments.' :
-          'Review your base pay, adjustments and recorded payments.') + '</p></div>' +
+      panel.innerHTML = '<div class="payroll"><div class="payroll-heading"><h2>' +
+        text(payrollPage === 'Payroll' ? managesPayments ? 'Staff payroll' : 'My pay' : payrollPage) + '</h2>' +
+        '<p>' + text({
+          Payroll:'Review monthly salary accrual and outstanding balances.',
+          'Salary Payments':'Review bank details and record completed salary payments.',
+          'Pay Adjustments':'Set base salary and record bonuses, shortfalls or repayments.',
+          'Payroll Shortfalls':'Record staff stock shortfalls.',
+          'Shortfall History':'Review staff stock shortfall charges.',
+          'Payroll History':'Review recorded adjustments, payments and acknowledgments.'
+        }[payrollPage]) + '</p></div>' +
         (managesPayments ? '<div class="payroll-person">' + dropdown('Staff member','payroll-staff',people.map(({ id,name,role }) =>
           option(id,name + ' · ' + (jobWorkspaces[role]?.label || role)))) + '</div>' : '') +
-        workspaceLinks(['Payment Details']) +
+        workspaceLinks(['Payroll','Salary Payments','Pay Adjustments','Payroll Shortfalls','Shortfall History','Payroll History','Payment Details'].filter(view => view !== payrollPage)) +
         '<section class="payroll-section" aria-labelledby="payroll-month-title"><h3 id="payroll-month-title">Monthly salary</h3>' +
         input('Payroll month','salary_month','type="month" min="2000-01" max="' + nextMonth + '" required') +
         '<div id="salary-month-summary" aria-live="polite"></div></section>' +
@@ -4522,12 +4561,12 @@ async function staffDashboard() {
             '<p id="shortfall-price-source"></p><label>Reason<textarea name="shortfall_note" maxlength="200" rows="2" required></textarea></label>' +
             '<div class="sale-preview"><span>Shortfall amount</span><output id="shortfall-total" aria-live="polite">—</output></div>',
             'Record stock shortfall') : '<p>No active stock items or eligible staff accounts are available.</p>') +
-          '<h3>Recent stock shortfalls</h3>' + (shortfalls.length ? '<ul class="payroll-history" id="stock-shortfall-history">' +
+          '<div id="stock-shortfall-records"><h3>Recent stock shortfalls</h3>' + (shortfalls.length ? '<ul class="payroll-history" id="stock-shortfall-history">' +
             shortfalls.map((incident) => '<li><div class="payroll-entry-heading"><strong>' + text(incident.staff_name) +
               ' · #' + text(incident.movement_id) + '</strong><strong>' + text(money.format(incident.amount)) +
               '</strong></div><p>' + text(incident.note) + '</p><p>Recorded by ' + text(incident.recorded_by_name) +
               ' · ' + text(moment.format(new Date(incident.created_at))) + '</p></li>').join('') + '</ul>' :
-            '<p>No stock shortfalls recorded yet.</p>') + '</section>' : '') +
+            '<p>No stock shortfalls recorded yet.</p>') + '</div></section>' : '') +
         '<section class="payroll-section" aria-labelledby="payroll-summary-title"><h3 id="payroll-summary-title">Pay summary</h3>' +
         (admin() ? '<p class="payroll-context">' + text(person.name) + ' · ' +
           text(jobWorkspaces[person.role]?.label || person.role) + '</p>' : '') +
@@ -4558,6 +4597,31 @@ async function staffDashboard() {
           (entry.kind === 'payment' && !entry.acknowledged_at && person.id === profile.id ?
             action('acknowledge-salary','Acknowledge receipt',record(entry.id)) : '') + '</li>').join('') +
           '</ul>' : '<p class="payroll-empty">No payroll entries yet.</p>') + '</section></div>';
+      const sections = {
+        Payroll:['payroll-month-title','payroll-summary-title'],
+        'Salary Payments':['payroll-month-title','payroll-payment-title','payroll-summary-title'],
+        'Pay Adjustments':['payroll-summary-title','payroll-manage-title'],
+        'Payroll Shortfalls':['payroll-shortfall-title'],
+        'Shortfall History':['payroll-shortfall-title'],
+        'Payroll History':['payroll-history-title']
+      };
+      for (const section of panel.querySelectorAll('.payroll-section')) {
+        section.hidden = !sections[payrollPage].includes(section.getAttribute('aria-labelledby'));
+      }
+      if (['Payroll Shortfalls','Shortfall History'].includes(payrollPage)) {
+        const picker = panel.querySelector('.payroll-person');
+        if (picker) picker.hidden = true;
+        const records = select('#stock-shortfall-records');
+        if (records) records.hidden = payrollPage !== 'Shortfall History';
+        const entry = select('#payroll-stock-shortfall');
+        if (entry) entry.hidden = payrollPage === 'Shortfall History';
+        const heading = select('#payroll-shortfall-title');
+        if (heading && payrollPage === 'Shortfall History') heading.textContent = 'Stock shortfall history';
+      }
+      if (payrollPage === 'Salary Payments' && !canPaySelected) {
+        panel.querySelector('.payroll-heading').insertAdjacentHTML('afterend',
+          '<p>Choose an eligible staff member to view bank details and record their payment.</p>');
+      }
       const monthField = panel.querySelector('[name="salary_month"]');
       const monthSummary = select('#salary-month-summary');
       const paymentEditor = select('#payroll-payment-editor');
@@ -4618,7 +4682,7 @@ async function staffDashboard() {
           if (request !== generation || !session) return;
           await rpc('mark_staff_salary_paid',{ target:person.id,period:month.month,deduction,
             payment_reference,bank_revision:bankAccount.revision,expected_net });
-          if (request === generation && session) await show('Payroll','Salary marked paid. Awaiting staff acknowledgment.');
+          if (request === generation && session) await show(payrollPage,'Salary marked paid. Awaiting staff acknowledgment.');
         });
       }
       let viewedMonth = initialMonth;
@@ -4653,7 +4717,7 @@ async function staffDashboard() {
         if (!await confirmAction('Are you sure?','Confirm that you received this salary payment.','Acknowledge receipt',false)) return;
         if (request !== generation || !session) return;
         await rpc('acknowledge_staff_salary_payment',{ payment_id:id });
-        if (request === generation && session) await show('Payroll','Salary payment acknowledged.');
+        if (request === generation && session) await show(payrollPage,'Salary payment acknowledged.');
       });
       const history = panel.querySelector('[aria-labelledby="payroll-history-title"] .payroll-history');
       const shortfallHistory = select('#stock-shortfall-history');
@@ -4710,7 +4774,7 @@ async function staffDashboard() {
         staffPicker.onchange = ({ target }) => {
           if (!target.value) { target.value = person.id; return; }
           payrollStaff = target.value;
-          void show('Payroll');
+          void show(payrollPage);
         };
       }
       if (admin()) for (const [kind] of editors) {
@@ -5580,7 +5644,9 @@ async function staffDashboard() {
         results.querySelector('#report-download').onclick = () => businessExport(report,start_day,end_day);
       });
     },
+    'Test Email': () => views['Email Delivery'](),
     async 'Email Delivery'() {
+      const emailPage = current;
       const request = generation;
       const emails = await rpc('staff_email_delivery_log',{});
       if (request !== generation || !session) return;
@@ -5595,15 +5661,16 @@ async function staffDashboard() {
       });
       const timestamp = value => value
         ? '<time datetime="' + text(value) + '">' + text(emailDate.format(new Date(value))) + '</time>' : '—';
-      panel.innerHTML = '<div class="staff-access-heading"><div><h2>Email delivery</h2>' +
+      panel.innerHTML = '<div class="staff-access-heading"><div><h2>' + text(emailPage) + '</h2>' +
         '<p>Track staff account emails and test delivery to your registered inbox.</p></div>' +
         action('reload-email-delivery','Refresh status') + '</div>' +
-        '<section class="staff-access-card staff-email-test" aria-labelledby="staff-email-test-title">' +
+        workspaceLinks(['Email Delivery','Test Email'].filter(view => view !== emailPage)) +
+        '<section class="staff-access-card staff-email-test" aria-labelledby="staff-email-test-title"' + (emailPage === 'Test Email' ? '' : ' hidden') + '>' +
         '<h3 id="staff-email-test-title">Send a test email</h3>' +
         '<p>' + (profile.signInEmail ? 'Send to <strong>' + text(profile.signInEmail) + '</strong>.' :
           'Send to the registered email for this account.') + '</p>' +
         form('send-staff-test-email','','Send test email') + '</section>' +
-        '<section class="staff-email-history" aria-labelledby="staff-email-history-title">' +
+        '<section class="staff-email-history" aria-labelledby="staff-email-history-title"' + (emailPage === 'Email Delivery' ? '' : ' hidden') + '>' +
         '<div class="staff-email-toolbar"><div><h3 id="staff-email-history-title">Recent emails</h3>' +
         '<p class="staff-email-count" role="status"></p></div>' +
         dropdown('Delivery status','email_delivery_status',Object.entries(labels).map(([value,label]) => option(value,label))) + '</div>' +
@@ -5639,7 +5706,7 @@ async function staffDashboard() {
       register('send-staff-test-email',async () => { await rpc('queue_staff_test_email',{}); },
         'Test email queued. Refresh status in about a minute.');
       onActions(({ action }) => {
-        if (action === 'reload-email-delivery') return show('Email Delivery');
+        if (action === 'reload-email-delivery') return show(emailPage);
       });
     },
     async 'Audit Trail'() {
@@ -5762,27 +5829,30 @@ async function staffDashboard() {
       });
       render();
     },
+    'Sent Messages': () => views.Messages(),
+    'New Message': () => views.Messages(),
     async Messages() {
+      const messagePage = current;
       const request = generation;
       const [people, inbox] = await Promise.all([
         rpc('staff_message_directory',{}),
-        rpc('list_staff_messages',{ sent:false })
+        messagePage === 'New Message' ? Promise.resolve([]) : rpc('list_staff_messages',{ sent:messagePage === 'Sent Messages' })
       ]);
       if (request !== generation || !session) return;
       const peopleById = new Map(people.map((person) => [person.id,person]));
-      let sent = false;
+      let sent = messagePage === 'Sent Messages';
       let messages = [];
       let loading = false;
       const pageSize = 25;
-      panel.innerHTML = '<div class="staff-messages"><div class="staff-message-heading"><div><h2>Staff messages</h2>' +
+      panel.innerHTML = '<div class="staff-messages"><div class="staff-message-heading"><div><h2>' + text(sectionLabel(messagePage)) + '</h2>' +
         '<p>Send updates directly to the coworkers you select.</p></div>' +
-        (people.length ? action('compose','New message') : '') + '</div><div class="staff-message-layout">' +
-        '<section class="staff-message-mailbox" aria-label="Mailbox"><div class="staff-message-toolbar">' +
-        action('inbox','Inbox','aria-pressed="true"') + action('sent','Sent','aria-pressed="false"') +
+        (people.length && messagePage !== 'New Message' ? action('compose','New message') : '') + '</div>' + workspaceLinks(['Messages','Sent Messages','New Message'].filter(view => view !== messagePage)) + '<div class="staff-message-layout staff-message-single">' +
+        '<section class="staff-message-mailbox" aria-label="Mailbox"' + (messagePage === 'New Message' ? ' hidden' : '') + '><div class="staff-message-toolbar">' +
+
         action('refresh','Refresh') +
         '</div><div id="staff-message-list"></div>' +
         action('older','Load older messages','hidden') + '</section>' +
-        '<section class="staff-message-compose" aria-labelledby="message-compose-heading"><h3 id="message-compose-heading">New message</h3>' +
+        '<section class="staff-message-compose" aria-labelledby="message-compose-heading"' + (messagePage === 'New Message' ? '' : ' hidden') + '><h3 id="message-compose-heading">New message</h3>' +
         (people.length ? form('staff-message',
           '<fieldset><legend>Who can see this message?</legend>' +
           '<p id="recipient-count" role="status">No recipients selected</p><ul class="staff-message-selected" aria-label="Selected recipients" hidden></ul>' +
@@ -5806,7 +5876,7 @@ async function staffDashboard() {
         const visible = batch.slice(0,pageSize);
         messages = append ? messages.concat(visible) : visible;
         for (const tab of ['inbox','sent']) {
-          panel.querySelector('[data-action="' + tab + '"]').setAttribute('aria-pressed',String(sent === (tab === 'sent')));
+          panel.querySelector('[data-action="' + tab + '"]')?.setAttribute('aria-pressed',String(sent === (tab === 'sent')));
         }
         olderButton.hidden = batch.length <= pageSize;
         updateMailbox(messages,{ reset:!append });
@@ -5882,15 +5952,15 @@ async function staffDashboard() {
           composer.reset();
           filterRecipients();
           status.textContent = 'Message sent.';
-          try { await loadMessages(true); }
+          try { await navigate('Sent Messages'); status.textContent = 'Message sent.'; }
           catch { status.textContent = 'Message sent. Refresh the mailbox to see it in Sent.'; }
         });
       }
       renderMessages(inbox);
       onActions(async ({ action: command,id }) => {
-        if (command === 'inbox' || command === 'sent') return loadMessages(command === 'sent');
+        if (command === 'inbox' || command === 'sent') return navigate(command === 'sent' ? 'Sent Messages' : 'Messages');
         if (command === 'refresh') return loadMessages(sent);
-        if (command === 'compose') return composer?.elements.find_recipient.focus();
+        if (command === 'compose') return navigate('New Message');
         if (command === 'older') return loadMessages(sent,true);
         const message = messages.find((entry) => String(entry.id) === id);
         if (!message) return;
@@ -5903,17 +5973,18 @@ async function staffDashboard() {
           card?.querySelector('[data-action="read"]')?.remove();
           status.textContent = 'Marked as read.';
         }
-        if (command === 'reply' && composer) {
-          if ((composer.elements.subject.value || composer.elements.body.value || recipientChoices.some((choice) => choice.checked)) &&
-            !await confirmAction('Replace your current draft?',
-              'Your unsent text and selected recipients will be replaced with a reply to ' + message.sender_name + '.','Replace draft')) return;
-          composer.reset();
-          for (const choice of recipientChoices) choice.checked = choice.value === message.sender_id;
-          const subject = /^re:/i.test(message.subject) ? message.subject : 'Re: ' + message.subject;
-          composer.elements.subject.value = subject.slice(0,120);
-          filterRecipients();
-          composer.elements.body.focus();
+        if (command === 'reply') {
+          await navigate('New Message');
+          const reply = select('#staff-message');
+          if (current !== 'New Message' || !reply) return;
+          const choices = [...reply.querySelectorAll('[name="recipient"]')];
+          for (const choice of choices) choice.checked = choice.value === message.sender_id;
+          reply.elements.subject.value = (/^re:/i.test(message.subject) ? message.subject : 'Re: ' + message.subject).slice(0,120);
+          reply.dispatchEvent(new Event('change',{bubbles:true}));
+          reply.elements.body.focus();
+          return;
         }
+
       });
     },
     'Add Menu Item': () => views['Menu Management'](),
@@ -6143,14 +6214,17 @@ async function staffDashboard() {
         if (item && admin()) openMenuEditor(item);
       }
     },
+    'Add Gallery Photo': () => views.Gallery(),
     async Gallery() {
+      const galleryPage = current;
       const request = generation;
       const photos = await rows('gallery_photos',galleryQuery);
       if (request !== generation || !session) return;
-      panel.innerHTML = '<div class="staff-gallery-heading"><div><h2>Gallery</h2>' +
+      panel.innerHTML = '<div class="staff-gallery-heading"><div><h2>' + text(galleryPage) + '</h2>' +
         '<p>Manage the photos guests see on the public gallery.</p></div><div class="staff-gallery-actions">' +
         '<a class="button" href="/gallery/" target="_blank" rel="noopener">View public gallery <span aria-hidden="true">↗</span></a></div></div>' +
-        '<section class="staff-gallery-upload" aria-labelledby="staff-gallery-upload-title">' +
+        workspaceLinks(['Gallery','Add Gallery Photo'].filter(view => view !== galleryPage)) +
+        '<section class="staff-gallery-upload" aria-labelledby="staff-gallery-upload-title"' + (galleryPage === 'Add Gallery Photo' ? '' : ' hidden') + '>' +
         '<div class="staff-gallery-capacity"><div><h3 id="staff-gallery-upload-title">Add a photo</h3>' +
         '<p>' + photos.length + ' of ' + galleryLimit + ' photo spaces used</p></div><meter min="0" max="' + galleryLimit +
         '" value="' + photos.length + '" aria-label="Gallery spaces used"></meter></div>' +
@@ -6158,7 +6232,7 @@ async function staffDashboard() {
           form('gallery-upload',input('Photo','photo','type="file" accept="image/jpeg,image/png,image/webp" required') +
             input('Photo caption','description','maxlength="160" required'),'Upload photo') :
           '<p>Remove a photo to free space for a new one.</p>') + '</section>' +
-        '<section class="staff-gallery-library" aria-labelledby="staff-gallery-library-title"><h3 id="staff-gallery-library-title">Published photos</h3>' +
+        '<section class="staff-gallery-library" aria-labelledby="staff-gallery-library-title"' + (galleryPage === 'Gallery' ? '' : ' hidden') + '><h3 id="staff-gallery-library-title">Published photos</h3>' +
         (photos.length ? '<ul class="gallery-admin-grid">' + photos.map((photo) =>
           '<li data-search-text="' + text(photo.description) + '"><img src="' +
           text(publishedImage(galleryBucket,photo.image_path)) + '" alt="" loading="lazy" decoding="async">' +
@@ -6356,8 +6430,16 @@ async function staffDashboard() {
         if (request === generation && session) await show('Homepage Editor','Homepage changes saved.');
       });
     },
+    'Create Staff Account': () => views['Staff Accounts'](),
+    'Staff Roles': () => views['Staff Accounts'](),
+    'Manager Permissions': () => views['Staff Accounts'](),
+    'Deputy Access': () => views['Staff Accounts'](),
     async 'Staff Accounts'() {
       const request = generation;
+      const accountPage = current;
+      const rosterPage = accountPage === 'Staff Accounts';
+      const rolesPage = accountPage === 'Staff Roles';
+      const managerPage = accountPage === 'Manager Permissions';
       const people = await rows('staff_profiles', 'order=name');
       if (request !== generation || !session) return;
       const deputy = people.find(person => person.deputy_administrator);
@@ -6369,6 +6451,8 @@ async function staffDashboard() {
       const canManageManager = person => admin() && hasManagerRole(person) && person.status !== 'archived' &&
         (administrator() || canManage(person));
       const others = people.filter((person) => canManage(person) && person.status !== 'archived');
+      const visiblePeople = rosterPage ? people : rolesPage ? people.filter(canAssignExtra) :
+        managerPage ? people.filter(canManageManager) : [];
       const roleOptions = Object.entries(jobWorkspaces).filter(([key]) =>
         administrator() || (key !== 'admin' && (admin() || key !== 'manager')))
         .map(([key,work]) => option(key,work.label));
@@ -6381,10 +6465,16 @@ async function staffDashboard() {
       const staffFields = (roleId) => input('Work email','work_email','type="email" maxlength="254" required') +
           input('Name','display_name','maxlength="100" required') +
           dropdown('Job role','access_role',roleOptions,roleId);
-      panel.innerHTML = '<div class="staff-access-heading"><div><h2>Staff accounts</h2>' +
-        '<p>Manage job roles and Team Portal access.</p></div>' +
-        (admin() ? '<a class="button" href="#staff-create-heading">Create account <span aria-hidden="true">↓</span></a>' : '') + '</div>' +
-        (administrator() ? '<section class="staff-access-card staff-deputy-seat" aria-labelledby="deputy-access-heading">' +
+      panel.innerHTML = '<div class="staff-access-heading"><div><h2>' + text(accountPage) + '</h2>' +
+        '<p>' + text(rosterPage ? 'Review staff accounts and manage access status.' :
+          rolesPage ? 'Edit staff details and assign second roles.' :
+          managerPage ? 'Grant or revoke individual manager permissions.' :
+          accountPage === 'Deputy Access' ? 'Manage the Deputy Administrator seat.' :
+          'Create or link a staff sign-in account.') + '</p></div></div>' +
+        workspaceLinks(['Staff Accounts','Create Staff Account','Staff Roles','Manager Permissions','Deputy Access']
+          .filter(view => view !== accountPage)) +
+        (administrator() ? '<section class="staff-access-card staff-deputy-seat" aria-labelledby="deputy-access-heading"' +
+          (accountPage === 'Deputy Access' ? '' : ' hidden') + '>' +
           '<div class="staff-roster-heading"><h3 id="deputy-access-heading">Deputy Administrator</h3><span>' +
           (deputy ? 'Seat filled' : 'Seat available') + '</span></div>' +
           '<p>' + (deputy ? '<strong>' + text(deputy.name) + '</strong> currently holds the seat.' :
@@ -6395,16 +6485,18 @@ async function staffDashboard() {
             deputy ? 'Transfer deputy access' : 'Grant deputy access') : '') +
           (deputy ? '<div class="staff-account-actions">' + action('revoke-deputy','Revoke deputy access',record(deputy.id)) + '</div>' : '') +
           '</section>' : '') +
-        '<dl class="staff-account-summary" aria-label="Account status summary">' +
+        '<dl class="staff-account-summary" aria-label="Account status summary"' + (rosterPage ? '' : ' hidden') + '>' +
         Object.entries(statusLabels).map(([status,label]) => '<div><dt>' + label + '</dt><dd>' +
           people.filter((person) => person.status === status).length + '</dd></div>').join('') + '</dl>' +
-        '<section class="staff-access-card staff-roster" aria-labelledby="team-roster-heading"><div class="staff-roster-heading">' +
-        '<h3 id="team-roster-heading">Team roster</h3><span>' + people.length + (people.length === 1 ? ' account' : ' accounts') + '</span></div>' +
-        (people.length ? '<div class="staff-account-filters">' +
+        '<section class="staff-access-card staff-roster" aria-labelledby="team-roster-heading"' +
+        (rosterPage || rolesPage || managerPage ? '' : ' hidden') + '><div class="staff-roster-heading">' +
+        '<h3 id="team-roster-heading">' + (rolesPage ? 'Second roles' : managerPage ? 'Manager access' : 'Team roster') +
+        '</h3><span>' + visiblePeople.length + (visiblePeople.length === 1 ? ' account' : ' accounts') + '</span></div>' +
+        (visiblePeople.length ? '<div class="staff-account-filters">' +
           input('Search team roster','staff_account_search','type="search" placeholder="Search by name or role" autocomplete="off"') +
           '<label>Account status<select id="staff-account-filter">' + option('','All statuses') +
           Object.entries(statusLabels).map(([value,label]) => option(value,label)).join('') + '</select></label></div>' +
-          '<p class="staff-account-results" role="status"></p><ul class="staff-account-list">' + people.map((person) =>
+          '<p class="staff-account-results" role="status"></p><ul class="staff-account-list">' + visiblePeople.map((person) =>
           '<li data-status="' + text(person.status) + '" data-search-text="' +
           text([person.name,rosterRole(person),workspaceLabel(secondRole(person)),person.status].join(' ')) +
           '"><div class="staff-account-identity"><strong>' + text(person.name) + '</strong>' +
@@ -6416,18 +6508,18 @@ async function staffDashboard() {
           (hasManagerRole(person) ? '<span class="staff-role-tag">' +
             (person.manager_access_enabled === false ? 'Manager access paused' : 'Manager access granted') + '</span>' : '') +
           '</div></div>' +
-          (canManage(person) ? '<div class="staff-account-actions">' +
+          (rosterPage && canManage(person) ? '<div class="staff-account-actions">' +
             (person.status === 'archived' ? '' : action('edit-staff','Edit',record(person.id))) +
             (person.status === 'active' ? action('suspend','Suspend',record(person.id)) : action('reinstate','Reinstate',record(person.id))) +
             (administrator() ? action('remove-staff',person.status === 'archived' ? 'Resolve open work' : 'Delete staff account',record(person.id)) :
               person.status === 'archived' ? '' : action('archive','Archive',record(person.id))) + '</div>' : '') +
-          (canAssignExtra(person) ? '<details class="manager-permission-editor"><summary>Second role</summary>' +
+          (rolesPage && canAssignExtra(person) ? '<details class="manager-permission-editor"><summary>Second role</summary>' +
             '<form data-second-role="' + text(person.id) + '"><label>Additional workspace<select name="additional_role">' +
             option('',person.deputy_administrator ? 'Use primary job role' : 'No second role') +
             Object.entries(jobWorkspaces).filter(([key]) => key !== 'admin' && key !== person.role)
               .map(([key,work]) => option(key,work.label)).join('') +
             '</select></label>' + button('Save second role','type="submit"') + '</form></details>' : '') +
-          (canManageManager(person) ?
+          (managerPage && canManageManager(person) ?
             '<details class="manager-permission-editor"><summary>Individual permissions</summary>' +
             '<form data-manager-permissions="' + text(person.id) + '">' +
             '<p>' + (person.manager_access_enabled === false ? 'All manager access is paused. These choices take effect when access is granted again.' :
@@ -6439,20 +6531,26 @@ async function staffDashboard() {
             action('manager-access',person.manager_access_enabled === false ? 'Grant manager access' : 'Revoke manager access',record(person.id)) +
             '</details>' : '') +
           '</li>').join('') + '</ul>' : '<p>No staff accounts found.</p>') + '</section>' +
-        '<div class="staff-access-tools">' + (admin() ? '<section class="staff-access-card" aria-labelledby="staff-create-heading">' +
+        '<div class="staff-access-tools"' + (rolesPage || accountPage === 'Create Staff Account' ? '' : ' hidden') + '>' +
+        (admin() ? '<section class="staff-access-card" aria-labelledby="staff-create-heading"' +
+          (accountPage === 'Create Staff Account' ? '' : ' hidden') + '>' +
         '<h3 id="staff-create-heading">Create a staff account</h3><p>Set an initial password of at least 6 characters and share it privately with the staff member.</p>' +
         form('create-staff',staffFields('staff-create-role') +
           input('Initial password','password','type="password" autocomplete="new-password" minlength="6" maxlength="72" required'),
         'Create staff account') +
         '<details><summary>Link an existing account</summary><p>Use this for a confirmed sign-in that already exists in Supabase.</p>' +
         form('staff-profile',staffFields('staff-link-role'),'Link staff account') + '</details></section>' : '') +
-        (others.length ? '<section class="staff-access-card" aria-labelledby="staff-role-heading">' +
+        (others.length ? '<section class="staff-access-card" aria-labelledby="staff-role-heading"' + (rolesPage ? '' : ' hidden') + '>' +
           '<h3 id="staff-role-heading">Edit staff details</h3><p>Update a staff member’s display name or job role.</p>' +
           form('assign-job-role',
           dropdown('Staff member','person_id',others.map((person) => option(person.id,person.name))) +
           input('Display name','display_name','maxlength="100" required') +
           dropdown('Job role','new_role',roleOptions),'Save changes') + '</section>' : '') + '</div>';
       const roster = panel.querySelector('.staff-account-list');
+      if (rolesPage) {
+        const tools = panel.querySelector('.staff-access-tools');
+        panel.querySelector('.staff-roster').before(tools);
+      }
       for (const editor of panel.querySelectorAll('[data-second-role]')) {
         const person = people.find(entry => entry.id === editor.dataset.secondRole);
         editor.elements.additional_role.value = (person.deputy_administrator ? person.deputy_workspace_role : person.secondary_role) || '';
@@ -6464,7 +6562,7 @@ async function staffDashboard() {
             if (request !== generation || !session) return;
             if (updated) profile = { ...updated,signInEmail:profile.signInEmail };
           }
-          await show('Staff Accounts','Second role saved.');
+          await show(accountPage,'Second role saved.');
         });
       }
       const deputyAssignment = panel.querySelector('#assign-deputy');
@@ -6476,7 +6574,7 @@ async function staffDashboard() {
           ' will return to their previous job permissions.' : target.name + ' will receive Administrator tools.';
         if (!await confirmAction('Are you sure?',detail,label,Boolean(deputy))) return;
         await rpc('set_deputy_administrator',{ target:target.id,expected_holder:deputy?.id ?? null });
-        if (request === generation && session) await show('Staff Accounts',deputy ?
+        if (request === generation && session) await show(accountPage,deputy ?
           'Deputy access transferred.' : 'Deputy access granted.');
       });
       for (const editor of panel.querySelectorAll('[data-manager-permissions]')) {
@@ -6486,7 +6584,7 @@ async function staffDashboard() {
           });
           if (request === generation && session) {
             const target = editor.dataset.managerPermissions;
-            await show('Staff Accounts','Individual manager permissions saved.');
+            await show(accountPage,'Individual manager permissions saved.');
             const refreshed = panel.querySelector('[data-manager-permissions="' + CSS.escape(target) + '"]');
             if (refreshed) refreshed.closest('details').open = true;
           }
@@ -6536,20 +6634,25 @@ async function staffDashboard() {
           target:person_id, operation:'edit', display_name, job_role:new_role
         }), 'Staff details updated.');
       }
+      if (rolesPage && editingStaffId && assignment) {
+        assignment.elements.person_id.value = editingStaffId;
+        assignment.elements.person_id.dispatchEvent(new Event('change'));
+        editingStaffId = undefined;
+      }
       onActions(async ({ action: operation,id }) => {
         const person = people.find((entry) => entry.id === id);
         if (operation === 'revoke-deputy' && administrator() && deputy?.id === id) {
           if (!await confirmAction('Are you sure?',deputy.name + ' will return to their previous job permissions.',
             'Revoke deputy access')) return;
           await rpc('set_deputy_administrator',{ target:null,expected_holder:id });
-          if (session && current === 'Staff Accounts') await show('Staff Accounts','Deputy access revoked.');
+          if (session && current === accountPage) await show(accountPage,'Deputy access revoked.');
           return;
         }
         if (operation === 'manager-access' && person && canManageManager(person)) {
           const enabled = person.manager_access_enabled === false;
           await rpc('set_manager_access',{ target:id,enabled });
-          if (session && current === 'Staff Accounts') {
-            await show('Staff Accounts',enabled ? 'Manager access granted.' : 'Manager access revoked.');
+          if (session && current === accountPage) {
+            await show(accountPage,enabled ? 'Manager access granted.' : 'Manager access revoked.');
           }
           return;
         }
@@ -6562,9 +6665,9 @@ async function staffDashboard() {
           return;
         }
         if (operation === 'edit-staff' && assignment) {
-          assignment.elements.person_id.value = id;
-          assignment.elements.person_id.dispatchEvent(new Event('change'));
-          assignment.elements.display_name.focus();
+          editingStaffId = id;
+          try { await navigate('Staff Roles','assign-job-role'); }
+          finally { editingStaffId = undefined; }
           return;
         }
         const label = statusActions[operation];
@@ -6680,7 +6783,7 @@ async function staffDashboard() {
     try {
       const access = await syncShiftAccess(request);
       if (!access || request !== generation || !session) return;
-      if (!access.allowed && view !== 'Attendance') {
+      if (!access.allowed && !['Attendance','Attendance History'].includes(view)) {
         panel.innerHTML = '<section class="staff-attendance"><h2>Check in to start your shift</h2>' +
           '<p>Your ' + text(job().label) + ' workspace is available during an open shift.</p>' +
           dutyCard(null) + '</section>';
@@ -6820,8 +6923,8 @@ async function staffDashboard() {
     chefFooter.onclick = () => void navigate('Food Menu');
     const hasAny = (...permissions) => permissions.some(managerCan);
     const groups = staffWorkspace === 'chef' ? [
-      ['Kitchen',[['Kitchen Orders',true],['Food Transactions',true],['Kitchen Stock',true],['Kitchen Stock History',true],['Food Menu',true]]],
-      ['Shift',[['Attendance',true]]],
+      ['Kitchen',[['Kitchen Orders',true],['Kitchen Order History',true],['Food Transactions',true],['Kitchen Stock',true],['Kitchen Stock History',true],['Food Menu',true]]],
+      ['Shift',[['Attendance',true],['Attendance History',true]]],
       ['My account',[['Change password',true]]]
     ] : [
       ['Overview',[['Dashboard',true]]],
@@ -6831,12 +6934,20 @@ async function staffDashboard() {
         ['My Table Orders',staffWorkspace === 'server'],
         ['Pending Bookings',staffWorkspace === 'server'],
         ['Pending Sales',staffWorkspace === 'cashier'],
-        ['Table Orders',handlesOrders()], ['Reservations',handlesReservations()],
-        ['Table Setup',managerCan('orders')], ['Waitstaff Roster',managerCan('roster')]
+        ['Table Orders',handlesOrders()], ['Bill Requests',handlesOrders()], ['Table Order History',handlesOrders()],
+        ['Reservations',handlesReservations()], ['Confirmed Reservations',handlesReservations()], ['Reservation History',handlesReservations()],
+        ['Table Setup',managerCan('orders')], ['Add Dining Table',managerCan('orders')], ['Waitstaff Roster',managerCan('roster')]
+      ]],
+      ['Attendance',[
+        ['Attendance',true], ['Attendance History',true], ['Team Attendance',managerCan('attendance')]
       ]],
       ['Team',[
-        ['Attendance',true], ['Messages',true], ['Work Log',Boolean(job().entries)], ['Work History',Boolean(job().entries)],
-        ['Team Updates',managerCan('team')], ['Payroll',managerCan('payroll_payments') || managerCan('shortfalls')]
+        ['Messages',true], ['Sent Messages',true], ['New Message',true], ['Work Log',Boolean(job().entries)], ['Work History',Boolean(job().entries)],
+        ['Team Updates',managerCan('team')]
+      ]],
+      ['Payroll',[
+        ['Payroll',true], ['Salary Payments',managerCan('payroll_payments')], ['Pay Adjustments',admin()],
+        ['Payroll Shortfalls',managerCan('shortfalls')], ['Shortfall History',managerCan('shortfalls')], ['Payroll History',true], ['Payment Details',true]
       ]],
       ['Inventory',[
         ['Stock Management',managerCan('stock')], ['Stock Items',managerCan('stock')],
@@ -6867,14 +6978,15 @@ async function staffDashboard() {
       ]],
       ['Website',[
         ['Weekly Programme',managerCan('programme')],
-        ['Gallery',managerCan('gallery')], ['Homepage Editor',admin()], ['Homepage Slideshow',admin()]
+        ['Gallery',managerCan('gallery')], ['Add Gallery Photo',managerCan('gallery')], ['Homepage Editor',admin()], ['Homepage Slideshow',admin()]
       ]],
       ['Administration',[
-        ['Staff Accounts',managerCan('accounts')], ['Shift Access',administrator()],
-        ['Audit Trail',managerCan('audit')], ['Email Delivery',admin()]
+        ['Staff Accounts',managerCan('accounts')], ['Create Staff Account',managerCan('accounts') && admin()],
+        ['Staff Roles',managerCan('accounts')], ['Manager Permissions',managerCan('accounts') && admin()],
+        ['Deputy Access',administrator()], ['Shift Access',administrator()],
+        ['Audit Trail',managerCan('audit')], ['Email Delivery',admin()], ['Test Email',admin()]
       ]],
-      ['My account',[['Payroll',!managerCan('payroll_payments') && !managerCan('shortfalls')],
-        ['Payment Details',true], ['Change password',true]]]
+      ['My account',[['Change password',true]]]
     ];
     tabs.innerHTML = groups.map(([label,entries]) => {
       const links = entries.filter(([,allowed]) => allowed);
@@ -6907,6 +7019,11 @@ async function staffDashboard() {
       'Kitchen Stock':'ingredients inventory batches plates waste stock counts',
       'Food Menu':'dishes prices plates extras meals recipes',
       Dashboard:'overview home quick actions', Attendance:'shift clock in clock out check in check out',
+      'Attendance History':'my attendance history check in out time shift', 'Team Attendance':'staff attendance shift history on duty',
+      'Create Staff Account':'add create link register staff login', 'Staff Roles':'edit staff name job role second role',
+      'Manager Permissions':'grant revoke manager permissions individual access', 'Deputy Access':'grant revoke deputy administrator seat',
+      'Salary Payments':'staff salary pay bank account mark paid', 'Pay Adjustments':'base salary bonus debt repayment',
+      'Payroll Shortfalls':'record missing stock payroll charge', 'Shortfall History':'missing stock payroll charge records history', 'Payroll History':'payroll entries salary payment acknowledgment',
       Messages:'inbox send reply private team communication',
       Sales:'record payment till pending sales book receipt park checkout cashier waitstaff', Reservations:'booking table guest', 'Work Log':'handover shift notes',
       'Table Orders':'guest orders waitstaff service bills mark ready serve',

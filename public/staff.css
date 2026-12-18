@@ -2208,3 +2208,10 @@
 .staff-header #staff-shift-control { white-space: nowrap; }
 
 #panel :is(.inventory-metrics,.inventory-alert,.stock-summary,.inventory-management,.inventory-tool,.staff-menu-section)[hidden] { display: none; }
+
+#panel :is(.staff-access-card,.staff-account-summary,.staff-access-tools,.payroll-section,.payroll-person,#stock-shortfall-records,#payroll-stock-shortfall)[hidden] { display: none; }
+
+.staff-message-layout.staff-message-single { grid-template-columns: minmax(0, 1fr); }
+.table-order-section[hidden], .table-order-counts[hidden], .staff-message-mailbox[hidden],
+.staff-message-compose[hidden], .staff-email-test[hidden], .staff-email-history[hidden],
+.staff-gallery-upload[hidden], .staff-gallery-library[hidden] { display: none; }
