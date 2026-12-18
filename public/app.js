@@ -1004,6 +1004,7 @@ async function loadCustomerReceipt() {
       '<dl class="customer-receipt-meta"><div><dt>Receipt</dt><dd>' + text(receipt.reference) +
       '</dd></div><div><dt>Business date</dt><dd>' + text(date) + '</dd></div>' +
       '<div><dt>Payment</dt><dd>' + text(paymentLabels[receipt.payment] || receipt.payment) + '</dd></div>' +
+      (receipt.served_by ? '<div><dt>Served by</dt><dd>' + text(receipt.served_by) + '</dd></div>' : '') +
       (receipt.terminal_name ? '<div><dt>POS terminal</dt><dd>' + text(receipt.terminal_name) + '</dd></div>' : '') +
       (receipt.payment_reference_tail ? '<div><dt>Payment reference</dt><dd>Ending ' + text(receipt.payment_reference_tail) + '</dd></div>' : '') +
       '</dl>' +
@@ -3180,8 +3181,8 @@ async function staffDashboard() {
       const pendingQueue = bookingQueue || (cashier && current === 'Pending Sales');
       const historyOnly = !canEnter || current === 'Sales History';
       const saleFields = 'select=*,waitresses(name),cashier:staff_profiles!sales_recorded_by_fkey(name),sale_items(menu_item_id,item_name,quantity,unit_price)';
-      const [servers, menu, sales, ready, pending, onDuty, checkoutSettings] = await Promise.all([
-        cashier ? rows('waitresses', 'active=eq.true&order=name') : [],
+      const [serviceNames, menu, sales, ready, pending, onDuty, checkoutSettings] = await Promise.all([
+        cashier ? rows('waitresses', 'select=id,name,manually_entered&active=eq.true&order=name') : [],
         rows('menu_items', 'select=id,name,price,photo_path,menu_categories(name)&available=eq.true&order=name,id'),
         historyOnly ? rows('sales', saleFields + '&' + recent('created_at.desc')) : [],
         canEnter ? rpc('sale_ready_menu_items',{}) : [],
@@ -3193,6 +3194,8 @@ async function staffDashboard() {
         sales.unshift(...await rows('sales',saleFields + '&id=eq.' + encodeURIComponent(lastSaleId)));
       }
       if (request !== generation || !session) return;
+      const servers = serviceNames.filter(person => !person.manually_entered);
+      const manualServiceIds = new Set(serviceNames.filter(person => person.manually_entered).map(person => String(person.id)));
       const readyIds = new Set(ready.map(({ menu_item_id }) => String(menu_item_id)));
       const menuPhotos = new Map(menu.map((item) => [String(item.id),
         publishedImage('menu-media',item.photo_path) || menuArtwork(item.menu_categories?.name)]));
@@ -3208,7 +3211,7 @@ async function staffDashboard() {
       const formatDay = new Intl.DateTimeFormat('en-NG',{dateStyle:'medium',timeZone:'UTC'});
       const receiptNumber = (id) => String(id).replaceAll('-','').slice(0,12).toUpperCase();
       const recordedBy = (sale) => sale.cashier?.name || (sale.recorded_by === profile.id ? profile.name : '—');
-      const editorAvailable = canEnter && (waitstaff || servers.length) && sellable.length;
+      const editorAvailable = canEnter && sellable.length;
       const hasEditor = !pendingQueue && !historyOnly && editorAvailable;
       const bookingRef = number => 'BL-P-' + String(number).padStart(6,'0');
       const paymentFields = () => '<div data-checkout-fields>' +
@@ -3265,8 +3268,9 @@ async function staffDashboard() {
         '<fieldset class="sale-items sale-payment"><legend id="sale-editor-title">' + (waitstaff ? 'Booking details' : 'Sale details') +
         '</legend><div class="sale-fields">' +
         (cashier ?
-        dropdown('Served by', 'waitress_id', servers.map(({ id,name }) =>
-          option(id,nameCounts.get(name.trim().toLocaleLowerCase()) > 1 ? name + ' (#' + id + ')' : name))) +
+        dropdown('Served by', 'waitress_id', [...servers.map(({ id,name }) =>
+          option(id,nameCounts.get(name.trim().toLocaleLowerCase()) > 1 ? name + ' (#' + id + ')' : name)),option('other','Other (enter name)')]) +
+        '<div id="other-served-by" hidden>' + input('Served by name','served_by','maxlength="100" autocomplete="off" placeholder="Enter the person’s name" disabled') + '</div>' +
         paymentFields() +
         input('Business date (Ibadan)','sale_date','type="date" value="' + today + '" max="' + today + '" required') :
         dropdown('Cashier on shift','assigned_cashier',[option('auto','Assign an available cashier')])) + '</div></fieldset>' +
@@ -3285,9 +3289,7 @@ async function staffDashboard() {
           '<button type="button" class="button" id="new-sale" hidden>Start another sale</button></div>' :
           '<button type="button" class="button" id="new-sale" hidden>Cancel editing</button>'),
         waitstaff ? 'Send order to cashier' : 'Finalize sale') + '</div>' : canEnter && !pendingQueue && !historyOnly ?
-        '<p class="sale-entry">' + (cashier && !servers.length ?
-          'No active waitstaff are available. Assign the Waitstaff role in Staff Accounts to add someone to Sales.' :
-          'No menu items are ready for sale. Ask a manager to set up recipes in Stock Management.') + '</p>' : '') +
+        '<p class="sale-entry">No menu items are ready for sale. Ask a manager to set up recipes in Stock Management.</p>' : '') +
         (!historyOnly ? '' :
         '<section class="sales-history" aria-labelledby="sales-history-heading"><div class="sales-history-heading">' +
         '<h3 id="sales-history-heading">Recent sales</h3></div>' +
@@ -3370,7 +3372,7 @@ async function staffDashboard() {
           '</strong><p>' + text(moment.format(new Date(draft.updated_at))) + '</p></div><strong>' +
           text(money.format(checkoutTotals(checkoutSettings,draft.items).total)) + '</strong></div><dl class="sales-record-staff"><div><dt>' +
           (customerOrder ? 'Booked by waitstaff' : 'Parked by') + '</dt><dd>' + text(draft.booked_by_name || draft.server_name) +
-          '</dd></div><div><dt>Assigned cashier</dt><dd>' + text(draft.cashier_name) +
+          '</dd></div><div><dt>Served by</dt><dd>' + text(draft.server_name) + '</dd></div><div><dt>Assigned cashier</dt><dd>' + text(draft.cashier_name) +
           '</dd></div><div><dt>Items</dt><dd>' + text(draft.items.reduce((sum,line) => sum + line.quantity,0)) +
           '</dd></div></dl>' + (draft.notes ? '<p>' + text(draft.notes) + '</p>' : '') +
           '<div class="sales-record-bottom"><span class="sales-state pending-sale-state">Awaiting payment</span>' +
@@ -3441,6 +3443,20 @@ async function staffDashboard() {
       }
       if (hasEditor) {
         const saleForm = select('#sale');
+        function syncServedBy(focus = false) {
+          if (!cashier) return;
+          const picker = saleForm.elements.waitress_id;
+          const field = saleForm.elements.served_by;
+          const other = picker.value === 'other';
+          select('#other-served-by').hidden = !other;
+          field.disabled = !other;
+          field.required = other;
+          if (other && focus) field.focus();
+        }
+        if (cashier) {
+          saleForm.elements.waitress_id.addEventListener('change',() => syncServedBy(true));
+          syncServedBy();
+        }
         const lines = select('#sale-lines');
         const preview = select('#sale-preview');
         const unitCount = select('#sale-unit-count');
@@ -3545,11 +3561,17 @@ async function staffDashboard() {
           return true;
         }
         showCashierEligibility();
-        saleForm.addEventListener('input',event => {
+        const markDraftChanged = event => {
           if (draftInEditor && !event.target.closest('[data-checkout-fields],.staff-picker-search')) draftChanged = true;
-        });
+        };
+        saleForm.addEventListener('input',markDraftChanged);
+        saleForm.addEventListener('change',markDraftChanged);
         function collectSale() {
           const total = updateTotal();
+          if (cashier && saleForm.elements.waitress_id.value === 'other' && !saleForm.elements.served_by.value.trim()) {
+            saleForm.elements.served_by.focus();
+            throw new Error('Enter the name of the person who served the customer.');
+          }
           if (!saleForm.reportValidity()) throw new Error('Check the items and quantities before saving.');
           if (total <= 0 || total > 999999999999) throw new Error('Enter items with a valid positive sale total.');
           const items = Array.from(lines.children,(line) => {
@@ -3559,11 +3581,15 @@ async function staffDashboard() {
           return { data:Object.fromEntries(new FormData(saleForm)),items };
         }
         async function savePending(data,items) {
-          await rpc('save_pending_sale',{ draft_key:draftInEditor?.id || saleId,
-            assigned_cashier:waitstaff && !draftInEditor && data.assigned_cashier !== 'auto' ? data.assigned_cashier : null,
-            server_id:cashier ? Number(draftInEditor?.booked_role === 'server' ? draftInEditor.waitress_id : data.waitress_id) : null,
-            business_date:data.sale_date ?? today,
-            sale_notes:data.notes,sale_lines:items,expected_version:draftInEditor?.version ?? null });
+          const draftDetails = { draft_key:draftInEditor?.id || saleId,business_date:data.sale_date ?? today,
+            sale_notes:data.notes,sale_lines:items,expected_version:draftInEditor?.version ?? null };
+          if (cashier && data.waitress_id === 'other') {
+            await rpc('save_other_served_pending_sale',{ ...draftDetails,served_by:data.served_by.trim() });
+          } else {
+            await rpc('save_pending_sale',{ ...draftDetails,
+              assigned_cashier:waitstaff && !draftInEditor && data.assigned_cashier !== 'auto' ? data.assigned_cashier : null,
+              server_id:cashier ? Number(draftInEditor?.booked_role === 'server' ? draftInEditor.waitress_id : data.waitress_id) : null });
+          }
           if (draftInEditor) {
             draftInEditor = { ...draftInEditor,version:draftInEditor.version + 1 };
             draftChanged = false;
@@ -3586,7 +3612,12 @@ async function staffDashboard() {
             addLine();
           } else {
             if (cashier) {
-              saleForm.elements.waitress_id.value = String(draft.waitress_id);
+              if (manualServiceIds.has(String(draft.waitress_id))) {
+                saleForm.elements.waitress_id.value = 'other';
+                saleForm.elements.served_by.value = draft.server_name;
+              } else {
+                saleForm.elements.waitress_id.value = String(draft.waitress_id);
+              }
               saleForm.elements.sale_date.value = draft.sale_date;
             }
             saleForm.elements.notes.value = draft.notes;
@@ -3600,6 +3631,7 @@ async function staffDashboard() {
           const customerOrder = draft?.booked_role === 'server';
           if (cashier) {
             saleForm.elements.waitress_id.disabled = customerOrder;
+            syncServedBy();
             park.textContent = draft ? 'Save pending changes' : 'Save as pending';
           } else {
             cashierPicker.disabled = Boolean(draft);
@@ -3689,8 +3721,13 @@ async function staffDashboard() {
                 payment_method:data.payment,expected_version:draftInEditor.version,checkout });
               if (request === generation && session) lastSaleId = finalized;
             } else {
-              await rpc('record_itemised_sale',{ sale_key:saleId,server_id:Number(data.waitress_id),
-                payment_method:data.payment,business_date:data.sale_date,sale_notes:data.notes,items,checkout });
+              const saleDetails = { sale_key:saleId,payment_method:data.payment,business_date:data.sale_date,
+                sale_notes:data.notes,items,checkout };
+              if (data.waitress_id === 'other') {
+                await rpc('record_other_served_sale',{ ...saleDetails,served_by:data.served_by.trim() });
+              } else {
+                await rpc('record_itemised_sale',{ ...saleDetails,server_id:Number(data.waitress_id) });
+              }
               if (request === generation && session) lastSaleId = saleId;
             }
             if (request === generation && session) {
@@ -3718,7 +3755,7 @@ async function staffDashboard() {
           '</h2><p class="receipt-print-status">UNPAID · BOOKING SLIP</p>' +
           '<dl class="receipt-meta"><div><dt>Booking</dt><dd>' + text(bookingRef(draft.booking_number)) +
           '</dd></div><div><dt>Booked by</dt><dd>' + text(draft.booked_by_name || draft.server_name) +
-          '</dd></div><div><dt>Cashier</dt><dd>' + text(draft.cashier_name) +
+          '</dd></div><div><dt>Served by</dt><dd>' + text(draft.server_name) + '</dd></div><div><dt>Cashier</dt><dd>' + text(draft.cashier_name) +
           '</dd></div><div><dt>Business date</dt><dd>' + text(formatDay.format(new Date(draft.sale_date + 'T00:00:00Z'))) +
           '</dd></div></dl>' + (draft.notes ? '<p>' + text(draft.notes) + '</p>' : '') +
           '<table class="receipt-items"><thead><tr><th scope="col">Item</th><th scope="col">Amount</th></tr></thead><tbody>' +
@@ -4067,7 +4104,7 @@ async function staffDashboard() {
     },
     async 'Waitstaff Roster'() {
       const request = generation;
-      const list = await rows('waitresses', 'order=name');
+      const list = await rows('waitresses', 'manually_entered=eq.false&order=name');
       if (request !== generation || !session) return;
       const active = list.filter((entry) => entry.active).length;
       panel.innerHTML = '<div class="server-heading"><div><h2>Waitstaff roster</h2>' +
