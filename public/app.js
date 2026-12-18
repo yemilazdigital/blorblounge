@@ -2177,10 +2177,14 @@ async function staffDashboard() {
   const orderAudioButton = orderAlertSettings.querySelector('button');
   const orderAudioStatus = orderAlertSettings.querySelector('[role="status"]');
   const supportsOrderVoice = Boolean(window.speechSynthesis && window.SpeechSynthesisUtterance);
+  const pushButton = orderAlertSettings.querySelector('[data-enable-order-push]');
+  const supportsOrderPush = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  const orderAlertRoles = ['admin','deputy_administrator','manager','cashier','server','staff','chef'];
   let orderAlertTimer;
   let orderAlertRun = 0;
-  let orderAlertShift;
   let orderVoiceEnabled = false;
+  let orderAlertDestination = 'Table Orders';
+  let pushEnabled = false;
   const seenOrders = new Set();
 
   function speakOrderAlert(message) {
@@ -2191,7 +2195,7 @@ async function staffDashboard() {
       if (error === 'canceled' || error === 'interrupted' || !orderVoiceEnabled) return;
       orderVoiceEnabled = false;
       orderAudioButton.textContent = 'Enable voice alerts';
-      orderAudioStatus.textContent = 'Voice playback is unavailable. Visual alerts are still on.';
+      orderAudioStatus.textContent = 'Voice playback is unavailable. Device alerts can still be enabled.';
     };
     window.speechSynthesis.speak(utterance);
   }
@@ -2200,22 +2204,75 @@ async function staffDashboard() {
     orderVoiceEnabled = !orderVoiceEnabled;
     orderAudioButton.textContent = orderVoiceEnabled ? 'Mute voice alerts' : 'Enable voice alerts';
     orderAudioStatus.textContent = '';
-    if (orderVoiceEnabled) speakOrderAlert('BiLORB cashier order alerts are ready.');
+    if (orderVoiceEnabled) speakOrderAlert('BiLORB order alerts are ready.');
     else window.speechSynthesis.cancel();
   });
+
+  async function pushRegistration() {
+    return navigator.serviceWorker.register('/staff/order-alert-worker.js',{scope:'/staff/'});
+  }
+  function updatePushButton(enabled) {
+    pushEnabled = enabled;
+    pushButton.textContent = enabled ? 'Turn off device alerts' : 'Enable device alerts';
+  }
+  async function disablePushAlerts(unsubscribe = true) {
+    if (!supportsOrderPush) return;
+    const registration = await navigator.serviceWorker.getRegistration('/staff/');
+    const subscription = await registration?.pushManager.getSubscription();
+    if (subscription) {
+      try { if (session) await rpc('unregister_staff_order_push',{push_endpoint:subscription.endpoint}); }
+      finally { if (unsubscribe) await subscription.unsubscribe(); }
+    }
+    updatePushButton(false);
+  }
+  async function restorePushAlerts() {
+    if (!supportsOrderPush) return;
+    if (!orderAlertRoles.includes(staffWorkspace)) { await disablePushAlerts(false); return; }
+    const registration = await navigator.serviceWorker.getRegistration('/staff/');
+    const subscription = await registration?.pushManager.getSubscription();
+    if (subscription && Notification.permission === 'granted') {
+      await rpc('register_staff_order_push',{push_endpoint:subscription.endpoint});
+      updatePushButton(true);
+    }
+  }
+  pushButton.addEventListener('click',async () => {
+    if (!supportsOrderPush || !session) return;
+    pushButton.disabled = true;
+    try {
+      if (pushEnabled) {
+        await disablePushAlerts();
+        orderAudioStatus.textContent = 'Device alerts turned off.';
+        return;
+      }
+      const permission = await Notification.requestPermission();
+      if (permission !== 'granted') throw new Error('Allow notifications in your browser or phone settings to enable device alerts.');
+      const result = await fetch('/api/staff-order-push-dispatch',{cache:'no-store'});
+      if (!result.ok) throw new Error('Device notifications are awaiting server configuration.');
+      const { publicKey } = await result.json();
+      await pushRegistration();
+      const registration = await navigator.serviceWorker.ready;
+      let subscription = await registration.pushManager.getSubscription();
+      if (!subscription) {
+        const key = Uint8Array.from(atob(publicKey.replace(/-/g,'+').replace(/_/g,'/')),character => character.charCodeAt(0));
+        subscription = await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});
+      }
+      await rpc('register_staff_order_push',{push_endpoint:subscription.endpoint});
+      updatePushButton(true);
+      orderAudioStatus.textContent = 'Device alerts enabled. Keep notification sound on in your phone settings.';
+    } catch (error) { orderAudioStatus.textContent = error.message; }
+    finally { pushButton.disabled = false; }
+  });
+
   orderAlert.querySelector('[data-order-alert-open]').addEventListener('click',() => {
     orderAlert.hidden = true;
-    if (session && handlesOrders()) void navigate('Table Orders');
+    if (session && canOpenSection(orderAlertDestination)) void navigate(orderAlertDestination);
   });
-  orderAlert.querySelector('[data-order-alert-dismiss]').addEventListener('click',() => {
-    orderAlert.hidden = true;
-  });
+  orderAlert.querySelector('[data-order-alert-dismiss]').addEventListener('click',() => { orderAlert.hidden = true; });
 
   function stopOrderAlerts() {
     orderAlertRun++;
     clearTimeout(orderAlertTimer);
     seenOrders.clear();
-    orderAlertShift = undefined;
     if (orderVoiceEnabled) window.speechSynthesis.cancel();
     orderVoiceEnabled = false;
     orderAudioButton.textContent = 'Enable voice alerts';
@@ -2229,41 +2286,40 @@ async function staffDashboard() {
     try {
       const shift = await getOpenShift();
       if (!session || run !== orderAlertRun) return;
-      if (shift?.id !== orderAlertShift) {
-        orderAlertShift = shift?.id;
-        seenOrders.clear();
-        orderAlert.hidden = true;
-      }
-      orderAlertSettings.hidden = !(shift && staffWorkspace === 'cashier' && supportsOrderVoice);
+      orderAlertSettings.hidden = !shift;
+      orderAudioButton.hidden = !supportsOrderVoice;
+      pushButton.hidden = !supportsOrderPush;
       if (!shift) return;
-      const [pending,bills] = await Promise.all([
-        rows('table_orders','select=id,table_id&status=eq.pending&order=id.asc'),
-        rows('table_bill_requests','select=id,table_id&handled_at=is.null&order=id.asc').catch(() => [])
-      ]);
+      const notices = await rpc('staff_order_alerts',{});
       if (!session || run !== orderAlertRun) return;
-      const incoming = pending.filter(({ id }) => !seenOrders.has('order:' + id));
-      const billRequests = bills.filter(({ id }) => !seenOrders.has('bill:' + id));
-      if (!incoming.length && !billRequests.length) return;
-      const labels = await rpc('order_table_labels',{});
-      if (!session || run !== orderAlertRun) return;
-      const names = new Map(labels.map(({ id,label }) => [String(id),label]));
-      const listTables = (entries) => new Intl.ListFormat('en',{ type:'conjunction' }).format(
-        [...new Set(entries.map(({ table_id }) => names.get(String(table_id)) || 'table ' + table_id))]);
-      const message = [
-        incoming.length ? (incoming.length === 1 ? 'New order for ' : incoming.length + ' new orders for ') + listTables(incoming) + '.' : '',
-        billRequests.length ? 'Bill requested for ' + listTables(billRequests) + '.' : ''
-      ].filter(Boolean).join(' ');
-      incoming.forEach(({ id }) => seenOrders.add('order:' + id));
-      billRequests.forEach(({ id }) => seenOrders.add('bill:' + id));
+      const fresh = notices.filter(notice => !seenOrders.has(notice.id + ':' + notice.event_count));
+      if (!fresh.length) return;
+      fresh.forEach(notice => seenOrders.add(notice.id + ':' + notice.event_count));
+      const latest = fresh.at(-1);
+      orderAlertDestination = {
+        'orders':'Table Orders','bills':'Bill Requests','kitchen-orders':'Kitchen Orders',
+        'pending-sales':staffWorkspace === 'cashier' ? 'Pending Sales' : 'Pending Bookings',
+        'service-orders':staffWorkspace === 'server' ? 'My Table Orders' : 'Service Orders'
+      }[latest.destination] || 'Dashboard';
+      const message = fresh.length > 1 ? fresh.length + ' order updates. ' + latest.title + '. ' + latest.detail : latest.title + '. ' + latest.detail;
       orderAlert.hidden = false;
       orderAlert.querySelector('[role="status"]').textContent = message;
-      if (staffWorkspace === 'cashier' && orderVoiceEnabled) speakOrderAlert(message);
+      if (orderVoiceEnabled && !document.hidden) speakOrderAlert(message);
     } catch (error) {
-      if (session && run === orderAlertRun) console.warn('Table order alerts are temporarily unavailable.',error.message);
+      if (session && run === orderAlertRun) console.warn('Order alerts are temporarily unavailable.',error.message);
     } finally {
       if (session && run === orderAlertRun) orderAlertTimer = setTimeout(() => checkOrderAlerts(run),8000);
     }
   }
+  function refreshOrderAlerts() {
+    if (!session || !orderAlertRoles.includes(staffWorkspace)) return;
+    clearTimeout(orderAlertTimer);
+    void checkOrderAlerts(++orderAlertRun);
+  }
+  navigator.serviceWorker?.addEventListener('message',event => {
+    if (event.data?.type === 'order-push') refreshOrderAlerts();
+  });
+  document.addEventListener('visibilitychange',() => { if (!document.hidden) refreshOrderAlerts(); });
   const dutyCard = (shift) => '<div class="duty-card"><div><span class="duty-badge' + (shift ? ' is-active' : '') + '">' +
     (shift ? 'On duty' : 'Off duty') + '</span><h3>Current shift</h3><p>' +
     (shift ? 'Checked in at ' + moment.format(new Date(shift.clock_in)) : 'Your shift starts when you check in.') +
@@ -2273,7 +2329,7 @@ async function staffDashboard() {
     if (name === 'clock_out' && !await confirmAction('Check out?', 'This ends your shift.', 'Check out',false)) return;
     const view = current;
     await rpc(name, {});
-    if (session && ['cashier','server'].includes(staffWorkspace)) {
+    if (session && orderAlertRoles.includes(staffWorkspace)) {
       clearTimeout(orderAlertTimer);
       if (name === 'clock_out') {
         orderAlert.hidden = orderAlertSettings.hidden = true;
@@ -7325,7 +7381,8 @@ async function staffDashboard() {
     };
     filterSections();
     notificationBell.start(account.id);
-    if (['cashier','server'].includes(staffWorkspace)) void checkOrderAlerts(orderAlertRun);
+    void restorePushAlerts().catch(() => updatePushButton(false));
+    if (orderAlertRoles.includes(staffWorkspace)) void checkOrderAlerts(orderAlertRun);
     const view = savedSection(history.state);
     history.replaceState(sectionState(view),'');
     await show(view);
@@ -7371,7 +7428,10 @@ async function staffDashboard() {
   });
   switchRole.addEventListener('click',async () => {
     if (!session || !profile) return;
-    if (!await refreshStaffAccess() && session && profile) void enterWorkspace(profile);
+    if (!await refreshStaffAccess() && session && profile) {
+      await disablePushAlerts(false).catch(() => {});
+      void enterWorkspace(profile);
+    }
   });
 
   async function refreshStaffAccess() {
@@ -7437,6 +7497,7 @@ async function staffDashboard() {
           'You will need to sign in again to use the Team Portal.',
         state?.shift ? 'Check out and sign out' : 'Sign out',false)) return;
       if (state?.shift) await rpc('clock_out',{});
+      await disablePushAlerts().catch(() => {});
       const token = await withSessionLock(async () => {
         let auth;
         try { auth = await refreshSession(); }

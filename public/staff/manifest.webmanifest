@@ -1,0 +1,11 @@
+{
+  "name": "BiLORB Team Portal",
+  "short_name": "BiLORB Team",
+  "id": "/staff/",
+  "start_url": "/staff/",
+  "scope": "/staff/",
+  "display": "standalone",
+  "background_color": "#141b1e",
+  "theme_color": "#141b1e",
+  "icons": [{"src":"/bilorb-mark.svg","sizes":"any","type":"image/svg+xml"}]
+}

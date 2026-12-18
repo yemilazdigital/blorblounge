@@ -6,9 +6,11 @@
   <meta name="theme-color" content="#141b1e">
   <title>BiLORB Team Portal</title>
   <link rel="icon" type="image/svg+xml" href="/bilorb-mark.svg">
+  <link rel="manifest" href="/staff/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/bilorb-email-mark.png">
   <link rel="stylesheet" href="/style.css?v=20261211-pos-laptop">
   <link rel="stylesheet" id="staff-styles" href="/staff.css?v=20261218-visible-order-items">
-  <script type="module" src="/app.js?v=20261218-visible-order-items"></script>
+  <script type="module" src="/app.js?v=20261218-order-alerts"></script>
 </head>
 <body data-page="staff">
   <a class="staff-skip" href="#main">Skip to content</a>
@@ -52,14 +54,15 @@
         <p id="staff-status" class="status" role="status"></p>
         <button id="dismiss-staff-toast" type="button" class="button" aria-label="Dismiss message" hidden>×</button>
       </div>
-      <aside id="order-alert-settings" class="order-alert-settings" aria-label="Table order alerts" hidden>
-        <span>Cashier order alerts</span><button type="button" class="button">Enable voice alerts</button>
+      <aside id="order-alert-settings" class="order-alert-settings" aria-label="Order alert settings" hidden>
+        <span>Order alerts</span><button type="button" class="button">Enable voice alerts</button>
+        <button type="button" class="button" data-enable-order-push>Enable device alerts</button>
         <p class="status" role="status"></p>
       </aside>
-      <aside id="incoming-order-alert" class="incoming-order-alert" aria-label="Incoming table orders" hidden>
+      <aside id="incoming-order-alert" class="incoming-order-alert" aria-label="Incoming order alerts" hidden>
         <div role="status" aria-live="polite" aria-atomic="true"></div>
         <div class="incoming-order-actions">
-          <button type="button" class="button" data-order-alert-open>View table orders</button>
+          <button type="button" class="button" data-order-alert-open>View order</button>
           <button type="button" class="button" data-order-alert-dismiss>Dismiss</button>
         </div>
       </aside>
