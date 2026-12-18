@@ -2145,11 +2145,20 @@ async function staffDashboard() {
   let shiftAccessTimer;
   let pendingCounts = {};
   let pendingCountRequest = 0;
+  let pendingCountRevision = 0;
+  const localPendingRevisions = new Map();
+  function publishPendingCount(view,count) {
+    if (!session || !shiftAccess?.allowed || !canOpenSection(view)) return;
+    pendingCounts[view] = Number.isSafeInteger(count) && count > 0 ? count : 0;
+    localPendingRevisions.set(view,++pendingCountRevision);
+    renderPendingCounts();
+  }
   const pendingBadge = view => '<span class="workspace-pending-count" data-pending-count-for="' + text(view) + '" hidden></span>';
   function renderPendingCounts() {
     document.querySelectorAll('[data-pending-count-for]').forEach(badge => {
       const view = badge.dataset.pendingCountFor;
-      const count = Number(pendingCounts[view] || 0);
+      const value = Number(pendingCounts[view] || 0);
+      const count = Number.isSafeInteger(value) && value > 0 ? value : 0;
       badge.hidden = !count || !canOpenSection(view);
       badge.textContent = count || '';
       badge.setAttribute('aria-label',count + (view === 'Messages' ? ' unread' : ' outstanding'));
@@ -2158,6 +2167,7 @@ async function staffDashboard() {
   function resetPendingCounts() {
     pendingCountRequest++;
     pendingCounts = {};
+    localPendingRevisions.clear();
     renderPendingCounts();
   }
   async function refreshPendingCounts() {
@@ -2166,10 +2176,15 @@ async function staffDashboard() {
       return;
     }
     const request = ++pendingCountRequest;
+    const revision = pendingCountRevision;
     try {
       const counts = await rpc('staff_workspace_pending_counts',{});
       if (request !== pendingCountRequest) return;
-      pendingCounts = counts || {};
+      const fresh = counts || {};
+      for (const [view,updated] of localPendingRevisions) {
+        if (updated > revision) fresh[view] = pendingCounts[view];
+      }
+      pendingCounts = fresh;
       renderPendingCounts();
     } catch {
       if (request === pendingCountRequest) resetPendingCounts();
@@ -2647,6 +2662,7 @@ async function staffDashboard() {
 
       function renderQueue() {
         const visibleOrders = tableQueue ? currentOrders.filter(ticket => ticket.bill_state !== 'finalized' && ticket.stage !== 'cancelled') : currentOrders;
+        publishPendingCount(cashier ? 'Service Orders' : 'My Table Orders',visibleOrders.length);
         list.innerHTML = visibleOrders.length ? '<ul class="table-orders-list">' + visibleOrders.map(ticket => {
           const bill = ticket.bill_state === 'finalized' ? 'Paid' : ticket.bill_state === 'pending' ?
             'Awaiting payment · BL-P-' + String(ticket.booking_number).padStart(6,'0') : labels[ticket.stage];
@@ -2859,7 +2875,9 @@ async function staffDashboard() {
         try {
           const orders = await rpc('kitchen_orders',{ history_day:day.value || today });
           if (request !== generation || !session || sequence !== loadSequence) return;
-          const live = orderCards(orders.filter(order => order.payment_state === 'pending').reverse(),'No open food orders.');
+          const liveOrders = orders.filter(order => order.payment_state === 'pending');
+          publishPendingCount('Kitchen Orders',liveOrders.length);
+          const live = orderCards(liveOrders.reverse(),'No open food orders.');
           const history = orderCards(orders.filter(order => order.payment_state !== 'pending'),'No completed food orders on this date.');
           if (liveMarkup !== live) {
             liveMarkup = live;
@@ -3010,6 +3028,8 @@ async function staffDashboard() {
       const request = generation;
       const catalog = await rpc('kitchen_catalog',{});
       if (request !== generation || !session) return;
+      publishPendingCount('Kitchen Stock',catalog.stock.filter(item => Number(item.quantity) === 0 ||
+        Number(item.quantity) > 0 && item.needs_restock).length);
       const today = localDay();
       const stockOptions = catalog.stock.map(item => option(item.id,item.name + ' (' + item.unit + ')'));
       const plates = catalog.stock.filter(item => /^(plates?|portions?|servings?)$/i.test(item.unit.trim()));
@@ -3199,6 +3219,8 @@ async function staffDashboard() {
       const kitchenStates = new Map(kitchenProgress.map(item => [String(item.order_id),item.stage]));
       const names = new Map(labels.map(({ id,label }) => [String(id),label]));
       const orderCount = open.filter((order) => order.status === 'pending').length;
+      publishPendingCount('Table Orders',open.length);
+      publishPendingCount('Bill Requests',bills.length);
       const queue = [...open].sort((first,second) => (first.status === 'accepted') - (second.status === 'accepted') ||
         Date.parse(first.created_at) - Date.parse(second.created_at));
       panel.innerHTML = '<div class="table-orders-heading"><div><h2>' + text(orderPage) + '</h2>' +
@@ -3580,6 +3602,7 @@ async function staffDashboard() {
           card.dataset.pendingCard,Array.from(card.querySelectorAll('[data-checkout-fields] :is(input,select)'),
             field => [field.name,field.value])
         ]));
+        publishPendingCount(waitstaff ? 'Pending Bookings' : 'Pending Sales',currentPending.length);
         queueCount.textContent = cashier ? currentPending.length + ' of 20 pending sales' :
           currentPending.length + (currentPending.length === 1 ? ' pending booking' : ' pending bookings');
         queue.innerHTML = currentPending.length ? '<ul class="sales-list">' + currentPending.map(draft => {
@@ -3649,6 +3672,7 @@ async function staffDashboard() {
             refreshCashierChoices()
           ]);
           if (request !== generation || !session) return;
+          publishPendingCount(waitstaff ? 'Pending Bookings' : 'Pending Sales',updated.length);
           if (JSON.stringify(currentPending) !== JSON.stringify(updated) &&
               !queue?.querySelector('[data-checkout-fields]:focus-within')) {
             currentPending = updated;
@@ -4202,6 +4226,7 @@ async function staffDashboard() {
         historyStart.toISOString().slice(0,10) + ')&order=visit_date.desc,visit_time.asc,id.asc');
       let list = await fetchReservations();
       if (request !== generation || !session) return;
+      publishPendingCount('Reservations',list.filter(entry => entry.status === 'pending').length);
       const names = { pending:'Pending',confirmed:'Confirmed',declined:'Declined',cancelled:'Cancelled' };
       const inSection = entry => reservationPage === 'Reservations' ? entry.status === 'pending' :
         reservationPage === 'Confirmed Reservations' ? entry.status === 'confirmed' && entry.visit_date >= today :
@@ -4292,6 +4317,7 @@ async function staffDashboard() {
             const fresh = await fetchReservations();
             if (request !== generation || !session) return;
             list = fresh;
+            publishPendingCount('Reservations',list.filter(entry => entry.status === 'pending').length);
             render(false);
             status.textContent = 'Reservations refreshed.';
           } finally { refreshing = false; }
@@ -4483,6 +4509,7 @@ async function staffDashboard() {
       }
       const outCount = stock.filter((item) => Number(item.quantity) === 0).length;
       const lowCount = stock.filter((item) => Number(item.quantity) > 0 && item.needs_restock).length;
+      publishPendingCount('Stock Alerts',lowCount + outCount);
       const stockOptions = stock.map(({ id,name,unit }) => option(id,name + ' (' + unit + ')'));
       const plateStock = stock.filter(item => /^(plates?|portions?|servings?)$/i.test(item.unit.trim()));
       const quantityFormat = new Intl.NumberFormat('en-NG',{maximumFractionDigits:3});
@@ -4858,15 +4885,18 @@ async function staffDashboard() {
       const next = new Date(currentMonth + '-01T00:00:00Z');
       next.setUTCMonth(next.getUTCMonth() + 1);
       const nextMonth = next.toISOString().slice(0,7);
-      const [summary, entries, shortfallStock, shortfalls, initialMonth, banks] = await Promise.all([
+      const [summary, entries, shortfallStock, shortfalls, initialMonth, banks, outstandingPay] = await Promise.all([
         rpc('payroll_summary',{ target:person.id }),
         rows('payroll_entries','staff_id=eq.' + encodeURIComponent(person.id) + '&' + recent()),
         managerCan('shortfalls') ? rpc('payroll_shortfall_stock',{}) : [],
         managerCan('shortfalls') ? rpc('payroll_stock_shortfalls',{}) : [],
         rpc('staff_payroll_month',{ target:person.id,period:selectedMonth + '-01' }),
-        canPaySelected ? rpc('staff_payment_account',{ target:person.id }) : []
+        canPaySelected ? rpc('staff_payment_account',{ target:person.id }) : [],
+        rows('payroll_entries','select=id,pay_month,amount,created_at&staff_id=eq.' + encodeURIComponent(profile.id) +
+          '&kind=eq.payment&acknowledged_at=is.null&order=pay_month.desc,id.desc')
       ]);
       if (request !== generation || !session) return;
+      publishPendingCount('Payroll',outstandingPay.length);
       const entryLabels = { salary:'Base pay set', bonus:'Weekly bonus', debt:'Shortfall or missing goods',
         repayment:'Debt repayment', payment:'Pay recorded' };
       const amount = (label) => input(label,'value','type="number" inputmode="decimal" min="0.01" max="9999999999.99" step="0.01" required');
@@ -4893,6 +4923,11 @@ async function staffDashboard() {
         (managesPayments ? '<div class="payroll-person">' + dropdown('Staff member','payroll-staff',people.map(({ id,name,role }) =>
           option(id,name + ' · ' + (jobWorkspaces[role]?.label || role)))) + '</div>' : '') +
         workspaceLinks(['Payroll','Salary Payments','Pay Adjustments','Payroll Shortfalls','Shortfall History','Payroll History','Payment Details'].filter(view => view !== payrollPage)) +
+        (outstandingPay.length ? '<section class="payroll-section" aria-labelledby="payroll-pending-title"><h3 id="payroll-pending-title">My salary payments awaiting acknowledgment</h3>' +
+          '<ul class="payroll-history" id="outstanding-pay-list">' + outstandingPay.map(entry => '<li><div class="payroll-entry-heading"><div><strong>' +
+            text(entry.pay_month?.slice(0,7) || 'Salary payment') + '</strong><p>' + text(moment.format(new Date(entry.created_at))) +
+            '</p></div><strong>' + text(money.format(entry.amount)) + '</strong></div>' +
+            action('acknowledge-salary','Acknowledge receipt',record(entry.id)) + '</li>').join('') + '</ul></section>' : '') +
         '<section class="payroll-section" aria-labelledby="payroll-month-title"><h3 id="payroll-month-title">Monthly salary</h3>' +
         input('Payroll month','salary_month','type="month" min="2000-01" max="' + nextMonth + '" required') +
         '<div id="salary-month-summary" aria-live="polite"></div></section>' +
@@ -4947,7 +4982,7 @@ async function staffDashboard() {
             action('acknowledge-salary','Acknowledge receipt',record(entry.id)) : '') + '</li>').join('') +
           '</ul>' : '<p class="payroll-empty">No payroll entries yet.</p>') + '</section></div>';
       const sections = {
-        Payroll:['payroll-month-title','payroll-summary-title'],
+        Payroll:['payroll-pending-title','payroll-month-title','payroll-summary-title'],
         'Salary Payments':['payroll-month-title','payroll-payment-title','payroll-summary-title'],
         'Pay Adjustments':['payroll-summary-title','payroll-manage-title'],
         'Payroll Shortfalls':['payroll-shortfall-title'],
@@ -5006,7 +5041,8 @@ async function staffDashboard() {
           (!paid ? '<p>' + text(month.days_earned) + ' of ' + text(month.days_in_month) +
             ' calendar days accrued. Salary is calculated using Ibadan time.</p>' : '') +
           (current && paid ? '<p>Next payroll month · <strong>Pending</strong> · ' + text(asMonth(nextMonth + '-01')) + '</p>' : '') +
-          (paid && !month.acknowledged_at && person.id === profile.id ?
+          (paid && !month.acknowledged_at && person.id === profile.id &&
+            (payrollPage !== 'Payroll' || !outstandingPay.some(entry => String(entry.id) === String(month.payment_id))) ?
             action('acknowledge-salary','Acknowledge receipt',record(month.payment_id)) : '');
         if (!paymentEditor) return;
         paymentEditor.innerHTML = !paid && !future && Number(month.monthly_base) > 0 && bankAccount ?
@@ -5062,12 +5098,15 @@ async function staffDashboard() {
           if (changed) renderSalaryMonth(viewedMonth);
           return;
         }
-        if (operation !== 'acknowledge-salary' || person.id !== profile.id) return;
+        if (operation !== 'acknowledge-salary' || (person.id !== profile.id &&
+          !outstandingPay.some(entry => String(entry.id) === id))) return;
         if (!await confirmAction('Are you sure?','Confirm that you received this salary payment.','Acknowledge receipt',false)) return;
         if (request !== generation || !session) return;
         await rpc('acknowledge_staff_salary_payment',{ payment_id:id });
         if (request === generation && session) await show(payrollPage,'Salary payment acknowledged.');
       });
+      const outstandingList = select('#outstanding-pay-list');
+      if (outstandingList) addListSearch(outstandingList,outstandingList.children,'Search outstanding salary payments');
       const history = panel.querySelector('[aria-labelledby="payroll-history-title"] .payroll-history');
       const shortfallHistory = select('#stock-shortfall-history');
       addListSearch(shortfallHistory,shortfallHistory?.children,'Search stock shortfalls');
@@ -5734,6 +5773,7 @@ async function staffDashboard() {
           try {
             const counts = await rpc('inventory_counts_report',{});
             if (request !== generation || !session) return;
+            publishPendingCount('Stock Counts',counts.filter(count => count.status === 'pending').length);
             countHistory.innerHTML = counts.length ? counts.map(count => '<details class="count-review"><summary>' +
               text(dateText(count.business_day) + ' · ' + ({pending:'Awaiting review',applied:'Applied',discarded:'Discarded'}[count.status]) +
                 ' · ' + count.submitted_by) + '</summary><p>Submitted ' + text(moment.format(new Date(count.submitted_at))) +
@@ -6013,6 +6053,7 @@ async function staffDashboard() {
       const request = generation;
       const emails = await rpc('staff_email_delivery_log',{});
       if (request !== generation || !session) return;
+      publishPendingCount('Email Delivery',emails.filter(email => ['queued','retrying','delivery_delayed'].includes(email.delivery_status)).length);
       const labels = {
         queued:'Queued', retrying:'Retry queued', sent:'Sent to Resend', delivered:'Delivered',
         delivery_delayed:'Delivery delayed', bounced:'Bounced', failed:'Failed',
