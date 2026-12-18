@@ -150,7 +150,7 @@ function paginateRenderedRecords(container,label,selector) {
     const shown = new Set(visible);
     records().forEach(item => { item.hidden = !shown.has(item); });
   });
-  return (reset = false) => update(records(),{ reset });
+  return (reset = false, matches = () => true) => update(records().filter(matches),{ reset });
 }
 
 async function api(path, { method = 'GET', body, token, signal, prefer, cache } = {}) {
@@ -3424,7 +3424,8 @@ async function staffDashboard() {
         (pendingQueue ? '<section class="sales-history pending-sale-section" aria-labelledby="pending-sales-heading">' +
           '<div class="sales-history-heading"><h3 id="pending-sales-heading">' + (waitstaff ? 'Awaiting payment' : 'Pending sales') +
           '</h3>' + action('refresh-pending-sales','Refresh queue') + '</div>' +
-          '<p id="pending-sales-count" role="status"></p><div id="pending-sales-list"></div>' +
+          input('Search pending orders','pending_order_search','type="search" placeholder="Booking number, item or waitstaff name" autocomplete="off"') +
+          '<p id="pending-sales-count" role="status"></p><p id="pending-search-results" role="status" hidden></p><div id="pending-sales-list"></div>' +
           '</section>' : '') +
         (hasEditor ? '<div class="sale-entry">' + form('sale','<p id="sale-booking-source" class="sale-booking-source" hidden></p>' +
         '<fieldset class="sale-items sale-payment"><legend id="sale-editor-title">' + (waitstaff ? 'Booking details' : 'Sale details') +
@@ -3510,11 +3511,23 @@ async function staffDashboard() {
       let cashierChoices = onDuty;
       const queue = select('#pending-sales-list');
       const queueCount = select('#pending-sales-count');
+      const pendingSearch = panel.querySelector('[name="pending_order_search"]');
+      const pendingSearchResults = select('#pending-search-results');
       const updatePendingPage = paginateRenderedRecords(queue,waitstaff ? 'Pending bookings' : 'Pending sales','[data-pending-card]');
       const cashierPicker = panel.querySelector('[name="assigned_cashier"]');
       let refreshingPending = false;
       let cashierChoiceRequest = 0;
       let showCashierEligibility = () => {};
+      function filterPendingSales(reset = false) {
+        if (!queue || !pendingSearch) return;
+        const query = pendingSearch.value.trim();
+        const matches = card => matchesSearch(card.dataset.searchText,query);
+        const count = Array.from(queue.querySelectorAll('[data-pending-card]')).filter(matches).length;
+        updatePendingPage(reset,matches);
+        pendingSearchResults.hidden = !query;
+        pendingSearchResults.textContent = count ? count + (count === 1 ? ' matching booking' : ' matching bookings') : 'No pending bookings match your search.';
+      }
+      pendingSearch?.addEventListener('input',() => filterPendingSales(true));
       function renderPendingSales() {
         if (!queue) return;
         const draftedPayments = new Map(Array.from(queue.querySelectorAll('[data-pending-card]'),card => [
@@ -3526,8 +3539,10 @@ async function staffDashboard() {
         queue.innerHTML = currentPending.length ? '<ul class="sales-list">' + currentPending.map(draft => {
           const customerOrder = draft.booked_role === 'server';
           const quote = checkoutTotals(checkoutSettings,draft.items);
+          const searchText = [bookingRef(draft.booking_number),draft.booking_number,'#' + draft.booking_number,
+            draft.booked_by_name,draft.server_name,...draft.items.map(item => item.name)].filter(Boolean).join(' ');
           return '<li class="sales-record" data-pending-card="' + text(draft.id) +
-          '"><div class="sales-record-top"><div><strong>' +
+          '" data-search-text="' + text(searchText) + '"><div class="sales-record-top"><div><strong>' +
           (customerOrder ? 'Customer order ' : 'Parked sale ') + text(bookingRef(draft.booking_number)) +
           '</strong><p>' + text(moment.format(new Date(draft.updated_at))) + '</p></div><strong>' +
           text(money.format(quote.total)) + '</strong></div><dl class="sales-record-staff"><div><dt>' +
@@ -3557,7 +3572,7 @@ async function staffDashboard() {
           }
           syncPaymentFields(fields);
         }
-        updatePendingPage();
+        filterPendingSales();
       }
       function updateCashierPicker() {
         if (!cashierPicker) return;
