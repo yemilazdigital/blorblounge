@@ -2215,3 +2215,7 @@
 .table-order-section[hidden], .table-order-counts[hidden], .staff-message-mailbox[hidden],
 .staff-message-compose[hidden], .staff-email-test[hidden], .staff-email-history[hidden],
 .staff-gallery-upload[hidden], .staff-gallery-library[hidden] { display: none; }
+
+@media (min-width: 1100px) {
+  .staff-shortcut-buttons { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}

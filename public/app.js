@@ -1274,27 +1274,39 @@ const quickActionDestinations = {
   accounts:['Staff accounts','Staff Accounts'],
   reports:['Business reports','Business Reports'],
   close:['Day close','Day Close'],
-  purchases:['Supplier purchases','Purchases & Suppliers'],
+  purchases:['Inventory purchases','Inventory Purchases'],
   counts:['Stock counts','Stock Counts'],
-  reservations:['Reservations','Reservations'],
+  reservations:['Reservation requests','Reservations'],
+  stockAlerts:['Stock alerts','Stock Alerts'],
+  teamAttendance:['Team attendance','Team Attendance'],
+  salaryPayments:['Salary payments','Salary Payments'],
   sale:['Record sale','Sales','sale'],
   pending:['Pending sales','Pending Sales','pending-sales-heading'],
   saleHistory:['Sales history','Sales History'],
   book:['Book customer order','Sales','sale'],
   serviceOrders:['Take a table order','Service Orders','service-order'],
   tableBills:['Table bills','Service Orders'],
-  bookings:['Pending bookings','Pending Bookings'],
+  bookings:['Pending bookings','Pending Bookings',
+    'pending-sales-heading'],
   myTableOrders:['My table orders','My Table Orders'],
+  myTransactions:['My transactions','My Transactions'],
   orders:['Table orders','Table Orders'],
+  billRequests:['Bill requests','Bill Requests','bill-requests'],
   attendance:['Check in or out','Attendance'],
-  messages:['Messages','Messages'],
+  attendanceHistory:['My shift history','Attendance History'],
+  messages:['Message inbox','Messages'],
+  newMessage:['New message','New Message'],
   pay:['My pay','Payroll'],
+  paymentDetails:['Payment details','Payment Details'],
   work:['Work log','Work Log','job-log'],
+  workHistory:['Work history','Work History'],
   kitchen:['Kitchen log','Work Log','job-log'],
   kitchenOrders:['Kitchen orders','Kitchen Orders'],
+  kitchenHistory:['Kitchen order history','Kitchen Order History'],
   foodTransactions:['Food transactions','Food Transactions','kitchen-transaction-filters'],
-  kitchenStock:['Kitchen stock','Kitchen Stock','chef-add-stock'],
-  foodMenu:['Food menu','Food Menu','chef-food'],
+  kitchenStock:['Kitchen stock','Kitchen Stock'],
+  kitchenStockHistory:['Kitchen stock history','Kitchen Stock History'],
+  foodMenu:['Food menu','Food Menu'],
   bar:['Bar log','Work Log','job-log'],
   patrol:['Patrol & incidents','Work Log','job-log'],
   trips:['Trip log','Work Log','job-log'],
@@ -1303,21 +1315,29 @@ const quickActionDestinations = {
 
 function workspaceQuickActions(role, canOpen) {
   const priorities = {
-    admin:['addMenu','addStock','accounts','reports'],
-    deputy_administrator:['addMenu','addStock','close','accounts'],
-    manager:['addMenu','addStock','reports','close','purchases','counts','reservations','orders','accounts'],
-    cashier:['sale','pending','tableBills','saleHistory'],
-    server:['serviceOrders','myTableOrders','book','bookings'],
-    staff:['attendance','reservations','orders','work'],
-    cook:['kitchen','attendance','messages','pay'],
-    chef:['kitchenOrders','foodTransactions','kitchenStock','foodMenu'],
-    bartender:['bar','attendance','messages','pay'],
-    security:['patrol','attendance','messages','pay'],
-    driver:['trips','attendance','messages','pay'],
-    snooker_attendant:['snooker','attendance','messages','pay']
+    admin:['addMenu','addStock','accounts','reports','close','salaryPayments','stockAlerts','attendance'],
+    deputy_administrator:['accounts','addMenu','addStock','close','salaryPayments','reports','teamAttendance','attendance'],
+    manager:['reports','close','addStock','purchases','counts','teamAttendance','stockAlerts','attendance'],
+    cashier:['sale','pending','tableBills','saleHistory','orders','billRequests','attendance','messages'],
+    server:['serviceOrders','myTableOrders','book','bookings','myTransactions','orders','attendance','messages'],
+    staff:['attendance','reservations','orders','billRequests','work','messages','pay'],
+    cook:['kitchen','attendance','messages','workHistory','pay','newMessage'],
+    chef:['kitchenOrders','kitchenHistory','foodTransactions','kitchenStock','foodMenu','attendance','kitchenStockHistory','attendanceHistory'],
+    bartender:['bar','attendance','messages','workHistory','pay','newMessage'],
+    security:['patrol','attendance','messages','workHistory','pay','newMessage'],
+    driver:['trips','attendance','messages','workHistory','pay','newMessage'],
+    snooker_attendant:['snooker','attendance','messages','workHistory','pay','newMessage']
   };
-  return [...new Set([...(priorities[role] ?? []),'attendance','messages','work','pay'])]
-    .filter(key => canOpen(quickActionDestinations[key][1])).slice(0,4);
+  const limit = Math.max(6,priorities[role]?.length || 6);
+  const candidates = [...(priorities[role] ?? []),'attendance','messages','work','pay',
+    'attendanceHistory','newMessage','paymentDetails','saleHistory','reservations','orders','accounts'];
+  const destinations = new Set();
+  return candidates.filter(key => {
+    const [,view] = quickActionDestinations[key];
+    if (!canOpen(view) || destinations.has(view)) return false;
+    destinations.add(view);
+    return true;
+  }).slice(0,limit);
 }
 
 function createStaffNotificationBell(openDestination) {
@@ -1619,7 +1639,7 @@ async function staffDashboard() {
     if (notice.destination === 'orders' || notice.destination === 'bills') orderQueueFilter = '';
     const destination = {
       payroll:['Payroll'], menu:[admin() || managerCan('menu') ? 'Menu Management' :
-        handlesSales() ? 'Sales' : handlesOrders() ? 'Table Orders' : 'Dashboard'],
+        staffWorkspace === 'cashier' || staffWorkspace === 'server' ? 'Sales' : handlesSales() ? 'Sales History' : handlesOrders() ? 'Table Orders' : 'Dashboard'],
       'pending-sales':[staffWorkspace === 'cashier' ? 'Pending Sales' : staffWorkspace === 'server' ? 'Pending Bookings' : 'Dashboard','pending-sales-heading'],
       dashboard:['Dashboard'], stock:[notice.kind === 'stock-received' && managerCan('inventory_purchases') ?
         'Purchases & Suppliers' : 'Stock Management'], orders:['Table Orders'], bills:['Bill Requests','bill-requests'],
@@ -2156,8 +2176,8 @@ async function staffDashboard() {
         getOpenShift(),
         managerCan('stock') ? rows('inventory','select=id,name,quantity,unit&or=(needs_restock.eq.true,quantity.eq.0)&archived_at=is.null&order=quantity,id&limit=5').catch(() => []) : [],
         handlesOrders() ? rows('table_orders','select=id,table_id&status=eq.pending&order=id&limit=5').catch(() => []) : [],
-        handlesReservations() ? rows('reservations','select=id,guest_name,visit_date,visit_time,status&status=in.(pending,confirmed)&visit_date=gte.' +
-          today + '&order=visit_date,visit_time,id&limit=5').catch(() => []) : []
+        handlesReservations() ? rows('reservations','select=id,guest_name,visit_date,visit_time,status&or=(status.eq.pending,and(status.eq.confirmed,visit_date.gte.' +
+          today + '))&order=visit_date,visit_time,id&limit=5').catch(() => []) : []
       ]);
       const tables = newOrders.length ? await rpc('order_table_labels',{}).catch(() => []) : [];
       if (request !== generation || !session) return;
@@ -2170,16 +2190,26 @@ async function staffDashboard() {
         ...restock.map(({ id,name,quantity,unit }) => ['Stock Management',id,name,quantity + ' ' + unit + ' remaining'])
       ];
       const shortcuts = [['Attendance History','View shifts','Review check-in and check-out history.']];
+      if (staffWorkspace === 'chef') shortcuts.unshift(['Kitchen Orders','Kitchen orders','Review live food orders.'],
+        ['Kitchen Order History','Kitchen order history','Review completed food orders by date.'],
+        ['Food Transactions','Food transactions','Review food-only sales by date and item.'],
+        ['Kitchen Stock','Kitchen stock','Manage food ingredients and prepared stock.'],
+        ['Food Menu','Food menu','Manage dishes and recipes.']);
       if (handlesOrders()) shortcuts.push(['Table Orders','Table orders','Review orders sent from table QR codes.']);
-      shortcuts.push(['Messages','Staff messages','Send private updates to selected coworkers.']);
+      shortcuts.push(['Messages','Message inbox','Read and reply to staff messages.'],
+        ['New Message','New message','Send private updates to selected coworkers.']);
       if (canOpenSales()) shortcuts.unshift(staffWorkspace === 'server' ?
         ['Sales','Book customer order','Send a customer’s order to a cashier on shift.'] :
         [staffWorkspace === 'cashier' ? 'Sales' : 'Sales History',staffWorkspace === 'cashier' ? 'Record a sale' : 'Review sales',
           staffWorkspace === 'cashier' ? 'Park a sale, record payment, or print a receipt.' : 'Review recorded sales and receipts.']);
-      if (handlesReservations()) shortcuts.push(['Reservations','Table reservations','Review booking requests and upcoming visits.']);
-      if (job().entries) shortcuts.unshift(['Work Log','Open work log',job().guidance || 'Record a shift update, issue, or handover.']);
+      if (handlesReservations()) shortcuts.push(['Reservations','Reservation requests','Review new booking requests.'],
+        ['Confirmed Reservations','Confirmed reservations','Review upcoming guest visits.']);
+      if (staffWorkspace === 'cashier') shortcuts.unshift(['Pending Sales','Pending sales','Resume unpaid sales.'],['Service Orders','Table bills','Review bills awaiting checkout.']);
+      if (staffWorkspace === 'server') shortcuts.unshift(['Service Orders','Take a table order','Send food to the kitchen.'],['My Table Orders','My table orders','Track kitchen preparation and service.'],['Pending Bookings','Pending bookings','Review orders awaiting payment.'],['My Transactions','My transactions','Review completed customer sales.']);
+      if (job().entries && staffWorkspace !== 'chef') shortcuts.unshift(['Work Log','Open work log',job().guidance || 'Record a shift update, issue, or handover.']);
       const account = [['Change password','Change password','Update your Team Portal sign-in.']];
-      if (!admin()) account.unshift(['Payroll','My pay','View your pay, adjustments and payments.']);
+      if (canOpenSection('Payroll')) account.unshift(['Payroll','My pay','View your pay, adjustments and payments.'],
+        ['Payment Details','Payment details','Update your salary payment bank details.']);
       const management = [
         ['Stock Management','Manage stock','Check quantities and record stock movements.'],
         ['Team Updates','Review team updates','See reports and handovers submitted by the team.'],
@@ -2187,7 +2217,8 @@ async function staffDashboard() {
         ['Business Reports','Business reports','Review sales, profit and staff activity.'],
         ['Staff Accounts','Staff accounts','Edit staff details and manage account access.']
       ].filter(([view]) => canOpenSection(view));
-      if (admin()) management.push(['Payroll','Staff payroll','Set base pay, record bonuses and review staff balances.']);
+      if (managerCan('payroll_payments')) management.push(['Salary Payments','Salary payments','Review bank details and record staff payments.']);
+      if (admin()) management.push(['Pay Adjustments','Pay adjustments','Set base pay and record bonuses or deductions.']);
       const shortcutGroup = (heading,links,featured = false) =>
         '<section class="team-shortcut-group"><h3 class="team-shortcuts-title">' + text(heading) +
         '</h3><div class="team-shortcuts">' + links.map(([view,title,description],index) =>
@@ -2205,9 +2236,9 @@ async function staffDashboard() {
             '" data-id="' + text(id) + '"><span class="team-shortcut-copy"><strong>' + text(title) + '</strong><span>' +
             text(description) + '</span></span><span class="team-shortcut-arrow" aria-hidden="true">→</span></button>'
           ).join('') + '</div></section>' : '') +
-        shortcutGroup('Daily work',shortcuts,true) +
+        shortcutGroup('Daily work',shortcuts.filter(([view]) => canOpenSection(view)),true) +
         (management.length ? shortcutGroup('Management',management) : '') +
-        shortcutGroup('My account',account) + '</div>';
+        shortcutGroup('My account',account.filter(([view]) => canOpenSection(view))) + '</div>';
       onActions(async (data) => {
         if (data.action === 'attention') {
           if (data.view === 'Stock Management') inventoryFilter = 'all';
@@ -6830,7 +6861,7 @@ async function staffDashboard() {
       if (canOpenSection(state.staffSection)) return state.staffSection;
       if (state.staffSection === 'Sales' && canOpenSection('Sales History')) return 'Sales History';
     }
-    return staffWorkspace === 'chef' ? 'Kitchen Orders' : 'Dashboard';
+    return 'Dashboard';
   };
   const sectionState = (view) => ({ ...history.state, staffAccount:session.user.id, staffWorkspace, staffSection:view });
 
@@ -6848,7 +6879,8 @@ async function staffDashboard() {
     const request = generation + 1;
     await show(view);
     if (!session || request !== generation || navigation !== navigationRequest) return;
-    const target = formId && panel.querySelector('#' + formId);
+    const candidate = formId && panel.querySelector('#' + formId);
+    const target = candidate && !candidate.closest('[hidden]') ? candidate : null;
     if (target) {
       for (let disclosure = target.closest('details'); disclosure; disclosure = disclosure.parentElement.closest('details')) {
         disclosure.open = true;
@@ -6923,27 +6955,31 @@ async function staffDashboard() {
     chefFooter.onclick = () => void navigate('Food Menu');
     const hasAny = (...permissions) => permissions.some(managerCan);
     const groups = staffWorkspace === 'chef' ? [
+      ['Overview',[['Dashboard',true]]],
       ['Kitchen',[['Kitchen Orders',true],['Kitchen Order History',true],['Food Transactions',true],['Kitchen Stock',true],['Kitchen Stock History',true],['Food Menu',true]]],
       ['Shift',[['Attendance',true],['Attendance History',true]]],
       ['My account',[['Change password',true]]]
     ] : [
       ['Overview',[['Dashboard',true]]],
-      ['Guest service',[
+      ['Sales & service',[
         ['Sales',['cashier','server'].includes(staffWorkspace)],
         ['Service Orders',['server','cashier'].includes(staffWorkspace)],
         ['My Table Orders',staffWorkspace === 'server'],
         ['Pending Bookings',staffWorkspace === 'server'],
         ['Pending Sales',staffWorkspace === 'cashier'],
-        ['Table Orders',handlesOrders()], ['Bill Requests',handlesOrders()], ['Table Order History',handlesOrders()],
-        ['Reservations',handlesReservations()], ['Confirmed Reservations',handlesReservations()], ['Reservation History',handlesReservations()],
-        ['Table Setup',managerCan('orders')], ['Add Dining Table',managerCan('orders')], ['Waitstaff Roster',managerCan('roster')]
+        ['Sales History',handlesSales()], ['My Transactions',staffWorkspace === 'server']
       ]],
+      ['Table orders',[
+        ['Table Orders',handlesOrders()], ['Bill Requests',handlesOrders()], ['Table Order History',handlesOrders()],
+        ['Table Setup',managerCan('orders')], ['Add Dining Table',managerCan('orders')]
+      ]],
+      ['Reservations',[['Reservations',handlesReservations()], ['Confirmed Reservations',handlesReservations()], ['Reservation History',handlesReservations()]]],
       ['Attendance',[
         ['Attendance',true], ['Attendance History',true], ['Team Attendance',managerCan('attendance')]
       ]],
       ['Team',[
         ['Messages',true], ['Sent Messages',true], ['New Message',true], ['Work Log',Boolean(job().entries)], ['Work History',Boolean(job().entries)],
-        ['Team Updates',managerCan('team')]
+        ['Team Updates',managerCan('team')], ['Waitstaff Roster',managerCan('roster')]
       ]],
       ['Payroll',[
         ['Payroll',true], ['Salary Payments',managerCan('payroll_payments')], ['Pay Adjustments',admin()],
@@ -6969,8 +7005,6 @@ async function staffDashboard() {
       ['Reports',[
         ['Business Reports',hasAny('reports','daily_profit','stock_losses')],
         ['Daily Profit',managerCan('daily_profit')], ['Stock Loss Reports',managerCan('stock_losses')],
-        ['My Transactions',staffWorkspace === 'server'],
-        ['Sales History',handlesSales()],
         ['Menu Transactions',staffWorkspace !== 'server' && (canOpenSales() || managerCan('reports'))]
       ]],
       ['Menu',[
@@ -7024,7 +7058,12 @@ async function staffDashboard() {
       'Manager Permissions':'grant revoke manager permissions individual access', 'Deputy Access':'grant revoke deputy administrator seat',
       'Salary Payments':'staff salary pay bank account mark paid', 'Pay Adjustments':'base salary bonus debt repayment',
       'Payroll Shortfalls':'record missing stock payroll charge', 'Shortfall History':'missing stock payroll charge records history', 'Payroll History':'payroll entries salary payment acknowledgment',
-      Messages:'inbox send reply private team communication',
+      Messages:'inbox received read reply private team communication',
+      'Sent Messages':'outgoing sent message communication history', 'New Message':'compose send write message coworker',
+      'Bill Requests':'guest requested bill payment table QR', 'Table Order History':'closed served cancelled table orders',
+      'Confirmed Reservations':'confirmed upcoming visit today bookings', 'Reservation History':'past declined cancelled bookings',
+      'Add Dining Table':'create register new restaurant table QR', 'Add Gallery Photo':'upload add photo caption',
+      'Test Email':'send test email resend delivery', 'Kitchen Order History':'completed served cancelled food orders date',
       Sales:'record payment till pending sales book receipt park checkout cashier waitstaff', Reservations:'booking table guest', 'Work Log':'handover shift notes',
       'Table Orders':'guest orders waitstaff service bills mark ready serve',
       'Table Setup':'dining tables QR code scan print download enable disable',
@@ -7066,7 +7105,7 @@ async function staffDashboard() {
         let groupCount = 0;
         for (const tab of group.querySelectorAll('[data-view]')) {
           const view = tab.dataset.view;
-          tab.hidden = !matchesSearch(view + ' ' + tasks[view],query);
+          tab.hidden = !matchesSearch([tab.textContent,view,tasks[view] || '',group.querySelector('p').textContent].join(' '),query);
           if (!tab.hidden) groupCount++;
         }
         group.hidden = groupCount === 0;
