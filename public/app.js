@@ -2302,84 +2302,219 @@ async function staffDashboard() {
   let orderAlertTimer;
   let orderAlertRun = 0;
   let orderVoiceEnabled = false;
+  let orderVoiceRetry = '';
+  const voicePreferences = new Map();
+  const voicePreferenceKey = accountId => 'bilorb:staff-voice-alerts:' + config.url + ':' + accountId;
   let orderAlertDestination = 'Table Orders';
   let pushEnabled = false;
+  let pushConnected = false;
+  let pushTask = Promise.resolve();
+  const pushPreferences = new Map();
+  const pushPreferenceKey = accountId => 'bilorb:staff-device-alerts:' + config.url + ':' + accountId;
+  const pushOwnerKey = 'bilorb:staff-device-alert-owner:' + config.url;
   const seenOrders = new Set();
 
+  function updateVoiceButton() {
+    orderAudioButton.textContent = orderVoiceEnabled ? 'Mute voice alerts' : 'Enable voice alerts';
+    orderAudioButton.setAttribute('aria-pressed',String(orderVoiceEnabled));
+  }
+
+  function restoreOrderVoice(accountId) {
+    let saved = voicePreferences.get(accountId) ?? false;
+    try {
+      const stored = localStorage.getItem(voicePreferenceKey(accountId));
+      if (stored !== null) saved = stored === 'enabled';
+    } catch { /* The tab can retain the preference even when storage is unavailable. */ }
+    orderVoiceEnabled = supportsOrderVoice && saved;
+    orderVoiceRetry = '';
+    updateVoiceButton();
+  }
+
   function speakOrderAlert(message) {
+    if (!supportsOrderVoice || !orderVoiceEnabled || !session) return;
+    const accountId = session.user.id;
+    const run = orderAlertRun;
     const utterance = new SpeechSynthesisUtterance(message);
     utterance.lang = 'en-NG';
     utterance.rate = .95;
-    utterance.onerror = ({ error }) => {
-      if (error === 'canceled' || error === 'interrupted' || !orderVoiceEnabled) return;
-      orderVoiceEnabled = false;
-      orderAudioButton.textContent = 'Enable voice alerts';
-      orderAudioStatus.textContent = 'Voice playback is unavailable. Device alerts can still be enabled.';
+    const stillActive = () => session?.user.id === accountId && run === orderAlertRun && orderVoiceEnabled;
+    const resumePrompt = 'Voice alerts are enabled. Tap a portal control to resume sound.';
+    const unavailablePrompt = 'Voice alerts remain enabled. Speech playback is temporarily unavailable.';
+    utterance.onstart = () => {
+      if (!stillActive()) return;
+      orderVoiceRetry = '';
+      if ([resumePrompt,unavailablePrompt].includes(orderAudioStatus.textContent)) orderAudioStatus.textContent = '';
     };
-    window.speechSynthesis.speak(utterance);
+    utterance.onerror = ({ error }) => {
+      if (error === 'canceled' || error === 'interrupted' || !stillActive()) return;
+      if (error === 'not-allowed') {
+        orderVoiceRetry = message;
+        orderAudioStatus.textContent = resumePrompt;
+      } else orderAudioStatus.textContent = unavailablePrompt;
+    };
+    try { window.speechSynthesis.speak(utterance); }
+    catch { if (stillActive()) orderAudioStatus.textContent = unavailablePrompt; }
   }
 
   orderAudioButton.addEventListener('click',() => {
+    if (!supportsOrderVoice || !session) return;
     orderVoiceEnabled = !orderVoiceEnabled;
-    orderAudioButton.textContent = orderVoiceEnabled ? 'Mute voice alerts' : 'Enable voice alerts';
+    const accountId = session.user.id;
+    voicePreferences.set(accountId,orderVoiceEnabled);
+    try { localStorage.setItem(voicePreferenceKey(accountId),orderVoiceEnabled ? 'enabled' : 'muted'); }
+    catch { /* Retain the preference for this tab. */ }
+    updateVoiceButton();
+    orderVoiceRetry = '';
     orderAudioStatus.textContent = '';
     if (orderVoiceEnabled) speakOrderAlert('BiLORB order alerts are ready.');
     else window.speechSynthesis.cancel();
   });
+  // Browsers may require a fresh user gesture after reopening the site. Keep the
+  // saved preference enabled and retry speech on a later interaction.
+  document.addEventListener('click',event => {
+    if (!session || !orderVoiceEnabled || !orderVoiceRetry || orderAlertSettings.hidden ||
+        event.target.closest('#order-alert-settings, #logout, #staff-shift-control, #staff-switch-role')) return;
+    const message = orderVoiceRetry;
+    orderVoiceRetry = '';
+    speakOrderAlert(message);
+  });
+  window.addEventListener('storage',event => {
+    if (!session || event.key !== voicePreferenceKey(session.user.id)) return;
+    voicePreferences.set(session.user.id,event.newValue === 'enabled');
+    restoreOrderVoice(session.user.id);
+    if (!orderVoiceEnabled && supportsOrderVoice) window.speechSynthesis.cancel();
+  });
 
-  async function pushRegistration() {
-    return navigator.serviceWorker.register('/staff/order-alert-worker.js',{scope:'/staff/'});
+  function readPushPreference(accountId) {
+    try {
+      const saved = localStorage.getItem(pushPreferenceKey(accountId));
+      if (saved !== null) return saved === 'enabled';
+    } catch { /* Continue with the in-memory preference. */ }
+    return pushPreferences.get(accountId);
+  }
+  function savePushPreference(accountId,enabled) {
+    pushPreferences.set(accountId,enabled);
+    try { localStorage.setItem(pushPreferenceKey(accountId),enabled ? 'enabled' : 'disabled'); }
+    catch { /* Retain the preference in this tab. */ }
   }
   function updatePushButton(enabled) {
     pushEnabled = enabled;
     pushButton.textContent = enabled ? 'Turn off device alerts' : 'Enable device alerts';
+    pushButton.setAttribute('aria-pressed',String(enabled));
   }
-  async function disablePushAlerts(unsubscribe = true) {
-    if (!supportsOrderPush) return;
-    const registration = await navigator.serviceWorker.getRegistration('/staff/');
-    const subscription = await registration?.pushManager.getSubscription();
-    if (subscription) {
-      try { if (session) await rpc('unregister_staff_order_push',{push_endpoint:subscription.endpoint}); }
-      finally { if (unsubscribe) await subscription.unsubscribe(); }
-    }
-    updatePushButton(false);
+  function queuePushTask(task) {
+    const next = pushTask.catch(() => {}).then(task);
+    pushTask = next.catch(() => {});
+    return next;
   }
-  async function restorePushAlerts() {
-    if (!supportsOrderPush) return;
-    if (!orderAlertRoles.includes(staffWorkspace)) { await disablePushAlerts(false); return; }
+  async function currentPushSubscription() {
     const registration = await navigator.serviceWorker.getRegistration('/staff/');
-    const subscription = await registration?.pushManager.getSubscription();
-    if (subscription && Notification.permission === 'granted') {
-      await rpc('register_staff_order_push',{push_endpoint:subscription.endpoint});
-      updatePushButton(true);
-    }
+    return registration?.pushManager.getSubscription();
+  }
+  async function ensurePushSubscription() {
+    const existing = await currentPushSubscription();
+    if (existing) return existing;
+    const result = await fetch('/api/staff-order-push-dispatch',{cache:'no-store'});
+    if (!result.ok) throw new Error('Device notifications are awaiting server configuration.');
+    const { publicKey } = await result.json();
+    await navigator.serviceWorker.register('/staff/order-alert-worker.js',{scope:'/staff/'});
+    const registration = await navigator.serviceWorker.ready;
+    const subscription = await registration.pushManager.getSubscription();
+    if (subscription) return subscription;
+    const key = Uint8Array.from(atob(publicKey.replace(/-/g,'+').replace(/_/g,'/')),character => character.charCodeAt(0));
+    return registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});
+  }
+  async function disconnectPushAlerts(unsubscribe = false) {
+    if (!supportsOrderPush) return;
+    return queuePushTask(async () => {
+      const subscription = await currentPushSubscription();
+      if (subscription) {
+        try { if (session) await rpc('unregister_staff_order_push',{push_endpoint:subscription.endpoint}); }
+        finally { if (unsubscribe) await subscription.unsubscribe(); }
+      }
+      pushConnected = false;
+    });
+  }
+  async function connectPushAlerts(accountId,workspace) {
+    if (session?.user.id !== accountId || staffWorkspace !== workspace) return;
+    const subscription = await ensurePushSubscription();
+    if (session?.user.id !== accountId || staffWorkspace !== workspace || !readPushPreference(accountId)) return;
+    await rpc('register_staff_order_push',{push_endpoint:subscription.endpoint});
+    if (session?.user.id !== accountId || staffWorkspace !== workspace) return;
+    try { localStorage.setItem(pushOwnerKey,accountId); } catch { /* Optional legacy ownership marker. */ }
+    pushConnected = true;
+    updatePushButton(true);
+  }
+  function restorePushAlerts() {
+    if (!supportsOrderPush || !session) return Promise.resolve();
+    const accountId = session.user.id;
+    const workspace = staffWorkspace;
+    const saved = readPushPreference(accountId);
+    updatePushButton(saved === true);
+    pushConnected = false;
+    pushButton.disabled = true;
+    return queuePushTask(async () => {
+      if (session?.user.id !== accountId || staffWorkspace !== workspace) return;
+      try {
+        if (!orderAlertRoles.includes(workspace)) return;
+        const subscription = await currentPushSubscription();
+        let enabled = readPushPreference(accountId);
+        // Adopt a subscription enabled by the previous portal version once, when
+        // it belongs to the current browser's account; subsequent users opt in separately.
+        if (enabled === undefined && subscription && Notification.permission === 'granted') {
+          let owner;
+          try { owner = localStorage.getItem(pushOwnerKey); } catch { /* Storage may be blocked. */ }
+          if (!owner || owner === accountId) {
+            enabled = true;
+            savePushPreference(accountId,true);
+            try { localStorage.setItem(pushOwnerKey,accountId); } catch { /* Optional legacy ownership marker. */ }
+          }
+        }
+        updatePushButton(enabled === true);
+        if (!enabled) return;
+        if (Notification.permission !== 'granted') {
+          orderAudioStatus.textContent = 'Device alerts are saved. Allow notifications in your phone or browser settings to reconnect.';
+          return;
+        }
+        await connectPushAlerts(accountId,workspace);
+      } catch (error) {
+        if (session?.user.id === accountId && staffWorkspace === workspace && readPushPreference(accountId)) {
+          orderAudioStatus.textContent = 'Device alerts are saved. Reconnection is temporarily unavailable: ' + error.message;
+        }
+      } finally {
+        if (session?.user.id === accountId && staffWorkspace === workspace) pushButton.disabled = false;
+      }
+    });
   }
   pushButton.addEventListener('click',async () => {
-    if (!supportsOrderPush || !session) return;
+    if (!supportsOrderPush || !session || pushButton.disabled) return;
+    const accountId = session.user.id;
+    const workspace = staffWorkspace;
     pushButton.disabled = true;
     try {
       if (pushEnabled) {
-        await disablePushAlerts();
+        savePushPreference(accountId,false);
+        updatePushButton(false);
+        // Explicitly turning alerts off is the only normal action that removes
+        // the browser subscription; sign-out and role changes just disconnect it.
+        await disconnectPushAlerts(true);
         orderAudioStatus.textContent = 'Device alerts turned off.';
         return;
       }
       const permission = await Notification.requestPermission();
       if (permission !== 'granted') throw new Error('Allow notifications in your browser or phone settings to enable device alerts.');
-      const result = await fetch('/api/staff-order-push-dispatch',{cache:'no-store'});
-      if (!result.ok) throw new Error('Device notifications are awaiting server configuration.');
-      const { publicKey } = await result.json();
-      await pushRegistration();
-      const registration = await navigator.serviceWorker.ready;
-      let subscription = await registration.pushManager.getSubscription();
-      if (!subscription) {
-        const key = Uint8Array.from(atob(publicKey.replace(/-/g,'+').replace(/_/g,'/')),character => character.charCodeAt(0));
-        subscription = await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});
-      }
-      await rpc('register_staff_order_push',{push_endpoint:subscription.endpoint});
+      if (session?.user.id !== accountId || staffWorkspace !== workspace) return;
+      savePushPreference(accountId,true);
       updatePushButton(true);
-      orderAudioStatus.textContent = 'Device alerts enabled. Keep notification sound on in your phone settings.';
-    } catch (error) { orderAudioStatus.textContent = error.message; }
-    finally { pushButton.disabled = false; }
+      await queuePushTask(() => connectPushAlerts(accountId,workspace));
+      if (session?.user.id === accountId && staffWorkspace === workspace && pushConnected) {
+        orderAudioStatus.textContent = 'Device alerts enabled. Your choice is saved for future sign-ins.';
+      }
+    } catch (error) {
+      if (session?.user.id === accountId && staffWorkspace === workspace) orderAudioStatus.textContent = error.message;
+    } finally {
+      if (session?.user.id === accountId && staffWorkspace === workspace) pushButton.disabled = false;
+    }
   });
 
   orderAlert.querySelector('[data-order-alert-open]').addEventListener('click',() => {
@@ -2394,7 +2529,10 @@ async function staffDashboard() {
     seenOrders.clear();
     if (orderVoiceEnabled) window.speechSynthesis.cancel();
     orderVoiceEnabled = false;
-    orderAudioButton.textContent = 'Enable voice alerts';
+    orderVoiceRetry = '';
+    updateVoiceButton();
+    pushConnected = false;
+    updatePushButton(false);
     orderAudioStatus.textContent = '';
     orderAlertSettings.hidden = orderAlert.hidden = true;
     orderAlert.querySelector('[role="status"]').textContent = '';
@@ -2408,7 +2546,12 @@ async function staffDashboard() {
       orderAlertSettings.hidden = !shift;
       orderAudioButton.hidden = !supportsOrderVoice;
       pushButton.hidden = !supportsOrderPush;
-      if (!shift) return;
+      if (!shift) {
+        orderAlert.hidden = true;
+        orderVoiceRetry = '';
+        if (orderVoiceEnabled) window.speechSynthesis.cancel();
+        return;
+      }
       const notices = await rpc('staff_order_alerts',{});
       if (!session || run !== orderAlertRun) return;
       const fresh = notices.filter(notice => !seenOrders.has(notice.id + ':' + notice.event_count));
@@ -2438,7 +2581,11 @@ async function staffDashboard() {
   navigator.serviceWorker?.addEventListener('message',event => {
     if (event.data?.type === 'order-push') refreshOrderAlerts();
   });
-  document.addEventListener('visibilitychange',() => { if (!document.hidden) refreshOrderAlerts(); });
+  document.addEventListener('visibilitychange',() => {
+    if (document.hidden) return;
+    refreshOrderAlerts();
+    if (session && pushEnabled && !pushConnected && !pushButton.disabled) void restorePushAlerts();
+  });
   const dutyCard = (shift) => '<div class="duty-card"><div><span class="duty-badge' + (shift ? ' is-active' : '') + '">' +
     (shift ? 'On duty' : 'Off duty') + '</span><h3>Current shift</h3><p>' +
     (shift ? 'Checked in at ' + moment.format(new Date(shift.clock_in)) : 'Your shift starts when you check in.') +
@@ -2452,8 +2599,10 @@ async function staffDashboard() {
       clearTimeout(orderAlertTimer);
       if (name === 'clock_out') {
         orderAlert.hidden = orderAlertSettings.hidden = true;
+        orderVoiceRetry = '';
         if (orderVoiceEnabled) window.speechSynthesis.cancel();
       }
+      if (name === 'clock_in' && !pushConnected) void restorePushAlerts();
       void checkOrderAlerts(++orderAlertRun);
     }
     if (current === view && session) await show(view, name === 'clock_in' ? 'You are checked in.' : 'You are checked out.');
@@ -7402,6 +7551,7 @@ async function staffDashboard() {
     resetPendingCounts();
     stopOrderAlerts();
     profile = account;
+    restoreOrderVoice(account.id);
     payrollStaff = undefined;
     payrollMonth = undefined;
     lastSaleId = undefined;
@@ -7599,7 +7749,7 @@ async function staffDashboard() {
     };
     filterSections();
     notificationBell.start(account.id);
-    void restorePushAlerts().catch(() => updatePushButton(false));
+    void restorePushAlerts();
     if (orderAlertRoles.includes(staffWorkspace)) void checkOrderAlerts(orderAlertRun);
     const view = savedSection(history.state);
     history.replaceState(sectionState(view),'');
@@ -7647,7 +7797,7 @@ async function staffDashboard() {
   switchRole.addEventListener('click',async () => {
     if (!session || !profile) return;
     if (!await refreshStaffAccess() && session && profile) {
-      await disablePushAlerts(false).catch(() => {});
+      await disconnectPushAlerts().catch(() => {});
       void enterWorkspace(profile);
     }
   });
@@ -7715,7 +7865,7 @@ async function staffDashboard() {
           'You will need to sign in again to use the Team Portal.',
         state?.shift ? 'Check out and sign out' : 'Sign out',false)) return;
       if (state?.shift) await rpc('clock_out',{});
-      await disablePushAlerts().catch(() => {});
+      await disconnectPushAlerts().catch(() => {});
       const token = await withSessionLock(async () => {
         let auth;
         try { auth = await refreshSession(); }

@@ -10,7 +10,7 @@
   <link rel="apple-touch-icon" href="/bilorb-email-mark.png">
   <link rel="stylesheet" href="/style.css?v=20261211-pos-laptop">
   <link rel="stylesheet" id="staff-styles" href="/staff.css?v=20261218-quick-action-icons">
-  <script type="module" src="/app.js?v=20261218-quick-action-icons"></script>
+  <script type="module" src="/app.js?v=20261218-device-preference"></script>
 </head>
 <body data-page="staff">
   <a class="staff-skip" href="#main">Skip to content</a>
@@ -55,8 +55,8 @@
         <button id="dismiss-staff-toast" type="button" class="button" aria-label="Dismiss message" hidden>×</button>
       </div>
       <aside id="order-alert-settings" class="order-alert-settings" aria-label="Order alert settings" hidden>
-        <span>Order alerts</span><button type="button" class="button">Enable voice alerts</button>
-        <button type="button" class="button" data-enable-order-push>Enable device alerts</button>
+        <span>Order alerts</span><button type="button" class="button" aria-pressed="false">Enable voice alerts</button>
+        <button type="button" class="button" data-enable-order-push aria-pressed="false">Enable device alerts</button>
         <p class="status" role="status"></p>
       </aside>
       <aside id="incoming-order-alert" class="incoming-order-alert" aria-label="Incoming order alerts" hidden>
