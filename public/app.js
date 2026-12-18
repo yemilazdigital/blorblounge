@@ -1278,7 +1278,8 @@ const quickActionDestinations = {
   counts:['Stock counts','Stock Counts'],
   reservations:['Reservations','Reservations'],
   sale:['Record sale','Sales','sale'],
-  pending:['Pending sales','Sales','pending-sales-heading'],
+  pending:['Pending sales','Pending Sales','pending-sales-heading'],
+  saleHistory:['Sales history','Sales History'],
   book:['Book customer order','Sales','sale'],
   serviceOrders:['Take a table order','Service Orders','service-order'],
   tableBills:['Table bills','Service Orders'],
@@ -1305,7 +1306,7 @@ function workspaceQuickActions(role, canOpen) {
     admin:['addMenu','addStock','accounts','reports'],
     deputy_administrator:['addMenu','addStock','close','accounts'],
     manager:['addMenu','addStock','reports','close','purchases','counts','reservations','orders','accounts'],
-    cashier:['sale','pending','tableBills','orders'],
+    cashier:['sale','pending','tableBills','saleHistory'],
     server:['serviceOrders','myTableOrders','book','bookings'],
     staff:['attendance','reservations','orders','work'],
     cook:['kitchen','attendance','messages','pay'],
@@ -1619,7 +1620,7 @@ async function staffDashboard() {
     const destination = {
       payroll:['Payroll'], menu:[admin() || managerCan('menu') ? 'Menu Management' :
         handlesSales() ? 'Sales' : handlesOrders() ? 'Table Orders' : 'Dashboard'],
-      'pending-sales':[staffWorkspace === 'cashier' ? 'Sales' : staffWorkspace === 'server' ? 'Pending Bookings' : 'Dashboard','pending-sales-heading'],
+      'pending-sales':[staffWorkspace === 'cashier' ? 'Pending Sales' : staffWorkspace === 'server' ? 'Pending Bookings' : 'Dashboard','pending-sales-heading'],
       dashboard:['Dashboard'], stock:[notice.kind === 'stock-received' && managerCan('inventory_purchases') ?
         'Purchases & Suppliers' : 'Stock Management'], orders:['Table Orders'], bills:['Table Orders','bill-requests'],
       access:[admin() || managerCan('accounts') ? 'Staff Accounts' : 'Dashboard'],
@@ -1792,8 +1793,10 @@ async function staffDashboard() {
   const form = (id, fields, label) => '<form id="' + id + '">' + fields + button(label, 'type="submit"') + '</form>';
   const action = (id, label, data = '') => button(label, 'type="button" data-action="' + id + '" ' + data);
   const record = (id) => 'data-id="' + text(id) + '"';
-  const sectionLabel = view => staffWorkspace === 'server' && view === 'Sales' ? 'Book a Customer Order' :
-    staffWorkspace === 'server' && view === 'Service Orders' ? 'Take a Table Order' : view;
+  const sectionLabel = view => staffWorkspace === 'cashier' && view === 'Sales' ? 'Record a Sale' :
+    staffWorkspace === 'server' && view === 'Sales' ? 'Book a Customer Order' :
+    staffWorkspace === 'server' && view === 'Service Orders' ? 'Take a Table Order' :
+    staffWorkspace === 'cashier' && view === 'Service Orders' ? 'Table Bills' : view;
   const workspaceLinks = (destinations) => {
     const links = destinations.filter(canOpenSection);
     return links.length ? '<nav class="workspace-related" aria-label="Related sections">' +
@@ -2169,7 +2172,7 @@ async function staffDashboard() {
       shortcuts.push(['Messages','Staff messages','Send private updates to selected coworkers.']);
       if (canOpenSales()) shortcuts.unshift(staffWorkspace === 'server' ?
         ['Sales','Book customer order','Send a customer’s order to a cashier on shift.'] :
-        ['Sales',staffWorkspace === 'cashier' ? 'Record a sale' : 'Review sales',
+        [staffWorkspace === 'cashier' ? 'Sales' : 'Sales History',staffWorkspace === 'cashier' ? 'Record a sale' : 'Review sales',
           staffWorkspace === 'cashier' ? 'Park a sale, record payment, or print a receipt.' : 'Review recorded sales and receipts.']);
       if (handlesReservations()) shortcuts.push(['Reservations','Table reservations','Review booking requests and upcoming visits.']);
       if (job().entries) shortcuts.unshift(['Work Log','Open work log',job().guidance || 'Record a shift update, issue, or handover.']);
@@ -2267,15 +2270,22 @@ async function staffDashboard() {
     },
     async 'Work Log'() {
       const work = job();
-      const entries = await rows('job_logs', 'staff_id=eq.' + profile.id + '&' + recent('created_at.desc'));
       panel.innerHTML = '<h2>' + text(work.title) + ' work log</h2>' +
         (work.guidance ? '<p>' + text(work.guidance) + '</p>' : '') +
         form('job-log', dropdown('Entry type','entry_type',work.entries.map((entry) => option(entry,entry))) +
           '<label>Update<textarea name="notes" maxlength="1000" rows="4" required></textarea></label>', 'Save work log') +
-        '<h3>Your recent entries</h3>' + table(['Time','Type','Update'], entries.map((entry) => [
+        workspaceLinks(['Work History']);
+      register('job-log', ({ entry_type,notes }) => insert('job_logs',{ entry_type,notes:notes.trim() }), 'Work log saved.');
+    },
+    async 'Work History'() {
+      const request = generation;
+      const entries = await rows('job_logs','staff_id=eq.' + profile.id + '&' + recent('created_at.desc'));
+      if (request !== generation || !session) return;
+      panel.innerHTML = '<h2>My work history</h2>' + workspaceLinks(['Work Log']) +
+        table(['Time','Type','Update'],entries.map(entry => [
           text(moment.format(new Date(entry.created_at))),text(entry.entry_type),text(entry.notes)
         ]));
-      register('job-log', ({ entry_type,notes }) => insert('job_logs',{ entry_type,notes:notes.trim() }), 'Work log saved.');
+      addTableSearch(panel.querySelector('.table-wrap'),'Search work history');
     },
     async 'Team Updates'() {
       const request = generation;
@@ -2523,7 +2533,7 @@ async function staffDashboard() {
           const picked = control?.closest('li').querySelector('[data-service-cashier]')?.value;
           const booking = await rpc('queue_service_bill',{ order_key:id,assigned_cashier:picked || null });
           if (request !== generation || !session) return;
-          if (cashier) await show('Sales','Table bill added to Pending Sales.');
+          if (cashier) { await navigate('Pending Sales'); status.textContent = 'Table bill added to Pending Sales.'; }
           else {
             status.textContent = 'Bill BL-P-' + String(booking).padStart(6,'0') + ' sent for payment.';
             await refresh();
@@ -2714,7 +2724,7 @@ async function staffDashboard() {
       const plates = catalog.stock.filter(item => /^(plates?|portions?|servings?)$/i.test(item.unit.trim()));
       const number = new Intl.NumberFormat('en-NG',{ maximumFractionDigits:3 });
       const qty = 'type="number" min="0.001" max="999999999.999" step="0.001" required';
-      panel.innerHTML = '<h2>Kitchen stock</h2><section class="stock-summary"><h3>Food stock on hand</h3>' +
+      panel.innerHTML = '<h2>Kitchen stock</h2>' + workspaceLinks(['Kitchen Stock History']) + '<section class="stock-summary"><h3>Food stock on hand</h3>' +
         table(['Item','On hand','Low-stock threshold','Status'],catalog.stock.map(item => [
           item.name,number.format(item.quantity) + ' ' + item.unit,
           item.reorder_level == null ? 'At zero' : number.format(item.reorder_level) + ' ' + item.unit,
@@ -2737,11 +2747,7 @@ async function staffDashboard() {
               ...catalog.menu.filter(item => catalog.recipes.some(link => link.menu_item_id === item.id)).map(item => option(item.id,item.name))]) +
             input('Plates prepared','plate_count','type="number" min="1" max="100000" step="1" required') +
             input('Batch note','batch_note','maxlength="120" required'),'Record batch') + '</details>' : '') +
-        '</div></section><section class="inventory-movements"><h3>Food stock history</h3>' +
-        form('chef-stock-history','<div class="staff-menu-fields">' +
-          input('From','first_day','type="date" required value="' + today + '"') +
-          input('To','last_day','type="date" required value="' + today + '"') + '</div>','Apply dates') +
-        '<div id="chef-stock-history-results"></div></section>';
+        '</div></section>';
       const stockForm = (id,operation,transform,message) => {
         const key = crypto.randomUUID();
         register(id,data => rpc('kitchen_save_stock',{ request_key:key,details:{ operation,...transform(data) } }),message);
@@ -2763,6 +2769,17 @@ async function staffDashboard() {
         register('chef-batch',data => rpc('kitchen_record_batch',{ ...data,batch_id:key,
           recipe_menu:data.recipe_menu === 'none' ? null : data.recipe_menu }), 'Kitchen batch recorded.');
       }
+    },
+    async 'Kitchen Stock History'() {
+      const request = generation;
+      const today = localDay();
+      const number = new Intl.NumberFormat('en-NG',{ maximumFractionDigits:3 });
+      panel.innerHTML = workspaceLinks(['Kitchen Stock']) +
+        '<section class="inventory-movements"><h3>Food stock history</h3>' +
+        form('chef-stock-history','<div class="staff-menu-fields">' +
+          input('From','first_day','type="date" required value="' + today + '"') +
+          input('To','last_day','type="date" required value="' + today + '"') + '</div>','Apply dates') +
+        '<div id="chef-stock-history-results"></div></section>';
       const historyForm = select('#chef-stock-history');
       const load = async data => {
         const history = await rpc('kitchen_stock_history',data);
@@ -3060,23 +3077,27 @@ async function staffDashboard() {
       });
     },
     async 'Pending Bookings'() { await views.Sales(); },
+    async 'Pending Sales'() { await views.Sales(); },
+    async 'Sales History'() { await views.Sales(); },
     async Sales() {
       const request = generation;
       const cashier = staffWorkspace === 'cashier';
       const waitstaff = staffWorkspace === 'server';
       const canEnter = cashier || waitstaff;
       const bookingQueue = waitstaff && current === 'Pending Bookings';
+      const pendingQueue = bookingQueue || (cashier && current === 'Pending Sales');
+      const historyOnly = !canEnter || current === 'Sales History';
       const saleFields = 'select=*,waitresses(name),cashier:staff_profiles!sales_recorded_by_fkey(name),sale_items(menu_item_id,item_name,quantity,unit_price)';
       const [servers, menu, sales, ready, pending, onDuty, checkoutSettings] = await Promise.all([
         cashier ? rows('waitresses', 'active=eq.true&order=name') : [],
         rows('menu_items', 'select=id,name,price,photo_path,menu_categories(name)&available=eq.true&order=name,id'),
-        waitstaff ? [] : rows('sales', saleFields + '&' + recent('created_at.desc')),
+        historyOnly ? rows('sales', saleFields + '&' + recent('created_at.desc')) : [],
         canEnter ? rpc('sale_ready_menu_items',{}) : [],
         canEnter ? rpc('list_pending_sales',{}) : [],
         canEnter ? rpc('pending_sale_cashiers',{}) : [],
         canEnter ? rpc('get_checkout_settings',{}) : null
       ]);
-      if (!waitstaff && lastSaleId && !sales.some(({ id }) => id === lastSaleId)) {
+      if (historyOnly && lastSaleId && !sales.some(({ id }) => id === lastSaleId)) {
         sales.unshift(...await rows('sales',saleFields + '&id=eq.' + encodeURIComponent(lastSaleId)));
       }
       if (request !== generation || !session) return;
@@ -3096,7 +3117,7 @@ async function staffDashboard() {
       const receiptNumber = (id) => String(id).replaceAll('-','').slice(0,12).toUpperCase();
       const recordedBy = (sale) => sale.cashier?.name || (sale.recorded_by === profile.id ? profile.name : '—');
       const editorAvailable = canEnter && (waitstaff || servers.length) && sellable.length;
-      const hasEditor = !bookingQueue && editorAvailable;
+      const hasEditor = !pendingQueue && !historyOnly && editorAvailable;
       const bookingRef = number => 'BL-P-' + String(number).padStart(6,'0');
       const paymentFields = () => '<div data-checkout-fields>' +
         '<label>Payment method<select name="payment">' + option('','Choose payment') +
@@ -3132,18 +3153,18 @@ async function staffDashboard() {
         if (fields) syncPaymentFields(fields);
       };
       panel.innerHTML = '<div class="sale-heading" id="sale-start"><div><h2>' +
-        (bookingQueue ? 'Pending bookings' : waitstaff ? 'Book a customer order' : cashier ? 'Record a sale' : 'Sales history') + '</h2><p>' +
-        (bookingQueue ? 'Review or edit bookings awaiting payment.' : waitstaff ? 'Add the customer’s items and send the order to a cashier on shift for payment.' :
+        (bookingQueue ? 'Pending bookings' : pendingQueue ? 'Pending sales' : historyOnly ? 'Sales history' : waitstaff ? 'Book a customer order' : 'Record a sale') + '</h2><p>' +
+        (pendingQueue ? 'Review unpaid bookings and resume or finalize their payments.' : historyOnly ? 'Review recorded sales and receipts.' : waitstaff ? 'Add the customer’s items and send the order to a cashier on shift for payment.' :
           cashier ? 'Save a payment or park an unpaid sale and start another.' : 'Review recorded sales and receipts.') +
-        '</p></div>' + (waitstaff ? '' : '<a class="button" href="#sales-history-heading">Recent sales</a>') + '</div>' +
-        (waitstaff ? workspaceLinks(bookingQueue ? ['Sales','My Transactions'] : ['Pending Bookings']) : workspaceLinks(['Service Orders','Menu Transactions','POS & VAT'])) +
+        '</p></div></div>' +
+        (waitstaff ? workspaceLinks(bookingQueue ? ['Sales','My Transactions'] : ['Pending Bookings']) : cashier ? workspaceLinks(historyOnly ? ['Sales','Pending Sales','Menu Transactions'] : pendingQueue ? ['Sales','Sales History','Service Orders'] : ['Pending Sales','Sales History']) : workspaceLinks(['Menu Transactions','Business Reports','POS & VAT'])) +
         (latestSale && !latestSale.voided ? '<aside class="sale-receipt-ready" aria-label="Most recent saved sale"><div><strong>Receipt ready</strong><p>' + text(money.format(latestSale.amount)) +
           ' · ' + text(latestSale.payment) + ' · ' + text(saleReference(latestSale.sale_number) || '#' + receiptNumber(latestSale.id)) + '</p></div>' +
           action('print-sale','Print receipt',record(latestSale.id)) + '</aside>' : '') +
-        (canEnter && !bookingQueue && unlinked ? '<aside class="inventory-alert"><div><strong>' + unlinked + (unlinked === 1 ?
+        (canEnter && !pendingQueue && !historyOnly && unlinked ? '<aside class="inventory-alert"><div><strong>' + unlinked + (unlinked === 1 ?
           ' menu item needs' : ' menu items need') + ' a stock recipe</strong><p>Only items linked to stock can be sold.</p></div>' +
           (managerCan('stock') ? action('open-recipes','Set up recipes') : '') + '</aside>' : '') +
-        (canEnter && (!waitstaff || bookingQueue) ? '<section class="sales-history pending-sale-section" aria-labelledby="pending-sales-heading">' +
+        (pendingQueue ? '<section class="sales-history pending-sale-section" aria-labelledby="pending-sales-heading">' +
           '<div class="sales-history-heading"><h3 id="pending-sales-heading">' + (waitstaff ? 'Awaiting payment' : 'Pending sales') +
           '</h3>' + action('refresh-pending-sales','Refresh queue') + '</div>' +
           '<p id="pending-sales-count" role="status"></p><div id="pending-sales-list"></div>' +
@@ -3171,13 +3192,13 @@ async function staffDashboard() {
           '<div class="pending-sale-actions"><button type="button" class="button" id="park-sale">Save as pending</button>' +
           '<button type="button" class="button" id="new-sale" hidden>Start another sale</button></div>' :
           '<button type="button" class="button" id="new-sale" hidden>Cancel editing</button>'),
-        waitstaff ? 'Send order to cashier' : 'Finalize sale') + '</div>' : canEnter && !bookingQueue ?
+        waitstaff ? 'Send order to cashier' : 'Finalize sale') + '</div>' : canEnter && !pendingQueue && !historyOnly ?
         '<p class="sale-entry">' + (cashier && !servers.length ?
           'No active waitstaff are available. Assign the Waitstaff role in Staff Accounts to add someone to Sales.' :
           'No menu items are ready for sale. Ask a manager to set up recipes in Stock Management.') + '</p>' : '') +
-        (waitstaff ? '' :
+        (!historyOnly ? '' :
         '<section class="sales-history" aria-labelledby="sales-history-heading"><div class="sales-history-heading">' +
-        '<h3 id="sales-history-heading">Recent sales</h3><a href="#sale-start">Back to sale form ↑</a></div>' +
+        '<h3 id="sales-history-heading">Recent sales</h3></div>' +
         (sales.length ? '<div class="sales-history-filters">' +
           input('Search recent sales','sales_history_search','type="search" placeholder="Receipt number, staff or item" autocomplete="off"') +
           input('Business date','sales_history_date','type="date"') +
@@ -3580,7 +3601,10 @@ async function staffDashboard() {
                 payment_method:data.payment,business_date:data.sale_date,sale_notes:data.notes,items,checkout });
               if (request === generation && session) lastSaleId = saleId;
             }
-            if (request === generation && session) await show('Sales','Sale finalized. Receipt ready.');
+            if (request === generation && session) {
+              await navigate('Sales History');
+              status.textContent = 'Sale finalized. Receipt ready.';
+            }
           } catch (error) {
             if (await explainPendingError(error)) return;
             if (error.message === 'Choose an active server.') throw new Error('Choose an active waitstaff member.');
@@ -3619,7 +3643,7 @@ async function staffDashboard() {
         window.addEventListener('afterprint',() => slip.remove(),{ once:true });
         window.print();
       }
-      if (waitstaff && !bookingQueue && editingBookingId) {
+      if (canEnter && !pendingQueue && !historyOnly && editingBookingId) {
         const draft = currentPending.find(entry => entry.id === editingBookingId);
         editingBookingId = undefined;
         if (draft && openPendingSale) await openPendingSale(draft);
@@ -3702,12 +3726,13 @@ async function staffDashboard() {
             const sale = await rpc('finalize_pending_sale',{ draft_key:id,payment_method:payment,expected_version:draft.version,checkout });
             if (request === generation && session) {
               lastSaleId = sale;
-              await show('Sales','Table bill finalized. Receipt ready.');
+              await navigate('Sales History');
+              status.textContent = 'Table bill finalized. Receipt ready.';
             }
             return;
           }
           if (operation === 'resume-pending-sale') {
-            if (bookingQueue) {
+            if (pendingQueue) {
               editingBookingId = draft.id;
               try { await navigate('Sales','sale'); }
               finally { editingBookingId = undefined; }
@@ -3719,7 +3744,7 @@ async function staffDashboard() {
           if (!await confirmAction('Are you sure?','This pending booking will be cancelled. No payment or stock movement will be recorded.',
             'Cancel booking')) return;
           await rpc('cancel_pending_sale',{ draft_key:id,expected_version:draft.version });
-          if (request === generation && session) await show(bookingQueue ? 'Pending Bookings' : 'Sales','Pending sale cancelled.');
+          if (request === generation && session) await show(current,'Pending sale cancelled.');
           return;
         }
         if (operation === 'open-recipes' && managerCan('stock')) {
@@ -3745,7 +3770,7 @@ async function staffDashboard() {
         if (!await confirmAction(reference ? 'Void sale ' + reference + '?' : 'Void this sale?',
           'The sale will be excluded from revenue. Any stock deducted for it will be returned.','Void sale')) return;
         await update('sales', id, { voided: true });
-        if (session && current === 'Sales') await show('Sales', 'Sale voided. Any deducted stock was returned.');
+        if (session && request === generation) await show(current, 'Sale voided. Any deducted stock was returned.');
       });
     },
     async Attendance() {
@@ -3993,20 +4018,57 @@ async function staffDashboard() {
         if (request === generation && session) await show('Waitstaff Roster','Waitstaff entry updated.');
       });
     },
+    async 'Stock Movements'() {
+      const request = generation;
+      const movements = await rows('stock_movements','select=*,inventory(name,unit)&' + recent());
+      const movementSaleIds = [...new Set(movements.map(({ reason }) => movementSale(reason)?.id).filter(Boolean))];
+      const movementSales = movementSaleIds.length ? await rpc('stock_movement_sale_numbers',{ sale_ids:movementSaleIds }) : [];
+      if (request !== generation || !session) return;
+      const movementReferences = new Map(movementSales.map(({ id,sale_number }) => [id,saleReference(sale_number)]));
+      const quantityFormat = new Intl.NumberFormat('en-NG',{maximumFractionDigits:3});
+      panel.innerHTML = workspaceLinks(['Stock Management']) +
+        '<section class="inventory-movements" aria-labelledby="inventory-movements-title">' +
+        '<header class="inventory-movements-banner"><img src="/bilorb-mark.svg" width="44" height="44" alt=""><div>' +
+        '<p>BiLORB Lounge &amp; Restaurant</p><h3 id="inventory-movements-title">Stock movement history</h3></div></header>' +
+        (movements.length ? '<ul class="inventory-movement-list">' + movements.map((movement) => {
+          const name = movement.inventory?.name || 'Stock item';
+          const unit = movement.inventory?.unit || '';
+          const date = moment.format(new Date(movement.created_at));
+          const added = Number(movement.delta) > 0;
+          const change = (added ? '+' : '') + quantityFormat.format(movement.delta);
+          const reference = movement.loss_key ? 'Missing stock #' + movement.id : '';
+          const reason = movement.reason?.trim() || '';
+          const sale = movementSale(reason);
+          const saleLabel = sale?.label;
+          const transaction = movementReferences.get(sale?.id);
+          const opening = reason.toLowerCase() === 'opening stock';
+          const kind = saleLabel || (reference ? 'Missing stock' : opening ? 'Opening stock' : added ? 'Stock added' : 'Stock removed');
+          const detail = !saleLabel && !opening ? reason : '';
+          const unitLabel = unit ? '<span class="inventory-movement-unit">' + text(unit) + '</span>' : '';
+          return '<li data-direction="' + (added ? 'in' : 'out') + '" data-search-text="' +
+            text([name,date,change,movement.balance,unit,reason,reference,kind,transaction].join(' ')) +
+            '"><div class="inventory-movement-heading"><div><h4>' + text(name) + '</h4><time datetime="' +
+            text(movement.created_at) + '">' + text(date) + '</time></div><div class="inventory-movement-tags"><span class="inventory-movement-kind">' +
+            text(kind) + '</span>' + (transaction ? '<span class="inventory-sale-reference" aria-label="Sales ID ' + text(transaction) + '">' +
+              text(transaction) + '</span>' : '') + '</div></div><dl><div><dt>Stock change</dt><dd>' + text(change) + unitLabel +
+            '</dd></div><div><dt>Balance after</dt><dd>' + text(quantityFormat.format(movement.balance)) + unitLabel +
+            '</dd></div></dl>' + (reference ? '<p class="stock-loss-reference">' + text(reference) + '</p>' : '') +
+            (detail ? '<p class="inventory-movement-note">' + text(detail) + '</p>' : '') + '</li>';
+        }).join('') + '</ul>' : '<p>No stock movements recorded yet.</p>') + '</section>';
+      const movementList = panel.querySelector('.inventory-movement-list');
+      addListSearch(movementList,movementList?.children,'Search stock movements');
+    },
     async 'Stock Management'() {
       const request = generation;
       const canEditStockCost = managerCan('inventory_purchases');
-      const [items, movements, menu, links, payrollPeople, unitCosts] = await Promise.all([
-        rows('inventory', 'order=name'), rows('stock_movements', 'select=*,inventory(name,unit)&' + recent()),
+      const [items, menu, links, payrollPeople, unitCosts] = await Promise.all([
+        rows('inventory', 'order=name'),
         rows('menu_items','select=id,name,available,photo_path,menu_categories(name)&order=name,id'), rows('menu_stock_links'),
         admin() ? rows('staff_profiles','select=id,name,role&status=neq.archived&order=name,id') : [],
         canEditStockCost ? rpc('staff_inventory_unit_costs',{}) : []
       ]);
-      const movementSaleIds = [...new Set(movements.map(({ reason }) => movementSale(reason)?.id).filter(Boolean))];
-      const movementSales = movementSaleIds.length ? await rpc('stock_movement_sale_numbers',{ sale_ids:movementSaleIds }) : [];
       if (request !== generation || !session) return;
       const costByItem = new Map(unitCosts.map(({ item_id,unit_cost }) => [String(item_id),unit_cost]));
-      const movementReferences = new Map(movementSales.map(({ id,sale_number }) => [id,saleReference(sale_number)]));
       const stock = items.filter((item) => !item.archived_at);
       const photos = new Map();
       const linkedPhotos = new Map();
@@ -4046,7 +4108,7 @@ async function staffDashboard() {
       panel.innerHTML = '<div class="inventory-heading"><div><h2>Stock management</h2>' +
         '<p>View stock levels, record movements, and manage menu recipes.</p></div>' +
         '<div class="inventory-heading-actions">' + action('new-item','Add stock item') + '</div></div>' +
-        workspaceLinks(['Purchases & Suppliers','Stock Counts','Stock Costs']) +
+        workspaceLinks(['Stock Movements','Purchases & Suppliers','Stock Counts','Stock Costs']) +
         '<dl class="inventory-metrics"><div><dt>Stock items</dt><dd>' + stock.length + '</dd></div>' +
         '<div data-alert="' + Boolean(lowCount) + '"><dt>Running low</dt><dd>' + lowCount +
         '</dd></div><div data-alert="' + Boolean(outCount) + '"><dt>Out of stock</dt><dd>' + outCount + '</dd></div></dl>' +
@@ -4110,37 +4172,7 @@ async function staffDashboard() {
           dropdown('Stock item','stock_id',stockOptions) +
           input('Stock units used per serving','units','type="number" inputmode="decimal" min="0.001" max="999999999.999" step="0.001" value="1" required'),
           'Save ingredient') + '<div id="stock-recipe-results" aria-live="polite"></div>' :
-          '<p>Add a stock item and a menu item to create your first link.</p>')) + '</div></section>' +
-        '<section class="inventory-movements" aria-labelledby="inventory-movements-title">' +
-        '<header class="inventory-movements-banner"><img src="/bilorb-mark.svg" width="44" height="44" alt=""><div>' +
-        '<p>BiLORB Lounge &amp; Restaurant</p><h3 id="inventory-movements-title">Stock movement history</h3></div></header>' +
-        (movements.length ? '<ul class="inventory-movement-list">' + movements.map((movement) => {
-          const name = movement.inventory?.name || 'Stock item';
-          const unit = movement.inventory?.unit || '';
-          const date = moment.format(new Date(movement.created_at));
-          const added = Number(movement.delta) > 0;
-          const change = (added ? '+' : '') + quantityFormat.format(movement.delta);
-          const reference = movement.loss_key ? 'Missing stock #' + movement.id : '';
-          const reason = movement.reason?.trim() || '';
-          const sale = movementSale(reason);
-          const saleLabel = sale?.label;
-          const transaction = movementReferences.get(sale?.id);
-          const opening = reason.toLowerCase() === 'opening stock';
-          const kind = saleLabel || (reference ? 'Missing stock' : opening ? 'Opening stock' : added ? 'Stock added' : 'Stock removed');
-          const detail = !saleLabel && !opening ? reason : '';
-          const unitLabel = unit ? '<span class="inventory-movement-unit">' + text(unit) + '</span>' : '';
-          return '<li data-direction="' + (added ? 'in' : 'out') + '" data-search-text="' +
-            text([name,date,change,movement.balance,unit,reason,reference,kind,transaction].join(' ')) +
-            '"><div class="inventory-movement-heading"><div><h4>' + text(name) + '</h4><time datetime="' +
-            text(movement.created_at) + '">' + text(date) + '</time></div><div class="inventory-movement-tags"><span class="inventory-movement-kind">' +
-            text(kind) + '</span>' + (transaction ? '<span class="inventory-sale-reference" aria-label="Sales ID ' + text(transaction) + '">' +
-              text(transaction) + '</span>' : '') + '</div></div><dl><div><dt>Stock change</dt><dd>' + text(change) + unitLabel +
-            '</dd></div><div><dt>Balance after</dt><dd>' + text(quantityFormat.format(movement.balance)) + unitLabel +
-            '</dd></div></dl>' + (reference ? '<p class="stock-loss-reference">' + text(reference) + '</p>' : '') +
-            (detail ? '<p class="inventory-movement-note">' + text(detail) + '</p>' : '') + '</li>';
-        }).join('') + '</ul>' : '<p>No stock movements recorded yet.</p>') + '</section>';
-      const movementList = panel.querySelector('.inventory-movement-list');
-      addListSearch(movementList,movementList?.children,'Search stock movements');
+          '<p>Add a stock item and a menu item to create your first link.</p>')) + '</div></section>' ;
       const search = select('#stock-search');
       const filter = select('#inventory-filter');
       const results = select('#stock-results');
@@ -4742,7 +4774,7 @@ async function staffDashboard() {
           pageSections.map(([,id,title]) => '<a href="#' + id + '">' + text(title) + '</a>').join('') + '</nav>' : '') +
         workspaceLinks({
           'Business Reports':['Menu Transactions','Purchases & Suppliers','Stock Costs','Day Close','Operating Expenses'],
-          'Day Close':['Sales','Table Orders','Stock Counts'],
+          'Day Close':['Sales History','Table Orders','Stock Counts'],
           'Purchases & Suppliers':['Stock Management','Stock Costs','Business Reports'],
           'Operating Expenses':['Day Close','Business Reports'],
           'Stock Counts':['Stock Management','Day Close'],
@@ -6609,8 +6641,13 @@ async function staffDashboard() {
 
   const canOpenSection = (view) => Array.from(tabs.querySelectorAll('[data-view]'))
     .some((tab) => tab.dataset.view === view);
-  const savedSection = (state) => state?.staffAccount === session?.user.id && state.staffWorkspace === staffWorkspace &&
-    canOpenSection(state.staffSection) ? state.staffSection : staffWorkspace === 'chef' ? 'Kitchen Orders' : 'Dashboard';
+  const savedSection = (state) => {
+    if (state?.staffAccount === session?.user.id && state.staffWorkspace === staffWorkspace) {
+      if (canOpenSection(state.staffSection)) return state.staffSection;
+      if (state.staffSection === 'Sales' && canOpenSection('Sales History')) return 'Sales History';
+    }
+    return staffWorkspace === 'chef' ? 'Kitchen Orders' : 'Dashboard';
+  };
   const sectionState = (view) => ({ ...history.state, staffAccount:session.user.id, staffWorkspace, staffSection:view });
 
   async function navigate(view, formId, restoring = false) {
@@ -6703,24 +6740,26 @@ async function staffDashboard() {
     chefFooter.onclick = () => void navigate('Food Menu');
     const hasAny = (...permissions) => permissions.some(managerCan);
     const groups = staffWorkspace === 'chef' ? [
-      ['Kitchen',[['Kitchen Orders',true],['Food Transactions',true],['Kitchen Stock',true],['Food Menu',true]]],
+      ['Kitchen',[['Kitchen Orders',true],['Food Transactions',true],['Kitchen Stock',true],['Kitchen Stock History',true],['Food Menu',true]]],
       ['Shift',[['Attendance',true]]],
       ['My account',[['Change password',true]]]
     ] : [
       ['Overview',[['Dashboard',true]]],
       ['Guest service',[
+        ['Sales',['cashier','server'].includes(staffWorkspace)],
         ['Service Orders',['server','cashier'].includes(staffWorkspace)],
         ['My Table Orders',staffWorkspace === 'server'],
         ['Pending Bookings',staffWorkspace === 'server'],
-        ['Table Orders',handlesOrders()], ['Sales',canOpenSales()], ['Reservations',handlesReservations()],
+        ['Pending Sales',staffWorkspace === 'cashier'],
+        ['Table Orders',handlesOrders()], ['Reservations',handlesReservations()],
         ['Table Setup',managerCan('orders')], ['Waitstaff Roster',managerCan('roster')]
       ]],
       ['Team',[
-        ['Attendance',true], ['Messages',true], ['Work Log',Boolean(job().entries)],
+        ['Attendance',true], ['Messages',true], ['Work Log',Boolean(job().entries)], ['Work History',Boolean(job().entries)],
         ['Team Updates',managerCan('team')], ['Payroll',managerCan('payroll_payments') || managerCan('shortfalls')]
       ]],
       ['Inventory',[
-        ['Stock Management',managerCan('stock')], ['Purchases & Suppliers',hasAny('inventory_purchases','supplier_balances','purchase_corrections')],
+        ['Stock Management',managerCan('stock')], ['Stock Movements',managerCan('stock')], ['Purchases & Suppliers',hasAny('inventory_purchases','supplier_balances','purchase_corrections')],
         ['Stock Counts',managerCan('stock_counts')], ['Stock Costs',hasAny('inventory_purchases','cost_history')]
       ]],
       ['Finance',[
@@ -6728,6 +6767,7 @@ async function staffDashboard() {
         ['POS & VAT',administrator()],
         ['Business Reports',hasAny('reports','daily_profit','stock_losses')],
         ['My Transactions',staffWorkspace === 'server'],
+        ['Sales History',handlesSales()],
         ['Menu Transactions',staffWorkspace !== 'server' && (canOpenSales() || managerCan('reports'))]
       ]],
       ['Website',[
@@ -6764,6 +6804,11 @@ async function staffDashboard() {
       'Service Orders':'take customer table order kitchen',
       'My Table Orders':'live table order kitchen ready served full bill cashier',
       'Pending Bookings':'awaiting payment edit booking cancel print',
+      'Pending Sales':'awaiting payment resume sale checkout customer bill receipt',
+      'Sales History':'recorded finalized transaction receipt print void cashier date',
+      'Stock Movements':'stock movement history inventory additions removals losses',
+      'Kitchen Stock History':'food stock history kitchen waste ingredients dates',
+      'Work History':'my previous work log activity handovers',
       'Kitchen Stock':'ingredients inventory batches plates waste stock counts',
       'Food Menu':'dishes prices plates extras meals recipes',
       Dashboard:'overview home quick actions', Attendance:'shift clock in clock out check in check out',
