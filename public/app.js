@@ -6561,12 +6561,20 @@ async function staffDashboard() {
       const archivePage = accountPage === 'Archived Staff';
       const rolesPage = accountPage === 'Staff Roles';
       const managerPage = accountPage === 'Manager Permissions';
-      const people = (await rows('staff_profiles', 'order=name')).filter(person => !person.permanently_deleted_at);
+      const [profiles,emailDirectory] = await Promise.all([
+        rows('staff_profiles','order=name'),rpc('staff_account_email_directory',{}).catch(() => null)
+      ]);
       if (request !== generation || !session) return;
+      const emailsById = new Map((emailDirectory || []).map(entry => [entry.id,entry.email]));
+      const people = profiles.filter(person => !person.permanently_deleted_at).map(person =>
+        ({ ...person,email:emailsById.get(person.id) || '' }));
       const deputy = people.find(person => person.deputy_administrator);
       const hasManagerRole = person => [person.role,person.secondary_role,person.deputy_workspace_role].includes('manager');
       const canManage = (person) => person.id !== profile.id && !person.deputy_administrator &&
         (administrator() || (person.role !== 'admin' && (admin() || !hasManagerRole(person))));
+      const canResetPassword = person => admin() && person.id !== profile.id && person.status === 'active' &&
+        Boolean(person.email) && !person.permanent_removal &&
+        (administrator() || (person.role !== 'admin' && !person.deputy_administrator));
       const canAssignExtra = person => person.status !== 'archived' &&
         (administrator() ? person.id !== profile.id : admin() && person.role !== 'admin');
       const canManageManager = person => admin() && hasManagerRole(person) && person.status !== 'archived' &&
@@ -6596,6 +6604,7 @@ async function staffDashboard() {
           'Create or link a staff sign-in account.') + '</p></div></div>' +
         workspaceLinks(['Staff Accounts','Archived Staff','Create Staff Account','Staff Roles','Manager Permissions','Deputy Access']
           .filter(view => view !== accountPage)) +
+        (emailDirectory === null && (rosterPage || archivePage || rolesPage || managerPage) ? '<p>Staff sign-in emails could not be loaded. Refresh the page to retry.</p>' : '') +
         (administrator() ? '<section class="staff-access-card staff-deputy-seat" aria-labelledby="deputy-access-heading"' +
           (accountPage === 'Deputy Access' ? '' : ' hidden') + '>' +
           '<div class="staff-roster-heading"><h3 id="deputy-access-heading">Deputy Administrator</h3><span>' +
@@ -6616,14 +6625,15 @@ async function staffDashboard() {
         '<h3 id="team-roster-heading">' + (rolesPage ? 'Second roles' : managerPage ? 'Manager access' : archivePage ? 'Archived accounts' : 'Team roster') +
         '</h3><span>' + visiblePeople.length + (visiblePeople.length === 1 ? ' account' : ' accounts') + '</span></div>' +
         (visiblePeople.length ? '<div class="staff-account-filters">' +
-          input('Search team roster','staff_account_search','type="search" placeholder="Search by name or role" autocomplete="off"') +
+          input('Search team roster','staff_account_search','type="search" placeholder="Search by name, email or role" autocomplete="off"') +
           '<label>Account status<select id="staff-account-filter">' + option('','All statuses') +
           Object.entries(statusLabels).filter(([value]) => archivePage ? value === 'archived' : value !== 'archived').map(([value,label]) => option(value,label)).join('') + '</select></label></div>' +
           '<p class="staff-account-results" role="status"></p><ul class="staff-account-list">' + visiblePeople.map((person) =>
           '<li data-status="' + text(person.status) + '" data-search-text="' +
-          text([person.name,rosterRole(person),workspaceLabel(secondRole(person)),person.status].join(' ')) +
+          text([person.name,person.email,rosterRole(person),workspaceLabel(secondRole(person)),person.status].join(' ')) +
           '"><div class="staff-account-identity"><strong>' + text(person.name) + '</strong>' +
           (person.id === profile.id ? ' <span class="staff-roster-self">(you)</span>' : '') +
+          '<p class="staff-account-email">' + text(person.email || 'No sign-in email available') + '</p>' +
           '<div class="staff-account-tags"><span class="staff-role-tag">' + text(rosterRole(person)) + '</span>' +
           (secondRole(person) ? '<span class="staff-role-tag">' + text(workspaceLabel(secondRole(person))) + '</span>' : '') +
           '<span class="staff-account-status" data-status="' + text(person.status) + '">' +
@@ -6631,13 +6641,14 @@ async function staffDashboard() {
           (hasManagerRole(person) ? '<span class="staff-role-tag">' +
             (person.manager_access_enabled === false ? 'Manager access paused' : 'Manager access granted') + '</span>' : '') +
           '</div></div>' +
-          ((rosterPage || archivePage) && canManage(person) ? '<div class="staff-account-actions">' +
-            (person.permanent_removal ? (administrator() ? action('permanent-remove-staff','Retry permanent deletion',record(person.id)) : '<span>Permanent deletion pending</span>') :
+          ((rosterPage || archivePage) && (canManage(person) || canResetPassword(person)) ? '<div class="staff-account-actions">' +
+            (canManage(person) ? (person.permanent_removal ? (administrator() ? action('permanent-remove-staff','Retry permanent deletion',record(person.id)) : '<span>Permanent deletion pending</span>') :
               (person.status === 'archived' ? '' : action('edit-staff','Edit',record(person.id))) +
               (person.status === 'active' ? action('suspend','Suspend',record(person.id)) : action('reinstate','Reinstate',record(person.id))) +
               (administrator() ? action('remove-staff',person.status === 'archived' ? 'Resolve open work' : 'Delete staff account',record(person.id)) :
                 person.status === 'archived' ? '' : action('archive','Archive',record(person.id))) +
-              (archivePage && administrator() ? action('permanent-remove-staff','Permanently delete',record(person.id)) : '')) + '</div>' : '') +
+              (archivePage && administrator() ? action('permanent-remove-staff','Permanently delete',record(person.id)) : '')) : '') +
+            (rosterPage && canResetPassword(person) ? action('reset-staff-password','Reset password',record(person.id)) : '') + '</div>' : '') +
           (rolesPage && canAssignExtra(person) ? '<details class="manager-permission-editor"><summary>Second role</summary>' +
             '<form data-second-role="' + text(person.id) + '"><label>Additional workspace<select name="additional_role">' +
             option('',person.deputy_administrator ? 'Use primary job role' : 'No second role') +
@@ -6779,6 +6790,19 @@ async function staffDashboard() {
           if (session && current === accountPage) {
             await show(accountPage,enabled ? 'Manager access granted.' : 'Manager access revoked.');
           }
+          return;
+        }
+        if (operation === 'reset-staff-password' && person && canResetPassword(person)) {
+          if (!await confirmAction('Reset password for ' + person.name + '?',
+            'Send a private password reset link to ' + person.email + '. The staff member will choose their own new password.',
+            'Send reset email',false)) return;
+          const auth = await getStaffSession();
+          const response = await fetch('/api/staff-password-reset',{ method:'POST',
+            headers:{ Authorization:'Bearer ' + auth.access_token,'Content-Type':'application/json',...workspaceHeader() },
+            body:JSON.stringify({ target:person.id }) });
+          const result = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(result.message || 'The password reset could not be requested.');
+          if (request === generation && session) status.textContent = result.message || 'Reset email queued.';
           return;
         }
         if (!person || !canManage(person)) return;
@@ -7350,6 +7374,55 @@ async function staffDashboard() {
     finally { logout.disabled = false; }
   });
 
+  const recoveryFragment = new URLSearchParams(window.location.hash.slice(1));
+  if (recoveryFragment.has('password-reset')) {
+    let recoveryHash = recoveryFragment.get('password-reset');
+    history.replaceState(null,'',window.location.pathname + window.location.search);
+    const recoveryForm = select('#staff-password-recovery');
+    if (!/^[A-Za-z0-9_-]{16,256}$/.test(recoveryHash || '')) {
+      status.dataset.tone = 'error';
+      status.textContent = 'This password reset link is invalid. Ask your administrator for a new link.';
+      return;
+    }
+    let recoveryAuth;
+    login.hidden = true;
+    recoveryForm.hidden = false;
+    recoveryForm.elements.new_password.focus();
+    select('#cancel-password-recovery').addEventListener('click',async () => {
+      if (recoveryForm.querySelector('button[type=submit]').disabled) return;
+      if (recoveryAuth) await api('/auth/v1/logout?scope=local',{ method:'POST',token:recoveryAuth.access_token }).catch(() => {});
+      recoveryAuth = null;
+      recoveryHash = null;
+      recoveryForm.reset();
+      recoveryForm.hidden = true;
+      login.hidden = false;
+      status.textContent = 'Sign in to continue.';
+    });
+    submit(recoveryForm,status,async ({ new_password,confirm_password }) => {
+      if (new_password !== confirm_password) throw new Error('The new passwords do not match.');
+      if (new TextEncoder().encode(new_password).length > 72) throw new Error('Use a password of at most 72 bytes.');
+      if (!recoveryAuth) {
+        try {
+          recoveryAuth = await api('/auth/v1/verify',{ method:'POST',token:null,
+            body:{ type:'recovery',token_hash:recoveryHash } });
+        } catch {
+          throw new Error('This reset link has expired or is invalid. Ask your administrator for a new one.');
+        }
+        recoveryHash = null;
+      }
+      if (!recoveryAuth?.access_token || !recoveryAuth.user?.id) throw new Error('The reset session could not be verified.');
+      await getAccount(recoveryAuth);
+      await api('/auth/v1/user',{ method:'PUT',token:recoveryAuth.access_token,body:{ password:new_password } });
+      const resetToken = recoveryAuth.access_token;
+      recoveryAuth = null;
+      recoveryForm.reset();
+      recoveryForm.hidden = true;
+      await api('/auth/v1/logout?scope=global',{ method:'POST',token:resetToken }).catch(() => {});
+      await withSessionLock(() => saveSession(null));
+      showSignIn('Password changed. Sign in with your new password.');
+    });
+    return;
+  }
   const saved = readSession();
   if (saved?.refresh_token && saved.user?.id) {
     session = saved;

@@ -11,6 +11,8 @@ function brandedEmail(email) {
   const date = new Intl.DateTimeFormat('en-NG', {
     timeZone:'Africa/Lagos', dateStyle:'long', timeStyle:'short'
   }).format(new Date(email.created_at));
+  const resetUrl = email.subject === 'BiLORB Team Portal password reset'
+    ? email.message.match(/https:\/\/bilorblounge\.com\/staff\/#password-reset=[A-Za-z0-9_-]{16,256}(?=\s|$)/)?.[0] : null;
   const paragraphs = email.message.trim().replace(/\n\nBiLORB Lounge & Restaurant$/,'').split(/\r?\n\r?\n/)
     .map(paragraph => '<p style="margin:0 0 16px">' + escapeHtml(paragraph).replace(/\r?\n/g,'<br>') + '</p>').join('');
   const html = '<!doctype html><html lang="en"><body style="margin:0;background:#edf4f3;color:#17363a;font-family:Arial,sans-serif">' +
@@ -22,7 +24,8 @@ function brandedEmail(email) {
     '<tr><td style="padding:24px"><h1 style="margin:0 0 8px;color:#084752;font: bold 26px Georgia,serif">' + escapeHtml(email.subject) + '</h1>' +
     '<p style="margin:0 0 22px;color:#486166;font-size:14px">' + escapeHtml(date) + ' · West Africa Time</p>' +
     '<div style="font-size:16px;line-height:1.6;overflow-wrap:anywhere">' + paragraphs + '</div>' +
-    '<a href="' + portalUrl + '" style="display:inline-block;padding:12px 18px;background:#086273;color:#fff;text-decoration:none;border-radius:6px;font-weight:bold">Open Team Portal</a>' +
+    '<a href="' + escapeHtml(resetUrl || portalUrl) + '" style="display:inline-block;padding:12px 18px;background:#086273;color:#fff;text-decoration:none;border-radius:6px;font-weight:bold">' +
+    (resetUrl ? 'Choose a new password' : 'Open Team Portal') + '</a>' +
     '</td></tr><tr><td style="padding:16px 24px;border-top:1px solid #d6e3e1;color:#486166;font-size:13px">BiLORB Team Portal · Olodo, Ibadan</td></tr>' +
     '</table></td></tr></table></body></html>';
   return { html,text:email.message + '\n\n' + date + ' (West Africa Time)\nTeam Portal: ' + portalUrl };

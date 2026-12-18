@@ -2308,3 +2308,6 @@
   .staff-shortcuts .button { font-size: .82rem; padding-inline: .45rem; }
   .staff-record-table tbody td { grid-template-columns: minmax(0, 1fr); gap: .1rem; }
 }
+
+.staff-account-email { margin: .25rem 0 0; color: var(--brand-muted); font-size: .9rem; overflow-wrap: anywhere; }
+#staff-password-recovery .button { min-height: 44px; }

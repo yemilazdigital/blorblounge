@@ -7,8 +7,8 @@
   <title>BiLORB Team Portal</title>
   <link rel="icon" type="image/svg+xml" href="/bilorb-mark.svg">
   <link rel="stylesheet" href="/style.css?v=20261211-pos-laptop">
-  <link rel="stylesheet" id="staff-styles" href="/staff.css?v=20261218-other-served-by">
-  <script type="module" src="/app.js?v=20261218-other-served-by"></script>
+  <link rel="stylesheet" id="staff-styles" href="/staff.css?v=20261218-staff-password-reset">
+  <script type="module" src="/app.js?v=20261218-staff-password-reset"></script>
 </head>
 <body data-page="staff">
   <a class="staff-skip" href="#main">Skip to content</a>
@@ -74,6 +74,13 @@
           </div>
         </div>
         <button class="button" type="submit">Sign in</button>
+      </form>
+      <form id="staff-password-recovery" class="login" hidden>
+        <div class="staff-login-heading"><h2>Choose a new password</h2><p>Set a private password for your BiLORB staff account.</p></div>
+        <label>New password<input name="new_password" type="password" autocomplete="new-password" minlength="6" maxlength="72" required></label>
+        <label>Confirm new password<input name="confirm_password" type="password" autocomplete="new-password" minlength="6" maxlength="72" required></label>
+        <button class="button" type="submit">Save new password</button>
+        <button id="cancel-password-recovery" type="button" class="button">Back to sign in</button>
       </form>
       <section id="staff-role-chooser" class="staff-access-card staff-role-chooser" aria-labelledby="staff-role-chooser-title" hidden>
         <h2 id="staff-role-chooser-title" tabindex="-1">Choose your role</h2>
