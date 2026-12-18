@@ -2420,3 +2420,20 @@
 @media (prefers-reduced-motion: reduce) {
   .staff-shortcuts .button { transition: none; }
 }
+
+.drinks-menu-controls { display: flex; flex-wrap: wrap; gap: .65rem; margin-block: 1rem; }
+.drinks-menu-controls .button { min-height: 48px; }
+.drinks-menu-status { color: var(--brand-muted); margin-bottom: .75rem; }
+.drinks-menu-preview { display: grid; gap: 1rem; justify-items: center; }
+.drinks-menu-preview img { display: block; width: min(100%, 740px); height: auto; border-radius: .35rem; box-shadow: 0 .4rem 1.5rem #0005; }
+@media (max-width: 520px) {
+  .drinks-menu-controls .button { flex: 1 1 9rem; }
+}
+@page bilorb-drinks-menu { size: A4 portrait; margin: 0; }
+@media screen { .print-drinks-menu { display: none; } }
+@media print {
+  body:has(> .print-drinks-menu) > :not(.print-drinks-menu) { display: none !important; }
+  body:has(> .print-drinks-menu) { page: bilorb-drinks-menu; display: block; min-height: 0; margin: 0; padding: 0; background: #fff; }
+  .print-drinks-menu img { display: block; width: 210mm; height: 297mm; max-width: 100%; break-inside: avoid; break-after: page; print-color-adjust: exact; }
+  .print-drinks-menu img:last-child { break-after: auto; }
+}

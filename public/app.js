@@ -6602,6 +6602,72 @@ async function staffDashboard() {
     },
     'Add Menu Item': () => views['Menu Management'](),
     'Menu Categories': () => views['Menu Management'](),
+    async 'Drinks Price List'() {
+      if (!administrator()) throw new Error('Administrator access is required.');
+      const request = generation;
+      panel.innerHTML = '<div class="staff-menu-heading"><div><h2>Drinks price list</h2>' +
+        '<p>Download or print the current published drinks menu with BiLORB branding.</p></div></div>' +
+        workspaceLinks(['Menu Management','Menu Categories']) +
+        '<div class="drinks-menu-controls">' + action('download-drinks-menu','Download PDF') +
+        action('print-drinks-menu','Print menu') + action('refresh-drinks-menu','Refresh prices') + '</div>' +
+        '<p class="drinks-menu-status" role="status"></p><div class="drinks-menu-preview" aria-label="Drinks menu preview"></div>';
+      const preview = panel.querySelector('.drinks-menu-preview');
+      const info = panel.querySelector('.drinks-menu-status');
+      const controls = panel.querySelectorAll('.drinks-menu-controls button');
+      const {renderDrinksMenu,drinksMenuPdf} = await import('/drinks-price-list.js');
+      async function loadMenu() {
+        const [categories,items] = await Promise.all([
+          rows('menu_categories','select=id,name,menu_group,merged_into&order=name,id',{cache:'no-store'}),
+          rows('menu_items','select=id,name,price,category_id,selling_unit&available=eq.true&order=name,id',{cache:'no-store'})
+        ]);
+        if (request !== generation || !session || !administrator()) return [];
+        const groups = categories.filter(category => !category.merged_into && menuGroup(category) === 'drinks')
+          .map(category => ({name:category.name,items:items.filter(item => item.category_id === category.id).map(item => ({
+            name:item.name + (item.selling_unit && item.selling_unit !== 'each' ? ' (per ' + item.selling_unit + ')' : ''),price:item.price
+          }))})).filter(group => group.items.length);
+        const count = groups.reduce((total,group) => total+group.items.length,0);
+        if (!count) { preview.replaceChildren(); info.textContent = 'No published drinks are available.'; return []; }
+        const pages = await renderDrinksMenu(groups);
+        if (request !== generation || !session || !administrator()) return [];
+        preview.replaceChildren(...pages.map((page,index) => {
+          const image = document.createElement('img');
+          image.src = page.toDataURL('image/png');
+          image.alt = 'BiLORB drinks menu, page ' + (index+1) + ' of ' + pages.length;
+          return image;
+        }));
+        info.textContent = count + ' drinks · ' + groups.length + ' categories · ' + pages.length + ' A4 page' + (pages.length === 1 ? '' : 's');
+        return pages;
+      }
+      async function perform(operation) {
+        controls.forEach(control => { control.disabled = true; });
+        info.textContent = 'Refreshing current menu prices…';
+        try {
+          const pages = await loadMenu();
+          if (!pages.length || request !== generation || !session || !administrator()) return;
+          if (operation === 'download-drinks-menu') {
+            const url = URL.createObjectURL(drinksMenuPdf(pages));
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = 'BiLORB-drinks-menu-' + localDay() + '.pdf';
+            document.body.append(link);link.click();link.remove();
+            setTimeout(() => URL.revokeObjectURL(url),60000);
+          } else if (operation === 'print-drinks-menu') {
+            document.querySelector('.print-drinks-menu')?.remove();
+            const print = document.createElement('div');
+            print.className = 'print-drinks-menu';
+            const images = Array.from(preview.querySelectorAll('img'),image => image.cloneNode());
+            print.append(...images);document.body.append(print);
+            try { await Promise.all(images.map(image => image.decode())); }
+            catch { print.remove(); throw new Error('Unable to prepare the printed menu. Try again.'); }
+            if (request !== generation || !session || !administrator()) { print.remove();return; }
+            window.addEventListener('afterprint',() => print.remove(),{once:true});
+            window.print();
+          }
+        } finally { controls.forEach(control => { control.disabled = false; }); }
+      }
+      onActions(({action:operation}) => perform(operation));
+      await perform('refresh-drinks-menu');
+    },
     async 'Menu Management'() {
       const request = generation;
       const menuPage = current;
@@ -6624,7 +6690,7 @@ async function staffDashboard() {
           'Review prices and guest menu availability.') + '</p></div><div class="staff-menu-links">' +
         '<a class="button" href="/menu/" target="_blank" rel="noopener">View guest menu <span aria-hidden="true">↗</span></a>' +
         '<a class="button" href="/menu-qr.svg" download="bilorb-menu-qr.svg">Download menu QR</a></div></div>' +
-        workspaceLinks(['Menu Management','Add Menu Item','Menu Categories'].filter(view => view !== menuPage)) +
+        workspaceLinks(['Menu Management','Add Menu Item','Menu Categories','Drinks Price List'].filter(view => view !== menuPage)) +
         '<details class="staff-menu-section staff-menu-category"' + (menuPage === 'Menu Categories' ? ' open' : ' hidden') + '><summary>Add a subcategory</summary>' +
         form('category','<div class="staff-menu-fields">' +
           dropdown('Menu group','menu_group',Object.entries(menuGroups).map(([group,label]) => option(group,label))) +
@@ -7633,7 +7699,7 @@ async function staffDashboard() {
         ['Menu Transactions',staffWorkspace !== 'server' && (canOpenSales() || managerCan('reports'))]
       ]],
       ['Menu',[
-        ['Menu Management',managerCan('menu')], ['Add Menu Item',managerCan('menu')], ['Menu Categories',managerCan('menu')], ['Menu Welcome',admin()]
+        ['Menu Management',managerCan('menu')], ['Add Menu Item',managerCan('menu')], ['Menu Categories',managerCan('menu')], ['Drinks Price List',administrator()], ['Menu Welcome',admin()]
       ]],
       ['Website',[
         ['Weekly Programme',managerCan('programme')],
@@ -7703,7 +7769,7 @@ async function staffDashboard() {
       'Stock Alerts':'low stock threshold notification',
       'Stock Recipes & Batches':'recipe ingredients kitchen production portions',
       'Add Menu Item':'add edit price item photo selling unit',
-      'Menu Categories':'food drinks menu subcategory',
+      'Menu Categories':'food drinks menu subcategory', 'Drinks Price List':'download pdf print drinks beverages prices bar price list',
       'Day Close':'end of day close reopen sign off shift summary daily cash reconciliation till drawer variance pos',
       'POS & VAT':'payment terminal card transfer machine tax rate exempt inclusive exclusive receipt',
       'Shift Access':'require role check in on duty attendance permissions',
