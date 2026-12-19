@@ -1,3 +1,41 @@
+const OFFLINE_CACHE = 'bilorb-staff-shell-20261219-offline-orders';
+const SHELL = [
+  '/staff/','/app.js?v=20261219-offline-orders','/config.js','/staff/offline-sales.js',
+  '/style.css?v=20261211-pos-laptop','/staff.css?v=20261219-offline-orders',
+  '/bilorb-mark.svg','/bilorb-wordmark.svg','/bilorb-email-mark.png','/staff/manifest.webmanifest'
+];
+const shellPaths = new Set(SHELL.map(path => new URL(path,self.location.origin).pathname));
+self.addEventListener('install',event=>{
+  event.waitUntil(caches.open(OFFLINE_CACHE).then(cache=>cache.addAll(SHELL)).then(()=>self.skipWaiting()));
+});
+self.addEventListener('activate',event=>{
+  event.waitUntil((async()=>{
+    for(const key of await caches.keys()) {
+      if(key.startsWith('bilorb-staff-shell-')&&key!==OFFLINE_CACHE) await caches.delete(key);
+    }
+    await self.clients.claim();
+  })());
+});
+self.addEventListener('fetch',event=>{
+  const url=new URL(event.request.url);
+  if(event.request.method!=='GET'||url.origin!==self.location.origin) return;
+  const staffNavigation=event.request.mode==='navigate'&&url.pathname==='/staff/';
+  if(!staffNavigation&&!shellPaths.has(url.pathname)) return;
+  event.respondWith((async()=>{
+    const cache=await caches.open(OFFLINE_CACHE);
+    const key=staffNavigation?'/staff/':event.request;
+    try {
+      const response=await fetch(event.request);
+      if(response.ok) { await cache.put(key,response.clone()).catch(()=>{}); return response; }
+      return response.status>=500 ? (await cache.match(key))||response : response;
+    } catch(error) {
+      const saved=await cache.match(key);
+      if(saved) return saved;
+      throw error;
+    }
+  })());
+});
+
 self.addEventListener('push', event => {
   event.waitUntil((async () => {
     const pages = await self.clients.matchAll({ type:'window',includeUncontrolled:true });

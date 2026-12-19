@@ -2460,3 +2460,22 @@
   gap: .65rem;
 }
 [data-payment-share] label, [data-payment-share] input, [data-payment-share] select { min-width: 0; }
+
+/* Offline booking and local recovery */
+.offline-status-card {
+  border: 1px solid var(--brand-line);
+  border-inline-start: 4px solid #e2c16f;
+  border-radius: .6rem;
+  padding: .9rem 1rem;
+  margin: 1rem 0;
+  background: var(--brand-mist);
+}
+.offline-status-card p { margin: .4rem 0 0; }
+#offline-order-form, #offline-order-lines { display:grid; gap:.8rem; min-width:0; }
+.offline-order-line { grid-template-columns:minmax(0,2fr) minmax(5rem,.6fr) auto; }
+.offline-order-line label { min-width:0; }
+#offline-add-line { margin-top:.75rem; }
+@media(max-width:600px) {
+  .offline-order-line { grid-template-columns:minmax(0,1fr) minmax(5rem,.55fr); }
+  .offline-order-line [data-remove-line] { grid-column:1 / -1; width:100%; }
+}

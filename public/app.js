@@ -1,4 +1,5 @@
 import config from './config.js';
+import { createOfflineSalesStore, lastOfflineWorkspace, usableOfflineSnapshot, isConnectionError } from './staff/offline-sales.js';
 
 const page = document.body.dataset.page;
 const select = (selector) => document.querySelector(selector);
@@ -1983,6 +1984,109 @@ async function staffDashboard() {
       dialog.showModal();
     });
   }
+  const salesOfflineRoles = ['cashier','server'];
+  let offlineSyncRunning=false;
+  let offlineSnapshotRequest=0;
+  let offlineMode=false;
+  let offlineProfileRestored=false;
+  const offlineStore = (accountId=profile?.id,workspace=staffWorkspace) => {
+    try { return accountId && salesOfflineRoles.includes(workspace) ? createOfflineSalesStore(localStorage,config.url,accountId,workspace) : null; }
+    catch { return null; }
+  };
+  const connectionLost = error => !navigator.onLine || isConnectionError(error);
+  function savedOfflineSnapshot() {
+    const snapshot=offlineStore()?.readSnapshot();
+    return usableOfflineSnapshot(snapshot)?snapshot:null;
+  }
+  async function prepareOfflineSales() {
+    const store=offlineStore();
+    if (!store || !shiftAccess?.allowed || !session || !navigator.onLine) return;
+    const request=++offlineSnapshotRequest;
+    const accountId=profile.id, workspace=staffWorkspace;
+    try {
+      const [menu,ready,cashiers,servers] = await Promise.all([
+        rows('menu_items','select=id,name,price,menu_categories(name,menu_group)&available=eq.true&order=name,id'),
+        rpc('sale_ready_menu_items',{}),rpc('pending_sale_cashiers',{}),
+        workspace==='cashier'?rows('waitresses','select=id,name,manually_entered&active=eq.true&order=name'):[]
+      ]);
+      if(request!==offlineSnapshotRequest || profile?.id!==accountId || staffWorkspace!==workspace || !shiftAccess?.allowed) return;
+      const readyIds=new Set(ready.map(item=>String(item.menu_item_id)));
+      store.saveSnapshot({allowed:true,verifiedAt:Date.now(),account:{id:accountId,name:profile.name,role:workspace,status:'active'},
+        menuVerifiedAt:Date.now(),items:menu.filter(item=>readyIds.has(String(item.id))),cashiers,servers:servers.filter(person=>!person.manually_entered)});
+    } catch(error) { console.warn('Offline menu could not refresh.',error.message); }
+  }
+  function syncOfflineBadge() {
+    const count=offlineStore()?.listBookings().length || 0;
+    if(session && offlineStore()) { pendingCounts['Offline Orders']=count; renderPendingCounts(); }
+  }
+  async function syncOfflineBookings(forceId=null) {
+    if(!session || staffWorkspace!=='server' || !profile || !navigator.onLine || offlineSyncRunning) return;
+    const store=offlineStore();
+    if(!store) return;
+    const accountId=profile.id;
+    const queued=store.listBookings().filter(entry=>forceId ? entry.id===forceId : entry.state!=='review');
+    if(!queued.length) return;
+    offlineSyncRunning=true;
+    async function send() {
+      let synced=0;
+      for(const entry of queued) {
+        if(!session || profile?.id!==accountId || staffWorkspace!=='server' || !navigator.onLine) break;
+        if(!store.readBooking(entry.id)) continue;
+        try {
+          await rpc('sync_offline_waitstaff_booking',{booking_key:entry.id,assigned_cashier:entry.assignedCashier||null,
+            captured_at:entry.capturedAt,sale_notes:entry.notes||'',sale_lines:entry.items.map(({id,quantity,unit_price})=>({id,quantity,unit_price}))});
+          store.removeBooking(entry.id);
+          synced++;
+        } catch(error) {
+          if(!store.readBooking(entry.id)) continue;
+          const interrupted=connectionLost(error) || error.status>=500 || error.status===429 || [401,403].includes(error.status);
+          const waitingForCashier=!entry.assignedCashier && /cashier on shift|pending sale limit|room for another pending sale/i.test(error.message);
+          const waitingForShift=/sign in under waitstaff|check in to synchronize/i.test(error.message);
+          const retryable=interrupted || waitingForCashier || waitingForShift;
+          store.saveBooking({...entry,state:retryable?'queued':'review',error:interrupted?'Waiting for connection or verified sign-in.':error.message});
+          if(retryable) break;
+        }
+      }
+      if(session && profile?.id===accountId && staffWorkspace==='server') {
+        syncOfflineBadge();
+        if(synced) {
+          status.textContent=synced+' offline '+(synced===1?'booking synchronized.':'bookings synchronized.');
+          void refreshPendingCounts();
+        }
+      }
+    }
+    try {
+      if(navigator.locks) await navigator.locks.request('bilorb:offline-sync:'+config.url+':'+accountId,send);
+      else await send();
+    } finally {
+      offlineSyncRunning=false;
+      if(session && profile?.id===accountId && staffWorkspace==='server' && current==='Offline Orders') {
+        renderOfflineQueue?.();
+      }
+    }
+  }
+  let renderOfflineQueue;
+  if('serviceWorker' in navigator) {
+    void navigator.serviceWorker.register('/staff/order-alert-worker.js',{scope:'/staff/'}).catch(()=>{});
+  }
+  window.addEventListener('online',async()=>{
+    if(!session || !offlineStore()) return;
+    try {
+      const state=await syncShiftAccess(generation);
+      if(state?.allowed) {
+        offlineMode=false;
+        await prepareOfflineSales();
+        await syncOfflineBookings();
+        if(current==='Offline Orders') await show(current);
+      }
+    } catch { /* Retry during the shift access monitor or on the next connection. */ }
+  });
+  window.addEventListener('offline',()=>{
+    if(session && offlineStore()) {
+      offlineMode=true;
+      status.textContent='Connection lost. Open Offline Orders to review saved drafts and continue booking.';
+    }
+  });
   let welcomePreview;
   let openStockCostEditor;
   const manager = () => admin() ||
@@ -2276,9 +2380,10 @@ async function staffDashboard() {
         if (updated > revision) fresh[view] = pendingCounts[view];
       }
       pendingCounts = fresh;
+      if(offlineStore()) pendingCounts['Offline Orders']=offlineStore().listBookings().length;
       renderPendingCounts();
     } catch {
-      if (request === pendingCountRequest) resetPendingCounts();
+      if (request === pendingCountRequest) { resetPendingCounts(); syncOfflineBadge(); }
     }
   }
   function resetShiftAccess() {
@@ -2292,6 +2397,17 @@ async function staffDashboard() {
     if (request !== generation || !session) return null;
     if (!next) throw new Error('Choose an active staff workspace.');
     shiftAccess = next;
+    offlineMode=false;
+    const store=offlineStore();
+    if(store) {
+      try {
+        if(!next.allowed) store.invalidateSnapshot();
+        else {
+          const snapshot=store.readSnapshot();
+          if(snapshot) store.saveSnapshot({...snapshot,allowed:true,verifiedAt:Date.now()});
+        }
+      } catch { /* Online operations remain available if local storage is unavailable. */ }
+    }
     shiftControl.hidden = false;
     shiftControl.textContent = next.shift ? 'Check out' : 'Check in';
     return next;
@@ -2304,7 +2420,13 @@ async function staffDashboard() {
       const previous = shiftAccess?.allowed;
       try {
         const next = await syncShiftAccess(request);
-        if (next) void refreshPendingCounts();
+        if (next) {
+          void refreshPendingCounts();
+          if(next.allowed && offlineStore()) {
+            if(!savedOfflineSnapshot()) void prepareOfflineSales();
+            void syncOfflineBookings();
+          }
+        }
         if (next && previous !== undefined && previous !== next.allowed && !['Attendance','Attendance History'].includes(current)) {
           await show(current,next.allowed ? 'Shift access restored.' : 'Check in to use your workspace.');
         }
@@ -3687,6 +3809,13 @@ async function staffDashboard() {
       const existingFoodIds = new Set((editingDraft?.items || []).map(item => String(item.id)));
       const sellable = menu.filter(item => readyIds.has(String(item.id)) ||
         (item.menu_categories?.menu_group === 'food' && existingFoodIds.has(String(item.id))));
+      if(canEnter && shiftAccess?.allowed && offlineStore()) {
+        try {
+          offlineStore().saveSnapshot({allowed:true,verifiedAt:Date.now(),account:{id:profile.id,name:profile.name,role:staffWorkspace,status:'active'},
+            menuVerifiedAt:Date.now(),items:sellable.map(({id,name,price,menu_categories})=>({id,name,price,menu_categories})),
+            cashiers:onDuty,servers:servers.map(({id,name})=>({id,name}))});
+        } catch { /* Online selling works independently of local storage. */ }
+      }
       const unlinked = menu.filter(item => item.menu_categories?.menu_group !== 'food' && !item.game_kind && !readyIds.has(String(item.id))).length;
       const latestSale = !waitstaff && sales.find(({ id }) => id === lastSaleId);
       const nameCounts = new Map();
@@ -3767,7 +3896,7 @@ async function staffDashboard() {
         (pendingQueue ? 'Review unpaid bookings and resume or finalize their payments.' : historyOnly ? 'Review recorded sales and receipts.' : waitstaff ? 'Add the customer’s items and send the order to a cashier on shift for payment.' :
           cashier ? 'Save a payment or park an unpaid sale and start another.' : 'Review recorded sales and receipts.') +
         '</p></div></div>' +
-        (waitstaff ? workspaceLinks(bookingQueue ? ['Sales','My Transactions'] : ['Pending Bookings']) : cashier ? workspaceLinks(historyOnly ? ['Sales','Pending Sales','Refund Requests','Menu Transactions'] : pendingQueue ? ['Sales','Sales History','Service Orders','Shift Handover'] : ['Pending Sales','Sales History']) : workspaceLinks(['Menu Transactions','Discount Approvals','Refund Requests','Business Reports','POS & VAT'])) +
+        (waitstaff ? workspaceLinks(bookingQueue ? ['Sales','My Transactions','Offline Orders'] : ['Pending Bookings','Offline Orders']) : cashier ? workspaceLinks(historyOnly ? ['Sales','Pending Sales','Refund Requests','Menu Transactions','Offline Orders'] : pendingQueue ? ['Sales','Sales History','Service Orders','Shift Handover','Offline Orders'] : ['Pending Sales','Sales History','Offline Orders']) : workspaceLinks(['Menu Transactions','Discount Approvals','Refund Requests','Business Reports','POS & VAT'])) +
         (latestSale && !latestSale.voided ? '<aside class="sale-receipt-ready" aria-label="Most recent saved sale"><div><strong>Receipt ready</strong><p>' + text(money.format(latestSale.amount)) +
           ' · ' + text(latestSale.payment) + ' · ' + text(saleReference(latestSale.sale_number) || '#' + receiptNumber(latestSale.id)) + '</p></div>' +
           action('print-sale','Print receipt',record(latestSale.id)) + '</aside>' : '') +
@@ -4058,17 +4187,22 @@ async function staffDashboard() {
         lines.addEventListener('change',updateTotal);
         select('#add-sale-line').addEventListener('click', () => {
           addLine().focus();
+          if(draftInEditor) draftChanged=true;
           updateTotal();
+          persistEditorDraft();
         });
         lines.addEventListener('click', (event) => {
           const control = event.target.closest('.sale-line-remove');
           if (control && lines.children.length > 1) {
             control.closest('.sale-line').remove();
+            if(draftInEditor) draftChanged=true;
             updateTotal();
             select('#add-sale-line').focus();
+            persistEditorDraft();
           }
         });
         let saleId = crypto.randomUUID();
+        let capturedAt=new Date().toISOString();
         let savingSale = false;
         const park = select('#park-sale');
         const startAnother = select('#new-sale');
@@ -4104,8 +4238,26 @@ async function staffDashboard() {
           return true;
         }
         showCashierEligibility();
+        function persistEditorDraft() {
+          if(!session || request!==generation || !offlineStore()) return;
+          const draftItems=Array.from(lines.children,line=>{
+            const item=itemsById.get(line.querySelector('select').value);
+            const quantity=line.querySelector('input[type="number"]').valueAsNumber;
+            return item && Number.isInteger(quantity) && quantity>0 ? {id:item.id,name:item.name,quantity,unit_price:item.price}:null;
+          }).filter(Boolean);
+          const value=name=>saleForm.elements[name]?.value || '';
+          const draft={id:draftInEditor?.id || saleId,capturedAt,items:draftItems,notes:value('notes'),businessDate:value('sale_date'),
+            serverId:value('waitress_id'),servedBy:value('served_by'),assignedCashier:value('assigned_cashier')==='auto'?null:value('assigned_cashier')||null,
+            serverVersion:draftInEditor?.version??null};
+          if(!draftItems.length && !draft.notes) { offlineStore()?.clearDraft(draft.id); return; }
+          try { offlineStore().saveDraft(draft); }
+          catch(error) { status.textContent=error.message; }
+        }
         const markDraftChanged = event => {
-          if (draftInEditor && !event.target.closest('[data-checkout-fields],.staff-picker-search')) { draftChanged = true; updateTotal(); }
+          if (!event.target.closest('[data-checkout-fields],.staff-picker-search')) {
+            if(draftInEditor) { draftChanged=true; updateTotal(); }
+            persistEditorDraft();
+          }
         };
         saleForm.addEventListener('input',markDraftChanged);
         saleForm.addEventListener('change',markDraftChanged);
@@ -4124,6 +4276,22 @@ async function staffDashboard() {
           return { data:Object.fromEntries(new FormData(saleForm)),items };
         }
         async function savePending(data,items) {
+          persistEditorDraft();
+          if(waitstaff && !draftInEditor) {
+            const store=offlineStore();
+            const entry={id:saleId,capturedAt,items:items.map(item=>({...item,name:itemsById.get(String(item.id))?.name||''})),
+              notes:data.notes||'',assignedCashier:data.assigned_cashier==='auto'?null:data.assigned_cashier||null,state:'queued'};
+            try { store.saveBooking(entry); }
+            catch(error) {
+              if(!navigator.onLine) throw error;
+              await rpc('sync_offline_waitstaff_booking',{booking_key:entry.id,assigned_cashier:entry.assignedCashier,captured_at:entry.capturedAt,sale_notes:entry.notes,sale_lines:items});
+              store?.clearDraft(entry.id);
+              return {queued:false};
+            }
+            store.clearDraft(entry.id);
+            await syncOfflineBookings(entry.id);
+            return {queued:Boolean(store.readBooking(entry.id))};
+          }
           const draftDetails = { draft_key:draftInEditor?.id || saleId,business_date:data.sale_date ?? today,
             sale_notes:data.notes,sale_lines:items,expected_version:draftInEditor?.version ?? null };
           if (cashier && data.waitress_id === 'other') {
@@ -4133,6 +4301,7 @@ async function staffDashboard() {
               assigned_cashier:waitstaff && !draftInEditor && data.assigned_cashier !== 'auto' ? data.assigned_cashier : null,
               server_id:cashier ? Number(draftInEditor?.booked_role === 'server' ? draftInEditor.waitress_id : data.waitress_id) : null });
           }
+          offlineStore()?.clearDraft(draftDetails.draft_key);
           if (draftInEditor) {
             draftInEditor = { ...draftInEditor,version:draftInEditor.version + 1,discount_percent:0,discount_status:null };
             draftChanged = false;
@@ -4140,11 +4309,13 @@ async function staffDashboard() {
         }
         openPendingSale = async draft => {
           if (savingSale) return;
+          const previousId=draftInEditor?.id || saleId;
           if (draft && draftInEditor?.id !== draft.id && (draftChanged ||
             (!draftInEditor && Array.from(lines.querySelectorAll('select')).some(item => item.value))) &&
             !await confirmAction('Are you sure?','The current form has unsaved items. Save it as pending first if you need to keep it.',
               'Open pending sale')) return;
           if (request !== generation || !session) return;
+          if(!draft) offlineStore()?.clearDraft(previousId);
           saleForm.reset();
           if (cashier) syncPaymentFields(saleForm.querySelector('[data-checkout-fields]'));
           lines.replaceChildren();
@@ -4152,6 +4323,7 @@ async function staffDashboard() {
           draftChanged = false;
           if (!draft) {
             saleId = crypto.randomUUID();
+            capturedAt=new Date().toISOString();
             addLine();
           } else {
             if (cashier) {
@@ -4204,6 +4376,70 @@ async function staffDashboard() {
             (customerOrder ? saleForm.elements.payment : saleForm.elements.waitress_id);
           focusTarget?.focus({ preventScroll:true });
         };
+        async function restoreEditorDraft(saved) {
+          if(!saved || request!==generation || !session) return;
+          const currentDraft=saved.serverVersion==null?null:currentPending.find(entry=>entry.id===saved.id);
+          if(cashier && saved.serverVersion==null && navigator.onLine) {
+            const [recorded]=await rows('sales','select=id&id=eq.'+encodeURIComponent(saved.id)).catch(()=>[]);
+            if(recorded) {
+              offlineStore()?.clearDraft(saved.id);
+              lastSaleId=recorded.id;
+              await navigate('Sales History');
+              status.textContent='This sale was already finalized. Its receipt is ready.';
+              return;
+            }
+          }
+          if(saved.serverVersion!=null && (!currentDraft || currentDraft.version!==saved.serverVersion)) {
+            status.textContent='A shared booking changed or was finalized. Review its current status in Pending Sales or Pending Bookings before restoring your changes.';
+            return;
+          }
+          if(saved.items.some(item=>!itemsById.has(String(item.id)))) {
+            status.textContent='An unfinished order contains an unavailable item. Review the saved order in Offline Orders.';
+            return;
+          }
+          if(currentDraft) await openPendingSale(currentDraft);
+          else {
+            saleForm.reset();
+            if(cashier) syncPaymentFields(saleForm.querySelector('[data-checkout-fields]'));
+            lines.replaceChildren();
+            draftInEditor=undefined;
+            saleId=saved.id;
+          }
+          capturedAt=saved.capturedAt;
+          lines.replaceChildren();
+          for(const item of saved.items) {
+            const picker=addLine();
+            picker.value=String(item.id);
+            picker.closest('.sale-line').querySelector('input[type="number"]').value=item.quantity;
+          }
+          if(!lines.children.length) addLine();
+          saleForm.elements.notes.value=saved.notes||'';
+          if(saved.notes) saleForm.elements.notes.closest('details').open=true;
+          if(cashier && !currentDraft) {
+            saleForm.elements.waitress_id.value=saved.serverId||'';
+            saleForm.elements.served_by.value=saved.servedBy||'';
+            if(saved.businessDate) saleForm.elements.sale_date.value=saved.businessDate;
+            syncServedBy();
+          }
+          if(waitstaff && !currentDraft && saved.assignedCashier) cashierPicker.value=Array.from(cashierPicker.options).some(o=>o.value===saved.assignedCashier&&!o.disabled)?saved.assignedCashier:'auto';
+          draftChanged=Boolean(currentDraft);
+          updateTotal();
+          persistEditorDraft();
+          status.textContent='Unfinished order restored. Review current prices and check payment history before collecting money.';
+        }
+        const locallySaved=offlineStore()?.readDraft();
+        if(locallySaved && !editingBookingId) {
+          const restore=document.createElement('button');
+          restore.type='button';
+          restore.className='button';
+          restore.textContent='Restore unfinished order';
+          saleForm.before(restore);
+          restore.addEventListener('click',async()=>{
+            if(lines.querySelector('select')?.value && !await confirmAction('Restore previous draft?','Replace the current unsaved items with the saved order?','Restore order')) return;
+            await restoreEditorDraft(locallySaved);
+            restore.remove();
+          });
+        }
         startAnother.addEventListener('click',async () => {
           if (savingSale) return;
           if (draftChanged && !await confirmAction('Discard changes?','Your unsaved changes will be lost.',
@@ -4254,12 +4490,15 @@ async function staffDashboard() {
           try {
             const { data,items } = collectSale();
             if (waitstaff) {
-              await savePending(data,items);
+              const result=await savePending(data,items);
+              if(result?.queued) { if(request===generation && session) await show('Offline Orders','Booking saved on this device. It will be sent when the connection and cashier assignment are available.'); return; }
               if (request === generation && session) await show('Sales',draftInEditor ?
                 'Booking updated. Payment is pending.' : 'Customer order sent to the cashier. Payment is pending.');
               return;
             }
             if (draftInEditor?.discount_status==='pending' && !draftChanged) throw new Error('Wait for the discount approval before taking payment.');
+            persistEditorDraft();
+            if(!navigator.onLine) throw new Error('Your order is saved locally. Reconnect before collecting or finalizing payment.');
             const checkout = paymentDetails(saleForm.querySelector('[data-checkout-fields]'),items,!draftChanged ? draftInEditor?.discount_percent || 0 : 0);
             if (draftInEditor) {
               if (!await canSavePending()) return;
@@ -4278,6 +4517,7 @@ async function staffDashboard() {
               }
               if (request === generation && session) lastSaleId = saleId;
             }
+            offlineStore()?.clearDraft(draftInEditor?.id || saleId);
             if (request === generation && session) {
               await navigate('Sales History');
               status.textContent = 'Sale finalized. Receipt ready.';
@@ -4506,6 +4746,185 @@ async function staffDashboard() {
         await update('sales', id, { voided: true });
         if (session && request === generation) await show(current, 'Sale voided. Any deducted stock was returned.');
       });
+    },
+    async 'Offline Orders'() {
+      const request=generation;
+      const store=offlineStore();
+      if(!store) throw new Error('Select Cashier or Waitstaff to use offline orders.');
+      if(!offlineMode && navigator.onLine) await prepareOfflineSales();
+      const snapshot=store.readSnapshot();
+      if(request!==generation || !session) return;
+      if(!usableOfflineSnapshot(snapshot)) throw new Error('Connect while checked in to download the current menu before working offline.');
+      const waitstaff=staffWorkspace==='server';
+      const menu=new Map(snapshot.items.map(item=>[String(item.id),item]));
+      let saved=store.readDraft();
+      let draftId=saved?.id || crypto.randomUUID();
+      let capturedAt=saved?.capturedAt || new Date().toISOString();
+      let serverVersion=saved?.serverVersion??null;
+      let openedPriceReview=Boolean(saved?.priceReview);
+      const originalDate=saved?.businessDate || localDay();
+      const itemOptions=()=>option('','Choose item')+snapshot.items.map(item=>option(item.id,item.name+' · '+money.format(item.price))).join('');
+      panel.innerHTML='<div class="sale-heading"><div><h2>Offline orders</h2><p>Keep unfinished orders safely on this device while the connection is interrupted.</p></div></div>'+
+        '<section class="offline-status-card" aria-live="polite"><strong>' + (offlineMode||!navigator.onLine?'Offline · device storage':'Connected · local recovery') +
+        '</strong><p>' + (waitstaff?'Orders are sent to the cashier and kitchen after synchronization.':'You can prepare an unpaid sale. Payment and finalization require an internet connection.') +
+        '</p><p>Menu last verified ' + text(moment.format(new Date(snapshot.menuVerifiedAt||snapshot.verifiedAt))) + '</p></section>' +
+        workspaceLinks(['Sales','Pending Bookings','Pending Sales']) +
+        (waitstaff?'<section class="sales-history"><div class="sales-history-heading"><h3>Bookings awaiting synchronization</h3>'+action('sync-local-bookings','Sync now')+
+          '</div><div id="offline-queue"></div></section>':'') +
+        '<section class="sale-entry"><h3>' + (saved?'Unfinished '+(waitstaff?'booking':'sale'):'New '+(waitstaff?'booking':'sale draft')) + '</h3>'+
+        '<p id="offline-draft-message" role="status"></p>'+
+        '<form id="offline-order-form">' +
+        (waitstaff?'<label>Assign cashier<select name="assigned_cashier">'+option('auto','Assign an available cashier')+
+          snapshot.cashiers.map(c=>option(c.cashier_id,c.cashier_name+' · last known '+c.pending_count+'/50 pending')).join('')+'</select></label>':
+          '<label>Served by<select name="server_id">'+option('','Choose waitstaff')+snapshot.servers.map(person=>option(person.id,person.name)).join('')+option('other','Other (enter name)')+'</select></label>'+
+          input('Served by name (if Other)','served_by','maxlength="100" autocomplete="off"')+
+          input('Business date (Ibadan)','business_date','type="date" value="'+text(originalDate)+'" max="'+localDay()+'" required')) +
+        '<fieldset class="sale-items"><legend>Order items</legend><div id="offline-order-lines"></div>'+
+        '<button type="button" class="button" id="offline-add-line">Add another item</button></fieldset>'+
+        '<label>Customer, table or order reference (optional)<textarea name="notes" maxlength="500" rows="2"></textarea></label>'+
+        '<div class="sale-preview"><div><strong>Estimated order value</strong><p>Current cached menu prices</p></div><output id="offline-order-total"></output></div>'+
+        '<div class="sales-record-bottom"><button type="submit" class="button">'+(waitstaff?'Save booking for synchronization':'Save unfinished sale')+'</button>'+
+        '<button type="button" class="button" id="offline-new-draft">Start another order</button></div></form></section>';
+      const form=panel.querySelector('#offline-order-form');
+      const lines=panel.querySelector('#offline-order-lines');
+      const message=panel.querySelector('#offline-draft-message');
+      function addLine(item=null) {
+        const row=document.createElement('div');
+        row.className='sale-line offline-order-line';
+        const itemId=String(item?.id||'');
+        const unavailable=item && !menu.has(itemId);
+        row.innerHTML='<label>Menu item<select name="item" required>'+itemOptions()+
+          (unavailable?option(itemId,item.name+' · Review unavailable item'):'')+'</select></label>'+
+          '<label>Quantity<input type="number" name="quantity" min="1" step="1" required value="'+text(item?.quantity||1)+'"></label>'+
+          '<button type="button" class="button" data-remove-line>Remove</button>';
+        lines.append(row);
+        row.querySelector('select').value=itemId;
+      }
+      function readDraft() {
+        const records=Array.from(lines.children,row=>{
+          const id=row.querySelector('select').value;
+          const quantity=row.querySelector('[name=quantity]').valueAsNumber;
+          const cached=menu.get(id);
+          const original=saved?.items?.find(item=>String(item.id)===id);
+          const item=cached||original;
+          return item && Number.isInteger(quantity)&&quantity>0?{id:item.id,name:item.name,quantity,unit_price:Number(item.price??item.unit_price)}:null;
+        }).filter(Boolean);
+        const value=name=>form.elements[name]?.value||'';
+        return {id:draftId,capturedAt,items:records,notes:value('notes'),businessDate:value('business_date')||originalDate,
+          assignedCashier:value('assigned_cashier')==='auto'?null:value('assigned_cashier')||null,serverId:value('server_id'),
+          servedBy:value('served_by'),serverVersion,priceReview:openedPriceReview};
+      }
+      function updateDraft() {
+        const draft=readDraft();
+        panel.querySelector('#offline-order-total').textContent=money.format(draft.items.reduce((sum,item)=>sum+item.unit_price*item.quantity,0));
+        try {
+          if(draft.items.length||draft.notes) store.saveDraft(draft);
+          else store.clearDraft(draft.id);
+          message.textContent=serverVersion!=null?'Changes to an existing booking will require online review before saving.':'Draft saved automatically on this device.';
+        } catch(error) { message.textContent=error.message; }
+      }
+      function populate(draft) {
+        saved=draft;
+        draftId=draft?.id||crypto.randomUUID();
+        capturedAt=draft?.capturedAt||new Date().toISOString();
+        serverVersion=draft?.serverVersion??null;
+        openedPriceReview=Boolean(draft?.priceReview);
+        form.reset();
+        lines.replaceChildren();
+        for(const item of draft?.items||[]) addLine(item);
+        if(!lines.children.length) addLine();
+        form.elements.notes.value=draft?.notes||'';
+        if(waitstaff) {
+          const selected=draft?.assignedCashier;
+          if(selected && !Array.from(form.elements.assigned_cashier.options).some(o=>o.value===selected)) form.elements.assigned_cashier.add(new Option('Previously selected cashier · verify online',selected));
+          form.elements.assigned_cashier.value=selected||'auto';
+        } else {
+          form.elements.server_id.value=draft?.serverId||'';
+          form.elements.served_by.value=draft?.servedBy||'';
+          form.elements.business_date.value=draft?.businessDate||localDay();
+        }
+        updateDraft();
+      }
+      populate(saved);
+      form.addEventListener('input',updateDraft);
+      form.addEventListener('change',updateDraft);
+      panel.querySelector('#offline-add-line').onclick=()=>{addLine();updateDraft();};
+      lines.addEventListener('click',event=>{
+        const remove=event.target.closest('[data-remove-line]');
+        if(!remove) return;
+        remove.closest('.offline-order-line').remove();
+        if(!lines.children.length) addLine();
+        updateDraft();
+      });
+      panel.querySelector('#offline-new-draft').onclick=async()=>{
+        if(readDraft().items.length && !await confirmAction('Start another order?','Discard the current unfinished local draft?','Start another')) return;
+        store.clearDraft(draftId);
+        populate(null);
+      };
+      renderOfflineQueue=()=>{
+        const list=panel.querySelector('#offline-queue');
+        if(!list || request!==generation || !session) return;
+        const records=store.listBookings();
+        list.innerHTML=records.length?'<ul class="sales-list">'+records.map(entry=>'<li class="sales-record"><div class="sales-record-top"><strong>Device booking '+text(entry.id.slice(0,8).toUpperCase())+'</strong><span class="sales-state pending-sale-state">'+
+          (entry.state==='review'?'Needs review':'Awaiting sync')+'</span></div><p>'+text(moment.format(new Date(entry.capturedAt)))+'</p>'+
+          saleItemSummary(entry.items,'Items ordered')+(entry.notes?'<p>'+text(entry.notes)+'</p>':'')+
+          (entry.error?'<p role="status">'+text(entry.error)+'</p>':'')+
+          '<div class="sales-record-bottom">'+action('retry-local-booking','Retry sync',record(entry.id))+
+          action('review-local-booking','Review booking',record(entry.id))+'</div></li>').join('')+'</ul>':'<p>No bookings waiting for synchronization.</p>';
+        syncOfflineBadge();
+      };
+      renderOfflineQueue();
+      submit(form,message,async()=>{
+        const draft=readDraft();
+        if(!draft.items.length || draft.items.length!==lines.children.length) throw new Error('Choose all items and quantities.');
+        if(new Set(draft.items.map(item=>String(item.id))).size!==draft.items.length) throw new Error('Use one line per item and adjust the quantity.');
+        store.saveDraft(draft);
+        if(!waitstaff || serverVersion!=null) {
+          message.textContent='Draft saved on this device. Open the online sales form to restore and complete it.';
+          return;
+        }
+        if(draft.items.some(item=>!menu.has(String(item.id)))) throw new Error('An item is no longer available. Reconnect to refresh menu prices.');
+        const entry={id:draft.id,capturedAt:draft.capturedAt,notes:draft.notes,items:draft.items,assignedCashier:draft.assignedCashier,state:'queued'};
+        store.saveBooking(entry);
+        store.clearDraft(draft.id);
+        populate(null);
+        renderOfflineQueue();
+        await syncOfflineBookings(entry.id);
+        if(request===generation && session) {
+          renderOfflineQueue();
+          message.textContent=store.readBooking(entry.id)?'Booking saved on this device. It will be sent after synchronization.':'Booking synchronized and sent to the cashier.';
+        }
+      });
+      onActions(async({action:operation,id})=>{
+        if(operation==='sync-local-bookings') { if(!navigator.onLine) throw new Error('Reconnect to synchronize your bookings.'); await syncOfflineBookings();renderOfflineQueue();return; }
+        const entry=store.readBooking(id);
+        if(!entry) return;
+        if(operation==='retry-local-booking') {
+          if(!navigator.onLine) throw new Error('Reconnect before trying to synchronize.');
+          await syncOfflineBookings(entry.id);
+          renderOfflineQueue();
+          return;
+        }
+        if(operation==='review-local-booking') {
+          if(!navigator.onLine) throw new Error('Connect to confirm whether this booking has already reached the cashier.');
+          const inspect=async()=>rpc('offline_waitstaff_booking_state',{booking_key:entry.id});
+          const existing=navigator.locks?await navigator.locks.request('bilorb:offline-sync:'+config.url+':'+profile.id,inspect):await inspect();
+          if(existing) {
+            store.removeBooking(entry.id);
+            renderOfflineQueue();
+            status.textContent='This booking already reached the server. Check Pending Bookings for its current status.';
+            return;
+          }
+          if(readDraft().items.length && !await confirmAction('Review queued booking?','Replace the current unfinished draft with this queued booking?','Review booking')) return;
+          // Do not change the queued ID; check the current menu and preserve the original capture time.
+          await prepareOfflineSales();
+          if(request!==generation || !session) return;
+          store.saveDraft({...entry,serverVersion:null,priceReview:true});
+          store.removeBooking(entry.id);
+          await show('Offline Orders','Review current item prices and cashier assignment, then save this booking again.');
+        }
+      });
+      if(waitstaff && navigator.onLine && !offlineMode) void syncOfflineBookings();
     },
     async 'Shift Handover'() {
       const request=generation;
@@ -6485,6 +6904,46 @@ async function staffDashboard() {
         results.querySelector('#report-download').onclick = () => businessExport(report,start_day,end_day);
       });
     },
+    async 'Daily Management Summary'() {
+      const request=generation;
+      const yesterday=new Date(Date.now()-24*60*60*1000);
+      const previousDay=new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Lagos'}).format(yesterday);
+      panel.innerHTML='<div class="sale-heading"><div><h2>Daily management summary</h2><p>Branded emails are queued for active administrators and deputy administrators each morning from 9:00 AM West Africa Time.</p></div></div>'+
+        workspaceLinks(['Email Delivery','Business Reports','Day Close'])+
+        '<section class="report-setup"><h3>Preview a completed business date</h3>'+
+        '<form id="daily-summary-form"><label>Business date<input name="report_day" type="date" value="'+previousDay+'" max="'+previousDay+'" required></label>'+
+        '<button type="submit" class="button">Preview summary</button></form><div id="daily-summary-results" aria-live="polite"></div></section>';
+      const results=panel.querySelector('#daily-summary-results');
+      const form=panel.querySelector('#daily-summary-form');
+      let report=null;
+      async function loadSummary() {
+        const day=form.elements.report_day.value;
+        const value=await rpc('preview_management_summary',{report_day:day});
+        if(request!==generation || !session || form.elements.report_day.value!==day) return;
+        report=value;
+        const amount=value=>value==null?'Unavailable · missing costs':money.format(value);
+        results.innerHTML='<p><strong>'+text(value.closed?'Business day closed':'Business day open · figures may change')+'</strong></p>'+
+          '<dl class="report-metrics">'+[
+            ['Finalized sales',value.sales_count],['Collected (including VAT)',amount(value.collected)],['Revenue excluding VAT',amount(value.revenue)],
+            ['VAT',amount(value.vat)],['Refunds',amount(value.refunds_amount)],['Recorded cost of goods',amount(value.cost)],['Gross profit',amount(value.gross_profit)],
+            ['Operating expenses',amount(value.expenses)],['Profit after recorded expenses',amount(value.profit_after_operating_expenses)],
+            ['Sales missing costs',value.missing_cost_sales],['Outstanding bookings',value.pending_count],
+            ['Unpaid booking value (menu prices)',amount(value.pending_listed)],['Supplier invoices outstanding',amount(value.supplier_outstanding)],
+            ['Recipients already queued',value.queued_recipients]
+          ].map(([label,value])=>'<div><dt>'+text(label)+'</dt><dd>'+text(value)+'</dd></div>').join('')+'</dl>'+
+          action('queue-daily-summary','Queue summary email');
+      }
+      submit(form,status,loadSummary);
+      onActions(async({action:operation})=>{
+        if(operation!=='queue-daily-summary'||!report) return;
+        const day=report.business_day;
+        if(!await confirmAction('Queue management summary?','Send the selected business date to active administrators and deputy administrators who have not already received a queued summary.','Queue email',false)) return;
+        const count=await rpc('send_management_summary',{report_day:day});
+        await loadSummary();
+        status.textContent=count?count+' management email(s) queued. Check Email Delivery for delivery status.':'The summary has already been queued for all eligible recipients.';
+      });
+      await loadSummary();
+    },
     'Test Email': () => views['Email Delivery'](),
     async 'Email Delivery'() {
       const emailPage = current;
@@ -6506,7 +6965,7 @@ async function staffDashboard() {
       panel.innerHTML = '<div class="staff-access-heading"><div><h2>' + text(emailPage) + '</h2>' +
         '<p>Track staff account emails and test delivery to your registered inbox.</p></div>' +
         action('reload-email-delivery','Refresh status') + '</div>' +
-        workspaceLinks(['Email Delivery','Test Email'].filter(view => view !== emailPage)) +
+        workspaceLinks(['Email Delivery','Test Email','Daily Management Summary'].filter(view => view !== emailPage)) +
         '<section class="staff-access-card staff-email-test" aria-labelledby="staff-email-test-title"' + (emailPage === 'Test Email' ? '' : ' hidden') + '>' +
         '<h3 id="staff-email-test-title">Send a test email</h3>' +
         '<p>' + (profile.signInEmail ? 'Send to <strong>' + text(profile.signInEmail) + '</strong>.' :
@@ -7833,7 +8292,14 @@ async function staffDashboard() {
     status.textContent = message;
     panel.textContent = 'Loading...';
     try {
-      const access = await syncShiftAccess(request);
+      let access;
+      try { access=await syncShiftAccess(request); }
+      catch(error) {
+        if(!connectionLost(error) || !savedOfflineSnapshot()) throw error;
+        offlineMode=true;
+        if(view!=='Offline Orders') { await show('Offline Orders','Connection unavailable. Orders remain saved on this device.'); return; }
+        access={allowed:true};
+      }
       if (!access || request !== generation || !session) return;
       void refreshPendingCounts();
       if (!access.allowed && !['Attendance','Attendance History'].includes(view)) {
@@ -7864,6 +8330,11 @@ async function staffDashboard() {
     }
     catch (error) {
       if (request === generation) {
+        if(connectionLost(error) && view!=='Offline Orders' && savedOfflineSnapshot()) {
+          offlineMode=true;
+          await show('Offline Orders','Connection unavailable. Orders remain saved on this device.');
+          return;
+        }
         panel.textContent = '';
         status.dataset.tone = 'error';
         status.textContent = error.message;
@@ -7996,7 +8467,7 @@ async function staffDashboard() {
         ['My Table Orders',staffWorkspace === 'server'],
         ['Pending Bookings',staffWorkspace === 'server'],
         ['Pending Sales',staffWorkspace === 'cashier'],
-        ['Sales History',handlesSales()], ['Shift Handover',managerCan('sales') || staffWorkspace==='cashier'], ['Discount Approvals',managerCan('sales')], ['Refund Requests',managerCan('sales') || staffWorkspace==='cashier'], ['My Transactions',staffWorkspace === 'server']
+        ['Sales History',handlesSales()], ['Offline Orders',salesOfflineRoles.includes(staffWorkspace)], ['Shift Handover',managerCan('sales') || staffWorkspace==='cashier'], ['Discount Approvals',managerCan('sales')], ['Refund Requests',managerCan('sales') || staffWorkspace==='cashier'], ['My Transactions',staffWorkspace === 'server']
       ]],
       ['Game House',[['Game House',managerCan('sales') || ['cashier','snooker_attendant'].includes(staffWorkspace)],
         ['Game Sales',managerCan('sales') || staffWorkspace === 'cashier']]],
@@ -8049,7 +8520,7 @@ async function staffDashboard() {
         ['Staff Accounts',managerCan('accounts')], ['Archived Staff',managerCan('accounts')], ['Create Staff Account',managerCan('accounts') && admin()],
         ['Staff Roles',managerCan('accounts')], ['Manager Permissions',managerCan('accounts') && admin()],
         ['Deputy Access',administrator()], ['Shift Access',administrator()],
-        ['Audit Trail',managerCan('audit')], ['Email Delivery',admin()], ['Test Email',admin()]
+        ['Audit Trail',managerCan('audit')], ['Email Delivery',admin()], ['Daily Management Summary',admin()], ['Test Email',admin()]
       ]],
       ['My account',[['Change password',true]]]
     ];
@@ -8079,6 +8550,7 @@ async function staffDashboard() {
       'Pending Bookings':'awaiting payment edit booking cancel print',
       'Pending Sales':'awaiting payment resume sale checkout customer bill receipt',
       'Sales History':'recorded finalized transaction receipt print void cashier date',
+      'Offline Orders':'offline booking recovery unfinished order connection sync local pending saved device',
       'Shift Handover':'transfer pending sales incoming cashier shift outgoing bookings',
       'Discount Approvals':'approve discount requests unpaid booking price',
       'Refund Requests':'refund request approve reject sales stock payment',
@@ -8131,7 +8603,7 @@ async function staffDashboard() {
       'Homepage Slideshow':'hero header slideshow pictures', 'Staff Accounts':'access team roster job roles permissions active suspended', 'Archived Staff':'deleted removed archived former staff accounts restore reinstate',
       Payroll:'my pay salary wages bonus debt payment acknowledge daily accrual', 'Change password':'account security',
       'Payment Details':'bank account number account holder salary payment details',
-      'Email Delivery':'staff notifications outbox resend test mail queue retries failures'
+      'Email Delivery':'staff notifications outbox resend test mail queue retries failures', 'Daily Management Summary':'daily financial email revenue profit expenses outstanding payments'
     };
     function filterSections() {
       const query = sectionSearch.value.trim();
@@ -8163,6 +8635,7 @@ async function staffDashboard() {
     const view = savedSection(history.state);
     history.replaceState(sectionState(view),'');
     await show(view);
+    if(offlineStore() && !offlineMode) { void prepareOfflineSales(); void syncOfflineBookings(); }
     monitorShiftAccess();
   }
 
@@ -8218,13 +8691,22 @@ async function staffDashboard() {
       const [updated] = await rows('staff_profiles','id=eq.' + encodeURIComponent(account.id));
       if (!session || profile !== account) return true;
       if (!updated || updated.status !== 'active') {
+        try { offlineStore()?.invalidateSnapshot(); } catch {}
+        await withSessionLock(()=>saveSession(null));
         await showSignIn('Your staff access is unavailable.');
         return true;
+      }
+      if(offlineProfileRestored && assignedWorkspaces(updated).includes(staffWorkspace)) {
+        offlineProfileRestored=false;
+        profile={...updated,signInEmail:account.signInEmail};
+        switchRole.hidden=assignedWorkspaces(profile).length<2;
+        return false;
       }
       if (updated.role !== account.role || updated.deputy_administrator !== account.deputy_administrator ||
         updated.secondary_role !== account.secondary_role || updated.deputy_workspace_role !== account.deputy_workspace_role ||
         updated.manager_access_enabled !== account.manager_access_enabled ||
         String(updated.manager_access_revoked) !== String(account.manager_access_revoked)) {
+        if(!assignedWorkspaces(updated).includes(staffWorkspace)) { try { offlineStore()?.invalidateSnapshot(); } catch {} }
         await enterWorkspace({ ...updated,signInEmail:account.signInEmail },staffWorkspace);
         status.textContent = 'Your staff permissions have changed.';
         return true;
@@ -8268,12 +8750,26 @@ async function staffDashboard() {
     if (logout.disabled) return;
     logout.disabled = true;
     try {
-      const state = staffWorkspace ? await syncShiftAccess(generation) : profile ? { shift:await getOpenShift() } : null;
+      const unsynced=offlineStore()?.listBookings().length||0;
+      if(unsynced && !await confirmAction('Bookings still on this device',unsynced+
+        ' bookings have not been sent. They will remain on this device and synchronize when you return to Waitstaff with an internet connection.',
+        'Continue signing out',false)) return;
+      let state;
+      try { state=staffWorkspace ? await syncShiftAccess(generation) : profile ? {shift:await getOpenShift()} : null; }
+      catch(error) {
+        if(!connectionLost(error)) throw error;
+        if(!await confirmAction('Sign out of this device offline?','Your saved orders remain available after you sign in again. Your server shift cannot be checked out until you reconnect.','Sign out locally',false)) return;
+        offlineStore()?.invalidateSnapshot();
+        await withSessionLock(()=>saveSession(null));
+        showSignIn('Signed out on this device. Connect to check shift status at your next sign-in.');
+        return;
+      }
       if (!await confirmAction(state?.shift ? 'Check out and sign out?' : 'Sign out?',
         state?.shift ? 'Your open shift will end before you sign out.' :
           'You will need to sign in again to use the Team Portal.',
         state?.shift ? 'Check out and sign out' : 'Sign out',false)) return;
       if (state?.shift) await rpc('clock_out',{});
+      try { offlineStore()?.invalidateSnapshot(); } catch {}
       await disconnectPushAlerts().catch(() => {});
       const token = await withSessionLock(async () => {
         let auth;
@@ -8350,8 +8846,19 @@ async function staffDashboard() {
       if (session) await enterWorkspace(account);
     } catch (error) {
       if (error.inactiveStaff) {
+        const workspace=lastOfflineWorkspace(localStorage,config.url,saved.user.id);
+        try { if(workspace) offlineStore(saved.user.id,workspace)?.invalidateSnapshot(); } catch {}
         await withSessionLock(() => saveSession(null));
         showSignIn(error.message);
+      } else if(session && connectionLost(error)) {
+        const workspace=lastOfflineWorkspace(localStorage,config.url,saved.user.id);
+        const snapshot=workspace?offlineStore(saved.user.id,workspace)?.readSnapshot():null;
+        if(usableOfflineSnapshot(snapshot)) {
+          offlineMode=true;
+          offlineProfileRestored=true;
+          history.replaceState({...history.state,staffAccount:saved.user.id,staffWorkspace:workspace,staffSection:'Offline Orders'},'');
+          await enterWorkspace(snapshot.account,workspace);
+        } else showSignIn('Connect to the internet to restore your session and prepare offline orders.');
       } else if (session) showSignIn('Could not restore your session. Refresh to try again, or sign in.');
     }
   }
