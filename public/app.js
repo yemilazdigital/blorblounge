@@ -470,6 +470,19 @@ async function loadWeeklyProgramme() {
 }
 
 const menuGroups = { food:'Food', drinks:'Drinks', 'shisha-vape-cigars':'Shisha & Tobacco', games:'Games & Entertainment' };
+const guestMenuIcons = {
+  food:'<path d="M4 3v7m3-7v7m3-7v7M4 8h6m-3 2v11m10-18c-3 2-4 6-4 10h4m0-10v18"/>',
+  drinks:'<path d="M4 3h16l-8 9-8-9Zm8 9v8m-5 1h10M8 7h8"/>',
+  'shisha-vape-cigars':'<path d="M7 20h10m-8-1-2-5h10l-2 5m-3-5V7m-3 0h6m-3 0V3m0 8c5 0 7-4 8-5"/>'
+};
+function guestMenuIcon(group) {
+  return '<svg class="guest-menu-group-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' + guestMenuIcons[group] + '</svg>';
+}
+function guestMenuName(name) {
+  if (name !== name.toLocaleUpperCase() || name === name.toLocaleLowerCase()) return name;
+  return name.toLocaleLowerCase().replace(/\b[\p{L}][\p{L}\p{N}]*/gu,word =>
+    /^(bbq|vsop|xo|vs|jp|ipa|xl|ps5|gin|ml)$/i.test(word) && word !== 'gin' ? word.toUpperCase() : word[0].toLocaleUpperCase()+word.slice(1));
+}
 const menuGroup = (category) => category.menu_group ??
   (/^(?:soft drinks|juice|water|cocktails|beer & wine|spirits)$/i.test(category.name.trim()) ? 'drinks' : 'food');
 
@@ -769,7 +782,7 @@ async function loadGuestMenu() {
       '<input id="menu-search" type="search" placeholder="Search food and drinks" autocomplete="off"></div>' +
       '<div class="menu-filter-groups"><nav class="menu-links menu-main-groups" aria-label="Menu groups">' +
       Object.entries(menuGroups).filter(([id]) => id !== 'games').map(([id,label]) => '<button type="button" data-menu-group="' + id +
-        '" aria-pressed="false" aria-controls="menu-subcategories menu-results">' + text(label) + '</button>').join('') +
+        '" aria-pressed="false" aria-controls="menu-subcategories menu-results">' + guestMenuIcon(id) + '<span>' + text(label) + '</span></button>').join('') +
       '</nav><nav id="menu-subcategories" class="menu-links menu-subcategories" aria-label="Menu subcategories"></nav></div>' +
       '</div><p class="menu-summary" role="status"></p><div class="menu-results" id="menu-results"></div>' +
       (tableLabel ? '<section class="guest-order" aria-labelledby="guest-order-title"><h2 id="guest-order-title" tabindex="-1">Your order</h2>' +
@@ -877,8 +890,8 @@ async function loadGuestMenu() {
           return '<li class="menu-item" data-menu-item="' + text(item.id) + '">' +
             '<img class="menu-item-photo" src="' + text(photo) + '" data-menu-photo-source="' + text(photo) + '" data-menu-photo-fallback="' +
             text(publishedImage('menu-media',item.photo_path) || menuArtwork(category)) + '" data-menu-photo-artwork="' +
-            text(menuArtwork(category)) + '" width="72" height="72" loading="lazy" decoding="async" alt="">' +
-            '<div><h3>' + text(item.name) + '</h3>' +
+            text(menuArtwork(category)) + '" width="480" height="300" loading="lazy" decoding="async" alt="">' +
+            '<div class="menu-item-copy"><h3>' + text(guestMenuName(item.name)) + '</h3>' +
             (item.description ? '<p>' + text(item.description) + '</p>' : '') +
             (item.spice_level ? '<p class="menu-item-detail"><strong>Spice</strong> ' + text(item.spice_level) + '</p>' : '') +
             (item.allergen_notes ? '<p class="menu-item-detail"><strong>Allergens</strong> ' + text(item.allergen_notes) + '</p>' : '') +

@@ -1491,3 +1491,90 @@
   .guest[data-page="home"] .hero-photo[src$="bilorb-mural.jpg"] { object-position: center 40%; }
   .game-hero > .game-venue-photo { aspect-ratio: 4 / 3; }
 }
+
+/* Public menu — a cohesive, photo-led restaurant catalogue. */
+[data-page="menu"] .menu-content {
+  background: radial-gradient(ellipse at 85% 0%, #08687a 0, transparent 39rem), linear-gradient(165deg,#064958,#082e39 85%);
+  padding-bottom: clamp(2rem,5vw,4rem);
+}
+[data-page="menu"] .menu-welcome {
+  border-inline-start-color: #e5c180;
+  background: linear-gradient(120deg,#123f49,#132328 80%);
+}
+[data-page="menu"] .menu-content .menu-controls {
+  background: #073b48;
+  border-bottom-color: #769b9f66;
+  box-shadow: 0 .35rem 1.2rem #001c2866;
+  padding-block: .7rem;
+  margin-bottom: 1.65rem;
+}
+[data-page="menu"] .menu-main-groups { gap: .45rem; }
+[data-page="menu"] .menu-main-groups button { gap: .55rem; min-height: 46px; font-weight: 650; border-radius: .65rem; }
+.guest-menu-group-icon { width: 1.25rem; height: 1.25rem; flex: none; color: #b6e9e9; }
+[data-page="menu"] .menu-main-groups button[aria-pressed="true"] {
+  background: #087184; border-color: #f0d5a2; box-shadow: inset 0 -2px #e4bd79;
+}
+[data-page="menu"] .menu-main-groups button[aria-pressed="true"] .guest-menu-group-icon { color: #ffe4b0; }
+[data-page="menu"] .menu-subcategories button { border-radius: 2rem; min-height: 40px; padding-block: .4rem; font-size: .9rem; }
+[data-page="menu"] .menu-subcategories button[aria-pressed="true"] { background: #155868; border-color: #b9dce0; }
+[data-page="menu"] .menu-content .menu-search-field input { border-color: #75969b; border-radius: .65rem; background: #0d242c; }
+[data-page="menu"] .menu-content .menu-results { grid-template-columns: minmax(0,1fr); gap: 2rem; }
+[data-page="menu"] .menu-content .menu-category {
+  background: transparent; border: 0; border-radius: 0; box-shadow: none; overflow: visible;
+}
+.guest[data-page="menu"] .menu-content .menu-category h2 {
+  border: none; background: none; padding: 0 0 .7rem; margin-bottom: .85rem;
+  border-bottom: 1px solid #a7c6c34d; font-size: clamp(1.65rem,3vw,2.55rem);
+  letter-spacing: -.025em; color: #fff5e3;
+}
+[data-page="menu"] .menu-content .menu-category h2::before { background: #e5c180; width: 4px; }
+[data-page="menu"] .menu-content .menu-items {
+  display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: clamp(.8rem,1.6vw,1.25rem); padding: 0;
+}
+[data-page="menu"] .menu-content .menu-item,
+[data-page="menu"] .menu-content .menu-item:has(.menu-item-photo) {
+  display: grid; grid-template-columns: minmax(0,1fr); grid-template-rows: auto 1fr auto;
+  gap: 0; min-width: 0; align-items: start; padding: 0; border: 1px solid #8dbdc355;
+  border-radius: 1rem; overflow: hidden; background: linear-gradient(160deg,#123b47,#102d37);
+  box-shadow: 0 .35rem 1rem #001c283b; transition: border-color .2s,box-shadow .2s;
+}
+[data-page="menu"] .menu-content .menu-item:hover { border-color: #dfc38a; box-shadow: 0 .65rem 1.4rem #00162066; }
+[data-page="menu"] .menu-content .menu-item:has(.menu-item-photo) .menu-item-photo {
+  grid-row: 1; grid-column: 1; width: 100%; height: auto; aspect-ratio: 16 / 10;
+  object-fit: cover; object-position: center; border-radius: 0; background: #164652;
+}
+[data-page="menu"] .menu-item-copy { padding: .9rem 1rem .6rem; min-width: 0; }
+[data-page="menu"] .menu-content .menu-item h3 { color: #fff6e6; font-size: clamp(1.1rem,1.6vw,1.35rem); line-height: 1.3; margin: 0; font-weight: 650; }
+[data-page="menu"] .menu-content .menu-item p { color: #c3dcdf; font-size: .92rem; line-height: 1.5; }
+[data-page="menu"] .menu-content .menu-item:has(.menu-item-photo) > .menu-price,
+[data-page="menu"] .menu-content .menu-item > .menu-price {
+  grid-column: 1; grid-row: 3; justify-self: start; margin: .15rem 1rem 1rem; padding: .4rem .65rem;
+  border: 1px solid #e5c18088; border-radius: .5rem; background: #0c2730; color: #ffe0a5;
+  font-size: 1.05rem; line-height: 1.3; white-space: normal; overflow-wrap: anywhere;
+}
+[data-page="menu"] .menu-content .menu-item:has(.menu-item-photo) .menu-item-order {
+  grid-column: 1; grid-row: 3; justify-self: stretch; display: flex; align-items: center;
+  justify-content: space-between; flex-wrap: wrap; gap: .5rem; margin: .15rem 1rem 1rem;
+}
+[data-page="menu"] .menu-item-order .menu-price { color: #ffe0a5; border-color: #e5c18088; background: #0c2730; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+[data-page="menu"] .menu-item-order .button { min-width: 4.5rem; background: #087184; border-color: #a3cbd1; color: #fff8e9; }
+[data-page="menu"] .menu-item-order .button:hover:enabled { background: #13869a; }
+@media (max-width: 950px) {
+  [data-page="menu"] .menu-content .menu-items { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@media (max-width: 540px) {
+  [data-page="menu"] .menu-content .menu-controls { gap: .4rem; padding-block: .5rem; }
+  [data-page="menu"] .menu-main-groups button { font-size: .84rem; padding-inline: .45rem; min-height: 42px; }
+  [data-page="menu"] .menu-main-groups [data-menu-group="shisha-vape-cigars"] { grid-column: 1 / -1; }
+  [data-page="menu"] .menu-content .menu-items { grid-template-columns: repeat(2,minmax(0,1fr)); gap: .6rem; }
+  [data-page="menu"] .menu-item-copy { padding: .65rem .65rem .4rem; }
+  [data-page="menu"] .menu-content .menu-item h3 { font-size: 1rem; }
+  [data-page="menu"] .menu-content .menu-item p { font-size: .8rem; }
+  [data-page="menu"] .menu-content .menu-item:has(.menu-item-photo) > .menu-price,
+  [data-page="menu"] .menu-content .menu-item > .menu-price,
+  [data-page="menu"] .menu-content .menu-item:has(.menu-item-photo) .menu-item-order { margin: .15rem .65rem .65rem; }
+  [data-page="menu"] .menu-content .menu-item:has(.menu-item-photo) .menu-item-order { display: grid; }
+  [data-page="menu"] .menu-content .menu-item:has(.menu-item-photo) > .menu-price { font-size: .95rem; }
+}
+@media (max-width: 355px) { [data-page="menu"] .menu-content .menu-items { grid-template-columns: minmax(0,1fr); } }
+@media (prefers-reduced-motion: reduce) { [data-page="menu"] .menu-content .menu-item { transition: none; } }
