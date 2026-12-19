@@ -7483,7 +7483,7 @@ async function staffDashboard() {
       const preview = panel.querySelector('.drinks-menu-preview');
       const info = panel.querySelector('.drinks-menu-status');
       const controls = panel.querySelectorAll('.drinks-menu-controls button');
-      const {renderDrinksMenu,drinksMenuPdf} = await import('/drinks-price-list.js?v=cyan-watermark');
+      const {renderDrinksMenu,drinksMenuPdf} = await import('/drinks-price-list.js?v=premium-a4');
       async function loadMenu() {
         const [categories,items] = await Promise.all([
           rows('menu_categories','select=id,name,menu_group,merged_into&order=name,id',{cache:'no-store'}),
