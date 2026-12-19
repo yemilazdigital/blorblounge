@@ -668,15 +668,33 @@ if (page === 'home') {
   setupHomepageReveal();
   const form = select('#reservation');
   const status = form.querySelector('.status');
-  form.elements.visit_date.min = localDay();
+  const bookingDate = form.elements.visit_date;
+  function syncBookingDates() {
+    const today = localDay();
+    const lastDay = new Date(today + 'T00:00:00Z');
+    lastDay.setUTCDate(lastDay.getUTCDate() + 365);
+    bookingDate.min = today;
+    bookingDate.max = lastDay.toISOString().slice(0,10);
+  }
+  syncBookingDates();
+  bookingDate.addEventListener('focus',syncBookingDates);
   submit(form, status, async (data) => {
+    syncBookingDates();
+    const requestedAt = new Date(data.visit_date + 'T' + data.visit_time + ':00+01:00');
+    if (!Number.isFinite(requestedAt.getTime()) || requestedAt.getTime() <= Date.now() ||
+      data.visit_date < bookingDate.min || data.visit_date > bookingDate.max) {
+      status.dataset.tone = 'error';
+      status.textContent = 'Choose a future date and time within the next year (Ibadan time).';
+      form.elements.visit_time.focus();
+      return;
+    }
     status.textContent = 'Sending request...';
     const reference = await rpc('request_table_with_reference', {
       guest: data.guest_name, contact: data.phone, day: data.visit_date,
       slot: data.visit_time, guests: Number(data.party_size), message: data.notes
     }, { token: null });
     form.reset();
-    const when = moment.format(new Date(data.visit_date + 'T' + data.visit_time + ':00+01:00'));
+    const when = moment.format(requestedAt);
     status.textContent = 'Awaiting confirmation · Booking BL-' + reference + ' · ' + when +
       ' · ' + data.party_size + (Number(data.party_size) === 1 ? ' guest.' : ' guests.') +
       ' Our team will call to confirm your table.';
