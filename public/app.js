@@ -4,10 +4,10 @@ const page = document.body.dataset.page;
 const select = (selector) => document.querySelector(selector);
 const money = new Intl.NumberFormat('en-NG', { style: 'currency', currency: 'NGN' });
 const paymentLabels = { Cash:'Cash',Card:'Card','POS Transfer':'Transfer to POS',Transfer:'Direct bank transfer',
-  Other:'Other',POS:'POS (legacy)' };
+  Other:'Other',POS:'POS (legacy)',Split:'Split payment' };
 const checkoutMethods = ['Cash','Card','POS Transfer','Transfer','Other'];
 
-function checkoutTotals(settings,items) {
+function checkoutTotals(settings,items,discountPercent = 0) {
   const exempt = new Set(settings.exempt_items.map(String));
   let listed = 0n;
   let taxable = 0n;
@@ -16,13 +16,23 @@ function checkoutTotals(settings,items) {
     listed += amount;
     if (!exempt.has(String(item.id))) taxable += amount;
   }
+  const discountRate = BigInt(Math.round(Number(discountPercent) * 100));
+  const discount = (listed*discountRate+5000n)/10000n;
+  listed -= discount;
+  taxable -= (taxable*discountRate+5000n)/10000n;
   const rate = BigInt(Math.round(Number(settings.rate) * 100));
   const divisor = settings.mode === 'inclusive' ? 10000n + rate : 10000n;
   const tax = settings.mode === 'off' ? 0n : (taxable * rate + divisor / 2n) / divisor;
   const subtotal = settings.mode === 'inclusive' ? listed - tax : listed;
-  return { subtotal:Number(subtotal) / 100,tax:Number(tax) / 100,total:Number(subtotal + tax) / 100 };
+  return { subtotal:Number(subtotal) / 100,tax:Number(tax) / 100,total:Number(subtotal + tax) / 100,discount:Number(discount)/100 };
 }
 
+function paymentBreakdown(payments = [], discount = 0) {
+  return (Number(discount)>0 ? '<p>Approved discount <strong>' + text(money.format(discount)) + '</strong></p>' : '') +
+    (payments?.length ? '<div><strong>Payment breakdown</strong><ul>' + payments.map(p => '<li>' +
+      text([p.guest,paymentLabels[p.method],p.terminal_name,p.reference_tail ? 'Ref ending ' + p.reference_tail : p.reference ? 'Ref ending ' + p.reference.slice(-4) : ''].filter(Boolean).join(' · ')) + ' <strong>' +
+      text(money.format(p.amount)) + '</strong></li>').join('') + '</ul></div>' : '');
+}
 function receiptVatRows(subtotal,vat,rate,mode) {
   const label = vat == null ? 'VAT (not recorded)' :
     mode === 'off' ? 'VAT (not applied)' : 'VAT (' + Number(rate) + '%)';
@@ -1042,7 +1052,7 @@ async function loadCustomerReceipt() {
     }
     const date = new Intl.DateTimeFormat('en-NG',{ dateStyle:'long',timeZone:'UTC' })
       .format(new Date(receipt.business_date + 'T00:00:00Z'));
-    view.innerHTML = '<h1>' + (receipt.voided ? 'Voided receipt' : 'Sales receipt') + '</h1>' +
+    view.innerHTML = '<h1>' + (receipt.refund_at ? 'Refunded receipt' : receipt.voided ? 'Voided receipt' : 'Sales receipt') + '</h1>' +
       '<dl class="customer-receipt-meta"><div><dt>Receipt</dt><dd>' + text(receipt.reference) +
       '</dd></div><div><dt>Business date</dt><dd>' + text(date) + '</dd></div>' +
       '<div><dt>Payment</dt><dd>' + text(paymentLabels[receipt.payment] || receipt.payment) + '</dd></div>' +
@@ -1054,9 +1064,9 @@ async function loadCustomerReceipt() {
         '<li><div><strong>' + text(item.name) + '</strong><small>' + text(item.quantity) +
         ' × ' + text(money.format(item.price)) + '</small></div><strong>' +
         text(money.format(item.quantity * item.price)) + '</strong></li>').join('') + '</ul>' : '') +
-      '<div class="customer-receipt-tax">' + receiptVatRows(receipt.net_subtotal ?? receipt.total,
+      '<div class="customer-receipt-tax">' + paymentBreakdown(receipt.split_payments,receipt.discount_amount) + receiptVatRows(receipt.net_subtotal ?? receipt.total,
         receipt.vat_amount,receipt.vat_rate,receipt.vat_mode) + '</div>' +
-      '<p class="customer-receipt-total"><strong>' + (receipt.voided ? 'Voided total' : 'Total paid') +
+      '<p class="customer-receipt-total"><strong>' + (receipt.refund_at ? 'Refunded total' : receipt.voided ? 'Voided total' : 'Total paid') +
       '</strong><strong>' + text(money.format(receipt.total)) + '</strong></p>';
   } catch {
     view.innerHTML = '<h1>Receipt temporarily unavailable</h1><p>Try refreshing the page in a moment.</p>';
@@ -1808,6 +1818,7 @@ async function staffDashboard() {
     const destination = {
       payroll:['Payroll'], menu:[staffWorkspace === 'chef' ? 'Food Menu' : admin() || managerCan('menu') ? 'Menu Management' :
         staffWorkspace === 'cashier' || staffWorkspace === 'server' ? 'Sales' : handlesSales() ? 'Sales History' : handlesOrders() ? 'Table Orders' : 'Dashboard'],
+      'sales-history':['Sales History'], 'discount-approvals':['Discount Approvals'], 'refund-requests':['Refund Requests'],
       'pending-sales':[staffWorkspace === 'cashier' ? 'Pending Sales' : staffWorkspace === 'server' ? 'Pending Bookings' : 'Dashboard','pending-sales-heading'],
       dashboard:['Dashboard'], stock:[notice.kind === 'stock-received' && managerCan('inventory_purchases') ?
         'Purchases & Suppliers' : staffWorkspace === 'chef' ? 'Kitchen Stock' : 'Stock Management'], orders:['Table Orders'], bills:['Bill Requests','bill-requests'],
@@ -1952,6 +1963,24 @@ async function staffDashboard() {
       confirmation.addEventListener('close',() => {
         resolve(confirmation.returnValue === 'confirm' && request === generation && Boolean(session));
       },{ once:true });
+    });
+  }
+  function saleWorkflowDialog(title,detail,fields,label) {
+    const request = generation;
+    const dialog = document.createElement('dialog');
+    dialog.className = 'staff-confirmation';
+    dialog.setAttribute('aria-label',title);
+    dialog.innerHTML = '<form method="dialog"><h2>' + text(title) + '</h2><p>' + text(detail) + '</p>' +
+      '<div class="staff-menu-fields">' + fields + '</div><div class="confirmation-actions">' +
+      '<button class="button confirmation-cancel" type="button">Go back</button><button class="button confirmation-accept" type="submit">' + text(label) + '</button></div></form>';
+    document.body.append(dialog);
+    const form = dialog.querySelector('form');
+    return new Promise(resolve => {
+      let values = null;
+      form.addEventListener('submit',event => { event.preventDefault(); values = Object.fromEntries(new FormData(form)); dialog.close(); });
+      dialog.querySelector('.confirmation-cancel').addEventListener('click',() => dialog.close());
+      dialog.addEventListener('close',() => { dialog.remove(); resolve(request === generation && session ? values : null); },{once:true});
+      dialog.showModal();
     });
   }
   let welcomePreview;
@@ -2572,7 +2601,7 @@ async function staffDashboard() {
       fresh.forEach(notice => seenOrders.add(notice.id + ':' + notice.event_count));
       const latest = fresh.at(-1);
       orderAlertDestination = {
-        'orders':'Table Orders','bills':'Bill Requests','kitchen-orders':'Kitchen Orders','game-house':'Game House',
+        'sales-history':'Sales History','discount-approvals':'Discount Approvals','refund-requests':'Refund Requests','orders':'Table Orders','bills':'Bill Requests','kitchen-orders':'Kitchen Orders','game-house':'Game House',
         'pending-sales':staffWorkspace === 'cashier' ? 'Pending Sales' : 'Pending Bookings',
         'service-orders':staffWorkspace === 'server' ? 'My Table Orders' : 'Service Orders'
       }[latest.destination] || 'Dashboard';
@@ -2605,6 +2634,15 @@ async function staffDashboard() {
     '</p></div>' + action(shift ? 'clock_out' : 'clock_in', shift ? 'Check out' : 'Check in') + '</div>';
   const handleShift = async ({ action: name }) => {
     if (!['clock_in','clock_out'].includes(name)) return;
+    if (name === 'clock_out' && staffWorkspace === 'cashier') {
+      const pending = await rpc('list_pending_sales_with_kitchen',{});
+      if (pending.length && await confirmAction('Pending bookings remain',pending.length +
+        ' unpaid bookings are still assigned to you. Open Pending Sales to hand them to another cashier before leaving.',
+        'Open pending sales',false)) {
+        await navigate('Pending Sales');
+        return;
+      }
+    }
     if (name === 'clock_out' && !await confirmAction('Check out?', 'This ends your shift.', 'Check out',false)) return;
     const view = current;
     await rpc(name, {});
@@ -3663,36 +3701,64 @@ async function staffDashboard() {
       const editorAvailable = canEnter && (sellable.length || (pendingQueue && pending.length));
       const hasEditor = !pendingQueue && !historyOnly && editorAvailable;
       const bookingRef = number => 'BL-P-' + String(number).padStart(6,'0');
+      const terminalOptions = () => option('','Choose POS machine') + checkoutSettings.terminals.map(t => option(t.id,t.name)).join('');
       const paymentFields = () => '<div data-checkout-fields>' +
         '<label>Payment method<select name="payment">' + option('','Choose payment') +
-        checkoutMethods.map(method => option(method,paymentLabels[method])).join('') + '</select></label>' +
-        '<label data-terminal-label hidden>POS machine<select name="terminal_id" disabled>' +
-        option('','Choose POS machine') + checkoutSettings.terminals.map(terminal => option(terminal.id,terminal.name)).join('') +
-        '</select></label>' +
-        input('Payment reference (optional)','payment_reference','maxlength="80" autocomplete="off"') + '</div>';
+        [...checkoutMethods,'Split'].map(method => option(method,paymentLabels[method])).join('') + '</select></label>' +
+        '<label data-terminal-label hidden>POS machine<select name="terminal_id" disabled>' + terminalOptions() + '</select></label>' +
+        '<div data-single-reference>' + input('Payment reference (optional)','payment_reference','maxlength="80" autocomplete="off"') + '</div>' +
+        '<div data-split-payments hidden><h4>Split customer payments</h4><p>Enter each guest share or payment method. Collect the full bill before finalizing.</p>' +
+        '<label>Number of payments<select name="split_count">' + Array.from({length:7},(_,i) => option(i+2,String(i+2))).join('') + '</select></label>' +
+        Array.from({length:8},(_,i) => '<fieldset data-payment-share="' + i + '" class="sale-items" hidden disabled><legend>Payment ' + (i+1) + '</legend>' +
+          input('Guest or share (optional)','share_guest_' + i,'maxlength="60"') +
+          '<label>Method<select name="share_method_' + i + '">' + option('','Choose payment') + checkoutMethods.map(method => option(method,paymentLabels[method])).join('') + '</select></label>' +
+          input('Amount (₦)','share_amount_' + i,'type="number" min="0.01" step="0.01" inputmode="decimal"') +
+          '<label data-share-terminal>POS machine<select name="share_terminal_' + i + '">' + terminalOptions() + '</select></label>' +
+          input('Reference (optional)','share_reference_' + i,'maxlength="80"') + '</fieldset>').join('') + '</div></div>';
       function syncPaymentFields(fields) {
+        const method = fields.querySelector('[name="payment"]').value;
+        const split = method === 'Split';
         const terminal = fields.querySelector('[name="terminal_id"]');
-        const usesPos = ['Card','POS Transfer'].includes(fields.querySelector('[name="payment"]').value);
+        const usesPos = ['Card','POS Transfer'].includes(method);
         terminal.disabled = fields.querySelector('[data-terminal-label]').hidden = !usesPos;
         if (!usesPos) terminal.value = '';
+        const reference = fields.querySelector('[name="payment_reference"]');
+        fields.querySelector('[data-single-reference]').hidden = reference.disabled = split;
+        const shares = fields.querySelector('[data-split-payments]');
+        shares.hidden = !split;
+        const count = Number(fields.querySelector('[name="split_count"]').value);
+        fields.querySelector('[name="split_count"]').disabled = !split;
+        for (const share of shares.querySelectorAll('[data-payment-share]')) {
+          const i = Number(share.dataset.paymentShare);
+          share.disabled = share.hidden = !split || i >= count;
+          const terminalField = share.querySelector('[name="share_terminal_' + i + '"]');
+          const usePos = ['Card','POS Transfer'].includes(share.querySelector('[name="share_method_' + i + '"]').value);
+          terminalField.disabled = share.querySelector('[data-share-terminal]').hidden = !usePos;
+          if (!usePos) terminalField.value = '';
+        }
       }
-      function paymentDetails(fields,items) {
+      function paymentDetails(fields,items,discountPercent = 0) {
         const method = fields.querySelector('[name="payment"]');
         const terminal = fields.querySelector('[name="terminal_id"]');
-        if (!method.value) {
-          method.focus();
-          throw new Error('Choose a payment method before finalizing.');
+        const quote = checkoutTotals(checkoutSettings,items,discountPercent);
+        if (!method.value) { method.focus(); throw new Error('Choose a payment method before finalizing.'); }
+        if (!terminal.disabled && !terminal.value) { terminal.focus(); throw new Error('Choose the POS machine used for this payment.'); }
+        const checkout = {terminal_id:terminal.value || null,reference:method.value === 'Split' ? null : fields.querySelector('[name="payment_reference"]').value.trim() || null,
+          vat_version:checkoutSettings.version,expected_total:quote.total};
+        if (method.value === 'Split') {
+          checkout.payments = Array.from({length:Number(fields.querySelector('[name="split_count"]').value)},(_,i) => {
+            const value = name => fields.querySelector('[name="share_' + name + '_' + i + '"]').value;
+            const payment = {method:value('method'),amount:Number(value('amount')),terminal_id:value('terminal') || null,reference:value('reference').trim() || null,guest:value('guest').trim() || null};
+            if (!payment.method || !(payment.amount>0) || !Number.isFinite(payment.amount) ||
+              (['Card','POS Transfer'].includes(payment.method) && !payment.terminal_id)) throw new Error('Complete each split payment amount, method and POS machine.');
+            return payment;
+          });
+          if (checkout.payments.reduce((sum,p) => sum + Math.round(p.amount*100),0) !== Math.round(quote.total*100)) throw new Error('Split payments must equal ' + money.format(quote.total) + '.');
         }
-        if (!terminal.disabled && !terminal.value) {
-          terminal.focus();
-          throw new Error('Choose the POS machine used for this payment.');
-        }
-        return { terminal_id:terminal.value || null,
-          reference:fields.querySelector('[name="payment_reference"]').value.trim() || null,
-          vat_version:checkoutSettings.version,expected_total:checkoutTotals(checkoutSettings,items).total };
+        return checkout;
       }
       panel.onchange = event => {
-        if (request !== generation || event.target.name !== 'payment') return;
+        if (request !== generation) return;
         const fields = event.target.closest('[data-checkout-fields]');
         if (fields) syncPaymentFields(fields);
       };
@@ -3701,7 +3767,7 @@ async function staffDashboard() {
         (pendingQueue ? 'Review unpaid bookings and resume or finalize their payments.' : historyOnly ? 'Review recorded sales and receipts.' : waitstaff ? 'Add the customer’s items and send the order to a cashier on shift for payment.' :
           cashier ? 'Save a payment or park an unpaid sale and start another.' : 'Review recorded sales and receipts.') +
         '</p></div></div>' +
-        (waitstaff ? workspaceLinks(bookingQueue ? ['Sales','My Transactions'] : ['Pending Bookings']) : cashier ? workspaceLinks(historyOnly ? ['Sales','Pending Sales','Menu Transactions'] : pendingQueue ? ['Sales','Sales History','Service Orders'] : ['Pending Sales','Sales History']) : workspaceLinks(['Menu Transactions','Business Reports','POS & VAT'])) +
+        (waitstaff ? workspaceLinks(bookingQueue ? ['Sales','My Transactions'] : ['Pending Bookings']) : cashier ? workspaceLinks(historyOnly ? ['Sales','Pending Sales','Refund Requests','Menu Transactions'] : pendingQueue ? ['Sales','Sales History','Service Orders','Shift Handover'] : ['Pending Sales','Sales History']) : workspaceLinks(['Menu Transactions','Discount Approvals','Refund Requests','Business Reports','POS & VAT'])) +
         (latestSale && !latestSale.voided ? '<aside class="sale-receipt-ready" aria-label="Most recent saved sale"><div><strong>Receipt ready</strong><p>' + text(money.format(latestSale.amount)) +
           ' · ' + text(latestSale.payment) + ' · ' + text(saleReference(latestSale.sale_number) || '#' + receiptNumber(latestSale.id)) + '</p></div>' +
           action('print-sale','Print receipt',record(latestSale.id)) + '</aside>' : '') +
@@ -3712,7 +3778,7 @@ async function staffDashboard() {
           '<div class="sales-history-heading"><h3 id="pending-sales-heading">' + (waitstaff ? 'Awaiting payment' : 'Pending sales') +
           '</h3>' + action('refresh-pending-sales','Refresh queue') + '</div>' +
           input('Search pending orders','pending_order_search','type="search" placeholder="Booking number, item or waitstaff name" autocomplete="off"') +
-          '<p id="pending-sales-count" role="status"></p><p id="pending-search-results" role="status" hidden></p><div id="pending-sales-list"></div>' +
+          (cashier ? action('handover-bookings','Shift handover') : '') + '<p id="pending-sales-count" role="status"></p><p id="pending-search-results" role="status" hidden></p><div id="pending-sales-list"></div>' +
           '</section>' : '') +
         (hasEditor ? '<div class="sale-entry">' + form('sale','<p id="sale-booking-source" class="sale-booking-source" hidden></p>' +
         '<fieldset class="sale-items sale-payment"><legend id="sale-editor-title">' + (waitstaff ? 'Booking details' : 'Sale details') +
@@ -3747,12 +3813,12 @@ async function staffDashboard() {
           input('Search recent sales','sales_history_search','type="search" placeholder="Receipt number, staff or item" autocomplete="off"') +
           input('Business date','sales_history_date','type="date"') +
           '<label>Sale status<select id="sales-history-status">' + option('','All statuses') +
-          option('recorded','Recorded') + option('voided','Voided') + '</select></label></div>' +
+          option('recorded','Recorded') + option('voided','Voided') + option('refunded','Refunded') + '</select></label></div>' +
           '<p id="sales-history-count" role="status"></p><ul class="sales-list">' + sales.map((sale) => {
           const date = formatDay.format(new Date(sale.sale_date + 'T00:00:00Z'));
           const server = sale.waitresses?.name || 'Waitstaff';
           const amount = money.format(sale.amount);
-          const state = sale.voided ? 'Voided' : 'Recorded';
+          const state = sale.refund_at ? 'Refunded' : sale.voided ? 'Voided' : 'Recorded';
           const items = sale.sale_items || [];
           const reference = saleReference(sale.sale_number);
           return '<li class="sales-record" data-business-date="' + text(sale.sale_date) +
@@ -3766,12 +3832,14 @@ async function staffDashboard() {
             '</dd></div><div><dt>Recorded by</dt><dd>' + text(recordedBy(sale)) + '</dd></div></dl>' +
             saleItemSummary(items,'Items sold',{ vatMode:sale.vat_mode,vatAmount:sale.vat_amount,
               photoFor:item => menuPhotos.get(String(item.menu_item_id)) || menuArtwork() }) +
+            paymentBreakdown(sale.split_payments,sale.discount_amount) + (sale.refund_reason ? '<p>' + text('Refund: ' + sale.refund_reason) + '</p>' : '') +
             '<div class="sales-record-bottom"><span class="sales-state" data-voided="' + Boolean(sale.voided) + '">' + state + '</span>' +
             action('print-sale','Print receipt',record(sale.id)) +
-            (managerCan('sales') && !sale.voided ? action('void','Void sale',record(sale.id)) : '') + '</div>' +
+            (managerCan('sales') && !sale.voided ? action('refund-sale','Record full refund',record(sale.id)) + action('void','Void sale',record(sale.id)) : '') +
+            (cashier && !sale.voided && sale.recorded_by===profile.id ? action('request-refund','Request refund',record(sale.id)) : '') + '</div>' +
             (sale.notes ? '<details><summary>Receipt or notes</summary><p>' + text(sale.notes) + '</p></details>' : '') + '</li>';
         }).join('') + '</ul>' : '<p>No sales have been recorded yet.</p>') + '</section>');
-      const list = panel.querySelector('.sales-list');
+      const list = panel.querySelector('[aria-labelledby="sales-history-heading"] .sales-list');
       if (list) {
         const search = panel.querySelector('[name="sales_history_search"]');
         const date = panel.querySelector('[name="sales_history_date"]');
@@ -3826,7 +3894,7 @@ async function staffDashboard() {
           currentPending.length + (currentPending.length === 1 ? ' pending booking' : ' pending bookings');
         queue.innerHTML = currentPending.length ? '<ul class="sales-list">' + currentPending.map(draft => {
           const customerOrder = draft.booked_role === 'server';
-          const quote = checkoutTotals(checkoutSettings,draft.items);
+          const quote = checkoutTotals(checkoutSettings,draft.items,draft.discount_percent || 0);
           const searchText = [bookingRef(draft.booking_number),draft.booking_number,'#' + draft.booking_number,
             draft.booked_by_name,draft.server_name,...draft.items.map(item => item.name)].filter(Boolean).join(' ');
           return '<li class="sales-record" data-pending-card="' + text(draft.id) +
@@ -3840,6 +3908,8 @@ async function staffDashboard() {
           '</dd></div></dl>' +
           saleItemSummary(draft.items,'Items ordered',{ vatMode:checkoutSettings.mode,vatAmount:quote.tax }) +
           (draft.notes ? '<p>' + text(draft.notes) + '</p>' : '') +
+          (draft.overdue_alert_at || Date.now()-Date.parse(draft.created_at)>=30*60000 ? '<p class="sales-state pending-sale-state">Overdue · unpaid 30+ minutes</p>' : '') +
+          (draft.discount_status ? '<p>Discount ' + text(draft.discount_status) + (quote.discount ? ' · ' + text(money.format(quote.discount)) : '') + '</p>' : '') +
           '<div class="sales-record-bottom"><span class="sales-state pending-sale-state">Awaiting payment</span>' +
           (draft.kitchen_stage ? '<span class="sales-state">' + text({new:'Kitchen · New',preparing:'Kitchen · Preparing',ready:'Food ready',served:'Food served'}[draft.kitchen_stage]) + '</span>' : '') +
           (draft.kitchen_stage === 'ready' ? action('serve-booking-food','Mark food served',record(draft.id)) : '') +
@@ -3848,6 +3918,8 @@ async function staffDashboard() {
               action('finalize-table-bill','Finalize table bill',record(draft.id)) :
             editorAvailable && !draft.service_order_id && (cashier || (waitstaff && customerOrder)) ? action('resume-pending-sale',
               waitstaff ? 'Edit booking' : customerOrder ? 'Review customer order' : 'Resume sale',record(draft.id)) : '') +
+          (cashier && !draft.discount_status ? action('request-discount','Request discount',record(draft.id)) : '') +
+          (cashier && !draft.service_order_id && !['pending','approved'].includes(draft.discount_status) && (!draft.kitchen_stage || ['new','served'].includes(draft.kitchen_stage)) ? action('merge-bookings','Merge booking',record(draft.id)) + action('split-booking','Split bill by items',record(draft.id)) : '') +
           action('print-booking','Print booking slip',record(draft.id)) +
           action('cancel-pending-sale','Cancel booking',record(draft.id)) + '</div></li>';
         }).join('') + '</ul>' :
@@ -3888,7 +3960,7 @@ async function staffDashboard() {
         try {
           const [updated] = await Promise.all([
             rpc('list_pending_sales_with_kitchen',{}),
-            refreshCashierChoices()
+            refreshCashierChoices(),rpc('alert_overdue_bookings',{}).catch(() => {})
           ]);
           if (request !== generation || !session) return;
           publishPendingCount(waitstaff ? 'Pending Bookings' : 'Pending Sales',updated.length);
@@ -3942,6 +4014,8 @@ async function staffDashboard() {
             '<button type="button" class="button sale-line-remove">Remove</button></div>');
           return lines.lastElementChild.querySelector('select');
         };
+        let draftInEditor;
+        let draftChanged = false;
         function updateTotal() {
           let total = 0;
           const pricingItems = [];
@@ -3971,10 +4045,10 @@ async function staffDashboard() {
             line.querySelector('strong').textContent = subtotal == null ? '—' : money.format(subtotal / 100);
             line.querySelector('.sale-line-remove').hidden = lines.children.length === 1;
           }
-          const quote = complete ? checkoutTotals(checkoutSettings,pricingItems) : null;
+          const quote = complete ? checkoutTotals(checkoutSettings,pricingItems,!draftChanged ? draftInEditor?.discount_percent || 0 : 0) : null;
           preview.textContent = quote ? money.format(quote.total) : '—';
           select('#sale-vat-preview').textContent = quote && checkoutSettings.mode !== 'off' ?
-            'Subtotal before VAT ' + money.format(quote.subtotal) + ' | VAT ' + money.format(quote.tax) : '';
+            'Subtotal before VAT ' + money.format(quote.subtotal) + ' | VAT ' + money.format(quote.tax) + (quote.discount ? ' | Discount ' + money.format(quote.discount) : '') : quote?.discount ? 'Approved discount ' + money.format(quote.discount) : '';
           unitCount.textContent = units ? units + (units === 1 ? ' unit selected' : ' units selected') : 'No items selected';
           return total;
         }
@@ -3995,8 +4069,6 @@ async function staffDashboard() {
           }
         });
         let saleId = crypto.randomUUID();
-        let draftInEditor;
-        let draftChanged = false;
         let savingSale = false;
         const park = select('#park-sale');
         const startAnother = select('#new-sale');
@@ -4033,7 +4105,7 @@ async function staffDashboard() {
         }
         showCashierEligibility();
         const markDraftChanged = event => {
-          if (draftInEditor && !event.target.closest('[data-checkout-fields],.staff-picker-search')) draftChanged = true;
+          if (draftInEditor && !event.target.closest('[data-checkout-fields],.staff-picker-search')) { draftChanged = true; updateTotal(); }
         };
         saleForm.addEventListener('input',markDraftChanged);
         saleForm.addEventListener('change',markDraftChanged);
@@ -4062,7 +4134,7 @@ async function staffDashboard() {
               server_id:cashier ? Number(draftInEditor?.booked_role === 'server' ? draftInEditor.waitress_id : data.waitress_id) : null });
           }
           if (draftInEditor) {
-            draftInEditor = { ...draftInEditor,version:draftInEditor.version + 1 };
+            draftInEditor = { ...draftInEditor,version:draftInEditor.version + 1,discount_percent:0,discount_status:null };
             draftChanged = false;
           }
         }
@@ -4112,6 +4184,10 @@ async function staffDashboard() {
           bookingSource.hidden = !customerOrder;
           bookingSource.textContent = customerOrder ? 'Booked by ' + (draft.booked_by_name || draft.server_name) + ' · Awaiting payment' : '';
           if (waitstaff && draft) bookingSource.textContent = 'Assigned cashier: ' + draft.cashier_name + ' · Awaiting payment';
+          if (cashier && draft?.discount_status) {
+            bookingSource.hidden = false;
+            bookingSource.textContent = 'Discount ' + draft.discount_status + (draft.discount_percent ? ' · ' + draft.discount_percent + '%' : '');
+          }
           editorTitle.textContent = draft ? (customerOrder ? 'Customer order ' : 'Pending sale ') +
             bookingRef(draft.booking_number) : waitstaff ? 'Booking details' : 'Sale details';
           startAnother.hidden = !draft;
@@ -4183,7 +4259,8 @@ async function staffDashboard() {
                 'Booking updated. Payment is pending.' : 'Customer order sent to the cashier. Payment is pending.');
               return;
             }
-            const checkout = paymentDetails(saleForm.querySelector('[data-checkout-fields]'),items);
+            if (draftInEditor?.discount_status==='pending' && !draftChanged) throw new Error('Wait for the discount approval before taking payment.');
+            const checkout = paymentDetails(saleForm.querySelector('[data-checkout-fields]'),items,!draftChanged ? draftInEditor?.discount_percent || 0 : 0);
             if (draftInEditor) {
               if (!await canSavePending()) return;
               if (draftChanged) await savePending(data,items);
@@ -4233,7 +4310,7 @@ async function staffDashboard() {
           draft.items.map(item => '<tr><td>' + text(item.quantity + ' × ' + item.name) + '</td><td>' +
             text(money.format(item.quantity * item.unit_price)) + '</td></tr>').join('') + '</tbody></table>' +
           '<p class="receipt-total"><strong>Estimated amount due</strong><strong>' +
-            text(money.format(checkoutTotals(checkoutSettings,draft.items).total)) + '</strong></p>';
+            text(money.format(checkoutTotals(checkoutSettings,draft.items,draft.discount_percent || 0).total)) + '</strong></p>';
         document.body.append(slip);
         const receiptPage = Array.from(select('#staff-styles').sheet.cssRules)
           .find(rule => rule.selectorText === 'bilorb-receipt');
@@ -4269,7 +4346,7 @@ async function staffDashboard() {
         receipt.className = 'print-receipt';
         receipt.innerHTML = '<header class="receipt-brand"><img src="/bilorb-wordmark.svg" width="132" height="53" alt="BiLORB">' +
           '<h1>Lounge &amp; Restaurant</h1><p>Okeomi Junction, Olodo, Iwo Road</p><p>Ibadan, Oyo State · 0702 547 9682</p></header>' +
-          '<h2>' + (sale.voided ? 'Voided receipt' : 'Sales receipt') + '</h2>' +
+          '<h2>' + (sale.refund_at ? 'Refunded receipt' : sale.voided ? 'Voided receipt' : 'Sales receipt') + '</h2>' +
           '<p class="receipt-print-status"></p>' +
           '<dl class="receipt-meta">' + details.map(([label,value]) =>
             '<div><dt>' + text(label) + '</dt><dd>' + text(value) + '</dd></div>').join('') + '</dl>' +
@@ -4278,8 +4355,8 @@ async function staffDashboard() {
               text(item.quantity) + ' × ' + text(money.format(item.unit_price)) + '</small></td><td>' +
               text(money.format(item.unit_price * item.quantity)) + '</td></tr>').join('') + '</tbody></table>' : '') +
           '<div class="receipt-summary">' + (items.length ? '<p>' + units + (units === 1 ? ' unit sold' : ' units sold') + '</p>' : '') +
-          receiptVatRows(sale.net_subtotal ?? sale.amount,sale.vat_amount,sale.vat_rate,sale.vat_mode) +
-          '<p class="receipt-total"><strong>' + (sale.voided ? 'Voided total' : 'Total paid') + '</strong><strong>' +
+          paymentBreakdown(sale.split_payments,sale.discount_amount) + receiptVatRows(sale.net_subtotal ?? sale.amount,sale.vat_amount,sale.vat_rate,sale.vat_mode) +
+          '<p class="receipt-total"><strong>' + (sale.refund_at ? 'Refunded total' : sale.voided ? 'Voided total' : 'Total paid') + '</strong><strong>' +
           text(money.format(sale.amount)) + '</strong></p></div>' +
           '<footer class="receipt-footer"><p>' + (sale.voided ? 'This sale was voided.' : 'Thank you for visiting BiLORB.') +
           '</p><div class="receipt-transaction-qr"><img width="96" height="96" alt="QR code for this transaction">' +
@@ -4313,6 +4390,42 @@ async function staffDashboard() {
       }
       onActions(async ({ action:operation,id }) => {
         if (operation === 'refresh-pending-sales') return refreshPendingSales(true);
+        if (operation === 'handover-bookings') {
+          const choices = (await rpc('pending_sale_cashiers',{})).filter(person => person.cashier_id !== profile.id);
+          if (!choices.length) throw new Error('No other cashier is checked in.');
+          const data = await saleWorkflowDialog('Shift handover','Transfer all your pending bookings to the incoming cashier.',
+            '<label>Incoming cashier<select name="recipient" required>' + option('','Choose cashier') +
+            choices.map(person => option(person.cashier_id,person.cashier_name + ' · ' + person.pending_count + '/50 pending')).join('') + '</select></label>','Transfer bookings');
+          if (!data) return;
+          const transferred = await rpc('handover_pending_sales',{recipient:data.recipient});
+          return show(current,transferred + ' bookings handed over.');
+        }
+        if (['request-discount','merge-bookings','split-booking'].includes(operation)) {
+          const draft = currentPending.find(entry => entry.id === id);
+          if (!draft) throw new Error('Refresh the pending queue.');
+          if (operation === 'request-discount') {
+            const data = await saleWorkflowDialog('Request a discount',bookingRef(draft.booking_number) + ' · Management approval required.',
+              input('Discount (%)','rate','type="number" min="0.01" max="99.99" step="0.01" required') +
+              input('Reason','reason','maxlength="300" required'),'Send request');
+            if (!data) return;
+            await rpc('request_booking_discount',{booking_key:id,expected_version:draft.version,discount_rate:Number(data.rate),explanation:data.reason});
+          } else if (operation === 'merge-bookings') {
+            const choices = currentPending.filter(entry => entry.id !== id && entry.waitress_id === draft.waitress_id && entry.sale_date === draft.sale_date && !entry.service_order_id);
+            if (!choices.length) throw new Error('No compatible booking is available to merge.');
+            const data = await saleWorkflowDialog('Merge bookings','Combine another unpaid booking into ' + bookingRef(draft.booking_number) + '.',
+              '<label>Booking to merge<select name="other" required>' + option('','Choose booking') +
+              choices.map(entry => option(entry.id,bookingRef(entry.booking_number) + ' · ' + entry.server_name + ' · ' + money.format(entry.amount))).join('') + '</select></label>','Merge bookings');
+            if (!data) return;
+            const other = choices.find(entry => entry.id === data.other);
+            await rpc('merge_pending_bookings',{booking_key:id,other_key:other.id,expected_version:draft.version,other_version:other.version});
+          } else {
+            const data = await saleWorkflowDialog('Split customer bill','Choose how many of each item to move to a second unpaid booking. Both bills can be paid separately.',
+              draft.items.map(item => input(item.name + ' (available ' + item.quantity + ')',String(item.id),'type="number" min="0" max="' + item.quantity + '" step="1" value="0" required')).join(''),'Create second bill');
+            if (!data) return;
+            await rpc('split_pending_booking',{booking_key:id,expected_version:draft.version,new_key:crypto.randomUUID(),quantities:data});
+          }
+          return show(current,'Booking updated.');
+        }
         if (['resume-pending-sale','print-booking','cancel-pending-sale','finalize-table-bill','serve-booking-food'].includes(operation)) {
           const draft = currentPending.find(entry => entry.id === id);
           if (!draft) return;
@@ -4325,7 +4438,8 @@ async function staffDashboard() {
             const control = queue.querySelector('[data-action="finalize-table-bill"][data-id="' + CSS.escape(id) + '"]');
             const fields = control.closest('li').querySelector('[data-checkout-fields]');
             const payment = fields.querySelector('[name="payment"]').value;
-            const checkout = paymentDetails(fields,draft.items);
+            if (draft.discount_status==='pending') throw new Error('Wait for the discount approval before taking payment.');
+            const checkout = paymentDetails(fields,draft.items,draft.discount_percent || 0);
             if (!await confirmAction('Finalize table bill?', 'Record ' + money.format(checkout.expected_total) +
               ' as paid by ' + paymentLabels[payment] + '?','Finalize bill')) return;
             const sale = await rpc('finalize_pending_sale',{ draft_key:id,payment_method:payment,expected_version:draft.version,checkout });
@@ -4370,12 +4484,92 @@ async function staffDashboard() {
           finally { printingReceipt = false; }
           return;
         }
+        if (operation === 'request-refund' && cashier) {
+          const data = await saleWorkflowDialog('Request full refund','Management must approve this request before payment is returned.',
+            input('Refund reason','reason','maxlength="300" required'),'Send request');
+          if (!data) return;
+          await rpc('request_sale_refund',{target_sale:sale.id,explanation:data.reason});
+          return navigate('Refund Requests');
+        }
+        if (operation === 'refund-sale' && managerCan('sales')) {
+          const data = await saleWorkflowDialog('Record full refund','Confirm ' + money.format(sale.amount) +
+            ' was returned to the customer. The sale will be excluded from revenue and its deducted stock restored.',
+            input('Refund reason','reason','maxlength="300" required'),'Confirm refund');
+          if (!data) return;
+          await rpc('record_full_refund',{target_sale:sale.id,explanation:data.reason});
+          return show(current,'Refund recorded and stock restored.');
+        }
         if (operation !== 'void' || !managerCan('sales')) return;
         const reference = saleReference(sale.sale_number);
         if (!await confirmAction(reference ? 'Void sale ' + reference + '?' : 'Void this sale?',
           'The sale will be excluded from revenue. Any stock deducted for it will be returned.','Void sale')) return;
         await update('sales', id, { voided: true });
         if (session && request === generation) await show(current, 'Sale voided. Any deducted stock was returned.');
+      });
+    },
+    async 'Shift Handover'() {
+      const request=generation;
+      const queues=await rpc('handover_cashier_queues',{});
+      if (request!==generation || !session) return;
+      const sources=queues.filter(q=>q.may_transfer && Number(q.pending_count)>0);
+      const recipients=queues.filter(q=>q.on_shift);
+      const label=q=>q.name + ' · ' + q.pending_count + '/50 pending' + (q.on_shift ? ' · On shift' : ' · Checked out');
+      panel.innerHTML='<div class="sale-heading"><div><h2>Shift handover</h2><p>Transfer all unpaid bookings to an incoming cashier without changing the original waitstaff attribution.</p></div></div>' +
+        workspaceLinks(['Pending Sales','Sales History','Attendance']) +
+        (sources.length && recipients.length ? form('queue-handover','<label>Outgoing cashier<select name="source" required>' + option('','Choose outgoing cashier') +
+          sources.map(q=>option(q.id,label(q))).join('') + '</select></label><label>Incoming cashier<select name="recipient" required>' + option('','Choose incoming cashier') +
+          recipients.map(q=>option(q.id,label(q))).join('') + '</select></label>','Transfer pending bookings') : '<p>No unpaid bookings or incoming cashier available.</p>');
+      if (sources.length && recipients.length) submit(select('#queue-handover'),status,async data=>{
+        if(data.source===data.recipient) throw new Error('Choose a different incoming cashier.');
+        if(!await confirmAction('Transfer bookings?','All pending bookings of the outgoing cashier will move to the selected cashier.','Transfer bookings',false)) return;
+        const count=await rpc('handover_pending_sales_from',{source_cashier:data.source,recipient:data.recipient});
+        if (request===generation && session) await show(current,count + ' bookings handed over.');
+      });
+    },
+    async 'Discount Approvals'() {
+      const request = generation;
+      const requests = await rpc('list_booking_discounts',{});
+      if (request!==generation || !session) return;
+      panel.innerHTML = '<div class="sale-heading"><div><h2>Discount approvals</h2><p>Review cashier requests for unpaid bookings.</p></div></div>' +
+        workspaceLinks(['Sales History','Refund Requests']) + '<div id="discount-request-list">' +
+        (requests.length ? '<ul class="sales-list">' + requests.map(entry => '<li class="sales-record"><strong>BL-P-' +
+          text(String(entry.booking_number).padStart(6,'0')) + ' · ' + text(entry.percent) + '% discount</strong><p>' +
+          text(entry.cashier_name + ' · ' + entry.reason) + '</p><p>Order amount ' + text(money.format(entry.amount)) + '</p><div class="sales-record-bottom">' +
+          action('approve-discount','Approve',record(entry.id)) + action('reject-discount','Reject',record(entry.id)) + '</div></li>').join('') + '</ul>' : '<p>No pending discount requests.</p>') + '</div>';
+      const list=panel.querySelector('#discount-request-list');
+      if (requests.length) addListSearch(list,list.querySelectorAll('.sales-record'),'Search discount approvals');
+      publishPendingCount('Discount Approvals',requests.length);
+      onActions(async ({action:operation,id}) => {
+        if (!['approve-discount','reject-discount'].includes(operation)) return;
+        if (!await confirmAction('Review discount?',operation==='approve-discount'?'Apply the discount to the current booking.':'Reject the discount request.','Confirm',false)) return;
+        await rpc('decide_booking_discount',{request_key:Number(id),approved:operation==='approve-discount'});
+        await show(current,'Discount decision saved.');
+      });
+    },
+    async 'Refund Requests'() {
+      const request=generation;
+      const requests=await rpc('list_sale_refund_requests',{});
+      if (request!==generation || !session) return;
+      const canApprove=managerCan('sales');
+      panel.innerHTML='<div class="sale-heading"><div><h2>Refund requests</h2><p>Review full refund requests and their decisions.</p></div></div>' +
+        workspaceLinks(['Sales History','Discount Approvals']) + '<div id="refund-request-list">' +
+        (requests.length?'<ul class="sales-list">' + requests.map(entry => '<li class="sales-record"><strong>' +
+          text(saleReference(entry.sale_number)) + ' · ' + text(money.format(entry.amount)) + '</strong><p>' +
+          text(entry.cashier_name + ' · ' + entry.reason) + '</p><p>' + text(entry.voided && entry.status==='pending' ? 'Sale no longer active' : entry.status) + '</p>' +
+          (canApprove && !entry.voided && entry.status==='pending' ? '<div class="sales-record-bottom">' +
+            action('approve-refund','Approve and record refund',record(entry.id)) + action('reject-refund','Reject',record(entry.id)) + '</div>' : '') +
+          '</li>').join('') + '</ul>' : '<p>No refund requests.</p>') + '</div>';
+      const list=panel.querySelector('#refund-request-list');
+      if (requests.length) addListSearch(list,list.querySelectorAll('.sales-record'),'Search refund requests');
+      publishPendingCount('Refund Requests',requests.filter(entry => entry.status==='pending' && !entry.voided).length);
+      onActions(async ({action:operation,id}) => {
+        if (!canApprove || !['approve-refund','reject-refund'].includes(operation)) return;
+        const entry=requests.find(r => String(r.id)===id);
+        if (!entry) return;
+        if (!await confirmAction('Review refund?',operation==='approve-refund' ? 'Confirm ' + money.format(entry.amount) +
+          ' has been returned to the customer. Recording this refund restores deducted stock.' : 'Reject this refund request.','Confirm')) return;
+        await rpc('decide_sale_refund',{request_key:Number(id),approved:operation==='approve-refund'});
+        await show(current,'Refund decision saved.');
       });
     },
     async Attendance() {
@@ -5719,17 +5913,39 @@ async function staffDashboard() {
                 ['Total collected',cost(summary.sales_total)],
                 ...[...checkoutMethods,'POS'].map(method => [paymentLabels[method],cost(summary.payments[method] ?? 0)]),
                 ['Cash over / short',cash ? cost(cash.variance) : 'Awaiting reconciliation'],
+                ['Pending bookings',summary.pending_sales || 0],
                 ['Pending stock counts',summary.pending_counts],
                 ['Stock losses',summary.stock_losses],
                 ['Open orders',summary.open_orders],['Outstanding bills',summary.unresolved_bills]
               ].map(([label,value]) => '<div><dt>' + label + '</dt><dd>' + text(value) + '</dd></div>').join('') + '</dl>' +
               closingPosTable(summary) +
+              '<h4>POS reconciliation</h4>' +
+              (summary.pos_reconciliation ? '<p>Last saved ' + text(moment.format(new Date(summary.pos_reconciliation.recorded_at))) + '</p>' : '<p>No POS reconciliation saved for this date.</p>') +
+              (summary.pos?.terminals || []).map(terminal => {
+                const actual = summary.pos_reconciliation?.actual?.[terminal.id];
+                return '<p>' + text(terminal.name + ' · Expected ' + money.format(terminal.total) +
+                  (actual == null ? '' : ' · Actual ' + money.format(actual) + ' · Difference ' + money.format(Number(actual)-Number(terminal.total)))) + '</p>';
+              }).join('') +
+              (result.status === 'open' ? '<button type="button" class="button" id="record-pos-reconciliation">Record POS reconciliation</button>' : '') +
               (cash && Number(cash.cash_sales) !== Number(summary.payments.Cash ?? 0)
                 ? '<p class="report-note">Recorded cash sales changed after the last reconciliation.</p>' : '') +
               (result.events.length ? '<details class="count-review"><summary>Close history</summary>' +
                 table(['Action','Recorded (Ibadan)','By','Note'],result.events.map(entry =>
                   [entry.event === 'closed' ? 'Closed' : 'Reopened',moment.format(new Date(entry.recorded_at)),
                     entry.actor,entry.note || '—'].map(text))) + '</details>' : '');
+            dayResults.querySelector('#record-pos-reconciliation')?.addEventListener('click',async () => {
+              const day = dayField.value;
+              const data = await saleWorkflowDialog('Reconcile POS machines','Enter the actual settlement total for each machine and explain any difference.',
+                (summary.pos?.terminals || []).map(terminal => input(terminal.name + ' (expected ' + money.format(terminal.total) + ')','pos_' + terminal.id,
+                  'type="number" min="0" step="0.01" required')).join('') + input('Note','note','maxlength="300"'),'Save reconciliation');
+              if (!data || dayField.value !== day) return;
+              try {
+                await rpc('record_pos_reconciliation',{day_to_check:day,counted:Object.fromEntries(Object.entries(data)
+                  .filter(([key]) => key.startsWith('pos_')).map(([key,value]) => [key.slice(4),Number(value)])),explanation:data.note});
+                await loadBusinessDay();
+                dayStatus.textContent = 'POS reconciliation saved.';
+              } catch(error) { dayStatus.textContent = error.message; }
+            });
             const historyTable = dayResults.querySelector('.count-review > .table-wrap');
             if (historyTable) addTableSearch(historyTable,'Search day close history');
             showDayAction();
@@ -7780,7 +7996,7 @@ async function staffDashboard() {
         ['My Table Orders',staffWorkspace === 'server'],
         ['Pending Bookings',staffWorkspace === 'server'],
         ['Pending Sales',staffWorkspace === 'cashier'],
-        ['Sales History',handlesSales()], ['My Transactions',staffWorkspace === 'server']
+        ['Sales History',handlesSales()], ['Shift Handover',managerCan('sales') || staffWorkspace==='cashier'], ['Discount Approvals',managerCan('sales')], ['Refund Requests',managerCan('sales') || staffWorkspace==='cashier'], ['My Transactions',staffWorkspace === 'server']
       ]],
       ['Game House',[['Game House',managerCan('sales') || ['cashier','snooker_attendant'].includes(staffWorkspace)],
         ['Game Sales',managerCan('sales') || staffWorkspace === 'cashier']]],
@@ -7863,6 +8079,9 @@ async function staffDashboard() {
       'Pending Bookings':'awaiting payment edit booking cancel print',
       'Pending Sales':'awaiting payment resume sale checkout customer bill receipt',
       'Sales History':'recorded finalized transaction receipt print void cashier date',
+      'Shift Handover':'transfer pending sales incoming cashier shift outgoing bookings',
+      'Discount Approvals':'approve discount requests unpaid booking price',
+      'Refund Requests':'refund request approve reject sales stock payment',
       'Stock Movements':'stock movement history inventory additions removals losses',
       'Kitchen Stock History':'food stock history kitchen waste ingredients dates',
       'Work History':'my previous work log activity handovers',

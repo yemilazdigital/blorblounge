@@ -2446,3 +2446,17 @@
 .game-house-card .sales-state { justify-self: start; }
 .game-time-expired { border-color: #eaaa6d; color: #ffd5ad; }
 .game-house-section > details { margin-top: 1rem; }
+
+/* Split payments stack cleanly with long payment labels on narrow screens. */
+[data-split-payments]:not([hidden]) {
+  display: grid;
+  gap: .75rem;
+  min-width: 0;
+}
+[data-split-payments] > h4, [data-split-payments] > p { margin: 0; }
+[data-payment-share]:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(100%,10rem),1fr));
+  gap: .65rem;
+}
+[data-payment-share] label, [data-payment-share] input, [data-payment-share] select { min-width: 0; }
