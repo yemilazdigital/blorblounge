@@ -274,7 +274,7 @@ function useMenuPhotoFallbacks(container) {
   },true);
 }
 const builtInHeroPhotos = [
-  'bilorb-mural.jpg','story-bilorb-exterior.jpg','cocktail.webp','table-spread.webp','lounge-evening.webp','snooker-room.webp',
+  'bilorb-outdoor-stage.jpg','bilorb-mural.jpg','bilorb-indoor-bar.jpg','bilorb-pool-table.jpg','story-bilorb-exterior.jpg','cocktail.webp','table-spread.webp','lounge-evening.webp','snooker-room.webp',
   'hero-suya.jpg','hero-mocktail.jpg'
 ];
 const heroPhotoUrl = (name) => builtInHeroPhotos.includes(name) ? '/' + name : publishedImage('homepage-media',name);
@@ -284,7 +284,7 @@ async function setupHeroSlideshow() {
   if (!visual) return;
 
   const bookingPhoto = select('.booking-photo')?.getAttribute('src');
-  let photos = builtInHeroPhotos.map(heroPhotoUrl).filter((url) => url !== bookingPhoto);
+  let photos = ['bilorb-outdoor-stage.jpg','bilorb-mural.jpg','bilorb-indoor-bar.jpg','bilorb-pool-table.jpg'].map(heroPhotoUrl).filter(url => url !== bookingPhoto);
   try {
     const slides = await rows('homepage_hero_slides','published=eq.true&order=sort_order,id',{ token:null });
     const published = slides.map(({ image_path }) => heroPhotoUrl(image_path))
@@ -297,15 +297,20 @@ async function setupHeroSlideshow() {
   let index = 0;
   let version = 0;
   let timer;
+  let paused = false;
+  const controls = select('.hero-slider-controls');
+  const slideCounter = controls?.querySelector('[data-hero-slide]');
+  const pauseButton = controls?.querySelector('[data-hero-pause]');
   const stop = () => clearTimeout(timer);
   const schedule = () => {
     stop();
-    if (!motion.matches && !document.hidden && photos.length > 1) timer = setTimeout(() => show(index + 1), 7000);
+    if (!paused && !motion.matches && !document.hidden && photos.length > 1) timer = setTimeout(() => show(index + 1), 7000);
   };
   async function show(next) {
     stop();
     index = (next + photos.length) % photos.length;
     const current = index;
+    if (slideCounter) slideCounter.textContent = (current + 1) + ' / ' + photos.length;
     const request = ++version;
     const photo = new Image();
     photo.className = 'hero-photo hero-photo-enter';
@@ -321,8 +326,20 @@ async function setupHeroSlideshow() {
     if (request === version) schedule();
   }
   if (photos.length > 1) {
+    if (controls) {
+      controls.hidden = false;
+      controls.querySelector('[data-hero-previous]').addEventListener('click',() => show(index - 1));
+      controls.querySelector('[data-hero-next]').addEventListener('click',() => show(index + 1));
+      pauseButton.addEventListener('click',() => {
+        paused = !paused;
+        pauseButton.textContent = paused ? '▶' : 'Ⅱ';
+        pauseButton.setAttribute('aria-label',paused ? 'Play slideshow' : 'Pause slideshow');
+        schedule();
+      });
+      if (motion.matches) pauseButton.hidden = true;
+    }
     document.addEventListener('visibilitychange', schedule);
-    motion.addEventListener('change', schedule);
+    motion.addEventListener('change', () => { if(pauseButton) pauseButton.hidden=motion.matches; schedule(); });
   }
   await show(0);
 }
@@ -456,12 +473,12 @@ async function loadWeeklyProgramme() {
     const today = new Intl.DateTimeFormat('en-GB',{ weekday:'long',timeZone:'Africa/Lagos' }).format(new Date());
     const daysUntil = (event) => (Number(event.id) - 1 - weekdays.indexOf(today) + 7) % 7;
     const [nextEvent,...laterEvents] = [...events].sort((first,second) => daysUntil(first) - daysUntil(second));
-    section.innerHTML = '<div class="programme-intro"><h2 id="programme-title">The week <em>at BiLORB.</em></h2>' +
-      '</div><article class="programme-next"><div><p class="label">Next scheduled event</p><h3>' +
+    section.innerHTML = '<div class="programme-intro"><div><p class="label">WHAT’S ON</p><h2 id="programme-title">The week <em>at BiLORB.</em></h2></div>' +
+      '</div><article class="programme-next"><img src="/bilorb-outdoor-stage.jpg" width="1435" height="1096" loading="lazy" decoding="async" alt="BiLORB outdoor stage and terrace"><div class="programme-next-copy"><p class="label">Next scheduled event</p><h3>' +
       text(nextEvent.title) + '</h3><p>' + text(daysUntil(nextEvent) === 0 ? 'Today' : weekdays[nextEvent.id - 1]) +
       (nextEvent.time_label ? ' · ' + text(nextEvent.time_label) : '') + '</p>' +
       (nextEvent.description ? '<p>' + text(nextEvent.description) + '</p>' : '') +
-      '</div><a class="button bright" href="#book">Book a table</a></article>' +
+      '<a class="button bright" href="#book">Book a table</a></div></article>' +
       (laterEvents.length ? '<ol class="programme-events">' + laterEvents.map((event) => {
         const day = weekdays[event.id - 1];
         const isToday = day === today;
@@ -510,66 +527,80 @@ function menuArtwork(category = '') {
 
 async function loadFeaturedMenu() {
   const section = select('#featured-menu');
+  if (!section) return;
   try {
-    const [items,stockPhotos] = await Promise.all([
-      publicMenuRows('select=id,name,price,photo_path,category_id,menu_categories(name)&available=eq.true&order=name,id'),
-      publicStockPhotos().catch(() => new Map())
+    const [items,stockPhotos,popular] = await Promise.all([
+      publicMenuRows('select=id,name,price,photo_path,category_id,menu_categories(name,menu_group)&available=eq.true&order=name,id'),
+      publicStockPhotos().catch(() => new Map()),
+      rpc('homepage_popular_menu_items',{}, {token:null,cache:'no-store'}).catch(() => [])
     ]);
-    const seen = new Set();
-    const cards = [];
-    for (const item of items) {
-      const menuPhoto = publishedImage('menu-media',item.photo_path);
-      const photo = stockPhotos.get(String(item.id)) || menuPhoto;
-      const artwork = menuArtwork(item.menu_categories?.name);
-      if (photo && seen.has(photo)) continue;
-      if (photo) seen.add(photo);
-      cards.push('<li><a href="/menu/?category=' + encodeURIComponent(item.category_id) + '">' +
-        '<img src="' + text(photo || artwork) + '" data-menu-photo-fallback="' + text(menuPhoto || artwork) +
-        '" data-menu-photo-artwork="' + text(artwork) + '" width="400" height="300" alt="" loading="lazy" decoding="async">' +
-        '<div><h3>' + text(item.name) + '</h3><p>' + text(money.format(item.price)) +
-        ' <span aria-hidden="true">↗</span></p></div></a></li>');
+    const eligible = items.filter(item => item.menu_categories && ['food','drinks'].includes(menuGroup(item.menu_categories)));
+    const byId = new Map(eligible.map(item => [String(item.id),item]));
+    const ranked = popular.map(item => byId.get(String(item.menu_item_id))).filter(Boolean);
+    const food = eligible.filter(item => menuGroup(item.menu_categories)==='food');
+    const drinks = eligible.filter(item => menuGroup(item.menu_categories)==='drinks');
+    const chosen = new Map();
+    for (const item of ranked) chosen.set(String(item.id),item);
+    for (let index=0; index<Math.max(food.length,drinks.length); index++) {
+      for (const item of [food[index],drinks[index]]) if (item && !chosen.has(String(item.id))) chosen.set(String(item.id),item);
     }
-    if (!cards.length) return;
+    const selected = Array.from(chosen.values()).slice(0,4);
+    if (!selected.length) return;
+    if (ranked.length>=selected.length) section.querySelector('#featured-menu-title').textContent='Guest favourites';
     const grid = section.querySelector('.home-menu-cards');
     useMenuPhotoFallbacks(grid);
-    const motion = matchMedia('(prefers-reduced-motion: reduce)');
-    const hover = matchMedia('(hover: hover)');
-    const cardCount = Math.min(3,cards.length);
-    let start = 0;
-    let timer;
-    let inView = false;
-    function render() {
-      grid.innerHTML = Array.from({ length:cardCount },(_,index) =>
-        cards[(start + index) % cards.length]).join('');
-    }
-    function advance() {
-      start = (start + cardCount) % cards.length;
-      render();
-    }
-    function schedule() {
-      clearTimeout(timer);
-      if (motion.matches || document.hidden || !inView || section.contains(document.activeElement) ||
-        (hover.matches && section.matches(':hover'))) return;
-      timer = setTimeout(() => {
-        advance();
-        schedule();
-      },9000);
-    }
-    render();
+    grid.innerHTML = selected.map(item => {
+      const menuPhoto = publishedImage('menu-media',item.photo_path);
+      const photo = stockPhotos.get(String(item.id)) || menuPhoto;
+      const artwork = menuArtwork(item.menu_categories.name);
+      return '<li><a href="/menu/?category=' + encodeURIComponent(item.category_id) + '"><div class="home-menu-card-image">' +
+        '<img src="' + text(photo || artwork) + '" data-menu-photo-fallback="' + text(menuPhoto || artwork) +
+        '" data-menu-photo-artwork="' + text(artwork) + '" width="400" height="300" alt="" loading="lazy" decoding="async"></div>' +
+        '<div class="home-menu-card-copy"><p class="home-card-category">' + text(item.menu_categories.name) + '</p><h3>' +
+        text(guestMenuName(item.name)) + '</h3><p>' + text(money.format(item.price)) + ' <span aria-hidden="true">↗</span></p></div></a></li>';
+    }).join('');
     section.hidden = false;
-    if (cards.length <= cardCount) return;
-    for (const event of ['pointerenter','pointerleave','focusin','focusout']) {
-      section.addEventListener(event,() => setTimeout(schedule,0));
-    }
-    document.addEventListener('visibilitychange',schedule);
-    motion.addEventListener('change',schedule);
-    new IntersectionObserver(([entry]) => {
-      inView = entry.isIntersecting;
-      schedule();
-    },{ threshold:.35 }).observe(grid);
   } catch (error) {
     console.warn('Featured menu is unavailable.',error.message);
   }
+}
+
+async function loadHomepageGallery() {
+  const grid=select('#home-gallery-grid');
+  if(!grid) return;
+  try {
+    const photos=await rows('gallery_photos',galleryQuery + '&limit=4',{token:null});
+    const fallback=Array.from(grid.children);
+    photos.forEach((photo,index)=>{
+      const url=publishedImage(galleryBucket,photo.image_path);
+      if(!url || !fallback[index]) return;
+      const card=document.createElement('li');
+      const link=document.createElement('a');
+      link.href='/gallery/';
+      const img=document.createElement('img');
+      img.alt=photo.description || 'BiLORB Lounge gallery photo';
+      img.loading='lazy';
+      img.decoding='async';
+      img.addEventListener('error',()=>card.replaceWith(fallback[index]),{once:true});
+      img.src=url;
+      const label=document.createElement('span');
+      label.textContent=photo.description || 'At BiLORB';
+      link.append(img,label);
+      card.append(link);
+      fallback[index].replaceWith(card);
+    });
+  } catch(error) { console.warn('Using venue gallery photographs.',error.message); }
+}
+
+function setupHomepageReveal() {
+  if(!('IntersectionObserver' in window) || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const observer=new IntersectionObserver(entries=>{
+    for(const entry of entries) if(entry.isIntersecting) {
+      entry.target.classList.add('home-revealed');
+      observer.unobserve(entry.target);
+    }
+  },{threshold:.12});
+  document.querySelectorAll('[data-home-reveal]').forEach(section=>observer.observe(section));
 }
 
 function setupGuestNavigation() {
@@ -633,6 +664,8 @@ if (page === 'home') {
   void loadHomepageDisplay();
   void loadWeeklyProgramme();
   void loadFeaturedMenu();
+  void loadHomepageGallery();
+  setupHomepageReveal();
   const form = select('#reservation');
   const status = form.querySelector('.status');
   form.elements.visit_date.min = localDay();

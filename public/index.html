@@ -58,7 +58,8 @@
   <link rel="icon" type="image/svg+xml" href="/bilorb-mark.svg">
   <link rel="stylesheet" href="/style.css?v=20261211-pos-laptop">
   <link rel="stylesheet" href="/guest.css?v=20261213-guest-visit">
-  <script type="module" src="/app.js?v=20261213-signed-stock-photos"></script>
+  <link rel="stylesheet" href="/home.css?v=20261219-premium-home">
+  <script type="module" src="/app.js?v=20261219-premium-home"></script>
 </head>
 <body id="top" class="guest" data-page="home" tabindex="-1">
 <a class="skip-link" href="#main">Skip to content</a>
@@ -79,77 +80,97 @@
 </header>
 <main id="main">
   <section class="guest-hero" aria-labelledby="hero-title">
+    <div class="hero-visual" aria-hidden="true">
+      <img class="hero-photo" src="/bilorb-outdoor-stage.jpg" width="1435" height="1096" fetchpriority="high" alt="">
+    </div>
     <div class="hero-copy">
       <p class="label">OLODO, IBADAN</p>
       <h1 id="hero-title">Dine. Unwind.<br><em>Play. Repeat.</em></h1>
-      <p>Meet over good food and drinks at BiLORB Lounge &amp; Restaurant.</p>
+      <p>Good food, refreshing drinks and memorable evenings in the heart of Olodo.</p>
       <div class="actions hero-actions">
-        <a class="button bright" href="#book">Book a table</a>
-        <a class="button outline" href="/menu">View the menu</a>
+        <a class="button bright" href="#book">Book a table <span aria-hidden="true">↗</span></a>
+        <a class="button outline" href="/menu/">Explore our menu</a>
       </div>
       <div class="hero-contacts">
-        <div><span>Find us</span><a href="/visit">Okeomi Junction, Olodo</a></div>
+        <div><span>Find us</span><a href="/visit/">Okeomi Junction, Olodo</a></div>
         <div><span>Reservations</span><a href="tel:+2347025479682">0702 547 9682</a></div>
       </div>
     </div>
-    <div class="hero-visual" aria-hidden="true">
-      <img class="hero-photo" src="/bilorb-mural.jpg" srcset="/bilorb-mural-mobile.jpg 720w, /bilorb-mural.jpg 1439w" sizes="(max-width: 760px) 100vw, 58vw" width="1439" height="1093" fetchpriority="high" alt="Colourful wall mural and seating inside BiLORB Lounge in Olodo, Ibadan">
+    <div class="hero-slider-controls" aria-label="Homepage slideshow" hidden>
+      <button type="button" data-hero-previous aria-label="Previous photo">‹</button>
+      <span data-hero-slide aria-live="off"></span>
+      <button type="button" data-hero-next aria-label="Next photo">›</button>
+      <button type="button" data-hero-pause aria-label="Pause slideshow">Ⅱ</button>
     </div>
   </section>
 
   <section id="home-announcements" class="home-announcements" aria-label="Announcements" hidden></section>
-
   <section id="home-feature" class="guest-section home-feature" aria-labelledby="home-feature-title" hidden></section>
 
-  <div id="whats-on" tabindex="-1">
-    <section id="weekly-programme" class="weekly-programme guest-section" aria-labelledby="programme-title" hidden></section>
-    <section class="programme-fallback guest-section" aria-labelledby="programme-fallback-title">
-      <h2 id="programme-fallback-title">What’s on at BiLORB</h2>
-      <p>Call the lounge for the latest event details.</p>
-      <a class="button" href="tel:+2347025479682">Call 0702 547 9682</a>
-    </section>
-    <figure class="programme-venue-photo">
-      <img src="/bilorb-outdoor-stage.jpg" width="1435" height="1096" loading="lazy" decoding="async" alt="BiLORB’s outdoor stage and terrace seating under warm string lights">
-    </figure>
-  </div>
-
-  <section class="guest-story guest-section home-food" aria-labelledby="food-title">
-    <div class="story-media"><img src="/story-grill.jpg" width="1440" height="810" loading="lazy" decoding="async" alt=""></div>
-    <div class="story-copy">
-      <p class="label">FOOD &amp; DRINKS</p><h2 id="food-title">What are you having?</h2>
-      <p>Browse fast chop, swallow foods, grills, soft drinks, cocktails and more.</p>
-      <a class="button" href="/menu">View the full menu</a>
+  <section class="guest-section home-experiences" aria-labelledby="experiences-title" data-home-reveal>
+    <div class="home-section-heading">
+      <div><p class="label">THE BiLORB EXPERIENCE</p><h2 id="experiences-title">Make the evening <em>yours.</em></h2></div>
+      <p>Come for a meal, stay for the atmosphere, and make a night of it.</p>
+    </div>
+    <div class="experience-grid">
+      <article class="experience-card">
+        <a href="/menu/" class="experience-image" aria-label="Explore food and drinks"><img src="/story-grill.jpg" width="1440" height="810" loading="lazy" decoding="async" alt="Grilled fish and plantain served with pepper sauce"></a>
+        <div class="experience-copy"><h3>Food &amp; drinks</h3><p>From local favourites and grills to cocktails and refreshing drinks.</p><a class="experience-link" href="/menu/">Explore the menu <span aria-hidden="true">↗</span></a></div>
+      </article>
+      <article class="experience-card">
+        <a href="#whats-on" class="experience-image" aria-label="See lounge events"><img src="/bilorb-indoor-bar.jpg" width="1422" height="1106" loading="lazy" decoding="async" alt="Indoor lounge and bar seating at BiLORB"></a>
+        <div class="experience-copy"><h3>Lounge &amp; entertainment</h3><p>Relax with friends in our indoor lounge or on the open-air terrace.</p><a class="experience-link" href="#whats-on">See what’s on <span aria-hidden="true">↗</span></a></div>
+      </article>
+      <article class="experience-card">
+        <a href="/games/" class="experience-image" aria-label="Explore the Game House"><img src="/bilorb-pool-table.jpg" width="1440" height="1096" loading="lazy" decoding="async" alt="BiLORB-branded Game House snooker table"></a>
+        <div class="experience-copy"><h3>Game House</h3><p>Challenge your friends to snooker or enjoy a PlayStation 5 session.</p><a class="experience-link" href="/games/">Explore the games <span aria-hidden="true">↗</span></a></div>
+      </article>
     </div>
   </section>
 
-  <section class="guest-section home-menu-preview" id="featured-menu" aria-labelledby="featured-menu-title" hidden>
-    <div class="home-section-heading"><h2 id="featured-menu-title">From the menu</h2><a class="button" href="/menu/">Browse the full menu</a></div>
+  <section class="guest-section home-menu-preview" id="featured-menu" aria-labelledby="featured-menu-title" hidden data-home-reveal>
+    <div class="home-section-heading">
+      <div><p class="label">FOOD &amp; DRINKS</p><h2 id="featured-menu-title">From the menu</h2></div>
+      <a class="button outline" href="/menu/">Browse the full menu <span aria-hidden="true">↗</span></a>
+    </div>
     <ul class="home-menu-cards"></ul>
   </section>
 
-  <section id="the-lounge" class="guest-story story-lounge guest-section" aria-labelledby="lounge-title" tabindex="-1">
+  <div id="whats-on" tabindex="-1" data-home-reveal>
+    <section id="weekly-programme" class="weekly-programme guest-section" aria-labelledby="programme-title" hidden></section>
+    <section class="programme-fallback guest-section" aria-labelledby="programme-fallback-title">
+      <div class="home-section-heading"><div><p class="label">WHAT’S ON</p><h2 id="programme-fallback-title">The week <em>at BiLORB.</em></h2></div></div>
+      <article class="programme-next">
+        <img src="/bilorb-outdoor-stage.jpg" width="1435" height="1096" loading="lazy" decoding="async" alt="BiLORB’s outdoor stage and terrace under warm string lights">
+        <div class="programme-next-copy"><h3>Plan your next evening</h3><p>Call the lounge for the latest event details and table availability.</p><a class="button bright" href="tel:+2347025479682">Call the lounge</a></div>
+      </article>
+    </section>
+  </div>
+
+  <section class="guest-section home-gallery" aria-labelledby="home-gallery-title" data-home-reveal>
+    <div class="home-section-heading"><div><p class="label">A LOOK INSIDE</p><h2 id="home-gallery-title">Discover <em>BiLORB.</em></h2></div>
+      <a class="button outline" href="/gallery/">View the gallery <span aria-hidden="true">↗</span></a></div>
+    <ul class="home-gallery-grid" id="home-gallery-grid">
+      <li><a href="/gallery/"><img src="/bilorb-mural.jpg" width="1439" height="1093" loading="lazy" decoding="async" alt="Colourful mural and seating inside BiLORB"><span>The lounge</span></a></li>
+      <li><a href="/gallery/"><img src="/bilorb-outdoor-stage.jpg" width="1435" height="1096" loading="lazy" decoding="async" alt="Outdoor terrace and stage"><span>Open-air terrace</span></a></li>
+      <li><a href="/gallery/"><img src="/bilorb-pool-table.jpg" width="1440" height="1096" loading="lazy" decoding="async" alt="Snooker table in the Game House"><span>Game House</span></a></li>
+      <li><a href="/gallery/"><img src="/bilorb-indoor-bar.jpg" width="1422" height="1106" loading="lazy" decoding="async" alt="Indoor bar and dining area"><span>Indoor bar</span></a></li>
+    </ul>
+  </section>
+
+  <section id="the-lounge" class="guest-story story-lounge guest-section" aria-labelledby="lounge-title" tabindex="-1" data-home-reveal>
     <div class="lounge-story-heading">
       <p class="label">OUR STORY</p>
-      <h2 id="lounge-title">A place to come together <em>in Olodo</em></h2>
+      <h2 id="lounge-title">A place to come together <em>in Olodo.</em></h2>
     </div>
     <div class="lounge-story-copy">
       <p>BiLORB Lounge &amp; Restaurant takes its name from Oluwatobilorba, a Yoruba name that speaks to greatness. Here in Olodo, Ibadan, we wanted to create a place where people could share a meal, catch up over drinks, and stay for a game.</p>
-      <p>Settle into the open lounge with friends, gather the family around a table, or head to the Game House for a round of snooker. Whether you’re celebrating or simply catching up, there’s room to spend the evening your way.</p>
-      <a class="button bright" href="#book">Book a table <span aria-hidden="true">→</span></a>
+      <p>Whether you’re celebrating or simply catching up, there’s room to spend the evening your way.</p>
+      <a class="button bright" href="#book">Book a table <span aria-hidden="true">↗</span></a>
     </div>
   </section>
 
-  <section class="guest-story story-games guest-section" aria-labelledby="games-title">
-    <div class="story-media"><img src="/story-game.jpg" width="1440" height="810" loading="lazy" decoding="async" alt="Snooker balls and a cue on green baize"></div>
-    <div class="story-copy">
-      <p class="label">THE GAME HOUSE</p>
-      <h2 id="games-title">Your next game is at BiLORB.</h2>
-      <p>Get your friends together for a round of snooker at the BiLORB Game House.</p>
-      <a class="button" href="/games">Explore the Game House</a>
-    </div>
-  </section>
-
-  <section class="guest-section home-visit" id="plan-your-visit" aria-labelledby="home-visit-title">
+  <section class="guest-section home-visit" id="plan-your-visit" aria-labelledby="home-visit-title" data-home-reveal>
     <div>
       <h2 id="home-visit-title">Plan your visit</h2>
       <address>Okeomi Junction, Olodo, Iwo Road<br>Ibadan, Oyo State, Nigeria</address>
@@ -165,7 +186,7 @@
     </div>
   </section>
 
-  <section class="guest-booking guest-section" id="book" aria-labelledby="booking-title" tabindex="-1">
+  <section class="guest-booking guest-section" id="book" aria-labelledby="booking-title" tabindex="-1" data-home-reveal>
     <div class="booking-copy">
       <p class="label">RESERVATIONS</p><h2 id="booking-title">Save a seat<br><em>at BiLORB.</em></h2>
       <p>Choose a date, time and party size. Our team will call you to confirm your table.</p>
