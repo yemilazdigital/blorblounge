@@ -465,38 +465,81 @@ async function loadHomepageDisplay() {
 const weekdays = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
 const programmeTypes = { '':'No label', music:'Live music & DJ', games:'Game House', dining:'Food & drinks', special:'Special event' };
 
+const programmeDateFormat = new Intl.DateTimeFormat('en-NG',{ weekday:'long',day:'numeric',month:'short',timeZone:'Africa/Lagos' });
+const programmeTimeFormat = new Intl.DateTimeFormat('en-NG',{ hour:'numeric',minute:'2-digit',timeZone:'Africa/Lagos' });
+
+function programmeDateForDay(day,previous = false) {
+  const date = new Date(localDay() + 'T00:00:00Z');
+  const isoDay = (date.getUTCDay() + 6) % 7 + 1;
+  const offset = previous ? -((isoDay-day+7)%7) : (day-isoDay+7)%7;
+  date.setUTCDate(date.getUTCDate()+offset);
+  return date.toISOString().slice(0,10);
+}
+
+function programmeTiming(event) {
+  const date = event.event_date || programmeDateForDay(Number(event.day_id ?? event.id),true);
+  const localDateTime = (time) => new Date(date+'T'+(time || '00:00:00')+(time?.length === 5 ? ':00' : '')+'+01:00');
+  const start = localDateTime(event.start_time);
+  const end = localDateTime(event.end_time);
+  if (!event.end_time || (event.start_time && end <= start)) end.setTime(end.getTime()+86400000);
+  return { ...event,event_date:date,start,end };
+}
+
+function programmeDateLabel(event) {
+  return programmeDateFormat.format(event.start) +
+    (event.time_label ? ' · ' + event.time_label : event.start_time ? ' · ' + programmeTimeFormat.format(event.start) +
+      (event.end_time ? ' – ' + programmeTimeFormat.format(event.end) : '') : '');
+}
+
+let displayedProgrammeMarkup = '';
+function renderWeeklyProgramme(events, history) {
+  const section = select('#weekly-programme');
+  const now = Date.now();
+  const dated = events.map(programmeTiming);
+  const current = dated.filter(event => event.end.getTime() > now).sort((first,second) => first.start-second.start);
+  const past = [...dated.filter(event => event.end.getTime() <= now),...history.map(programmeTiming)];
+  const uniquePast = Array.from(new Map(past.map(event => [
+    [event.day_id ?? event.id,event.event_date,event.title].join('|'),event
+  ])).values()).sort((first,second) => second.end-first.end).slice(0,6);
+  const [nextEvent,...laterEvents] = current;
+  const eventCard = (event,completed = false) => {
+    const type = event.event_type && Object.hasOwn(programmeTypes,event.event_type) ? programmeTypes[event.event_type] : '';
+    return '<li class="programme-event' + (completed ? ' programme-past-event' : '') + '">' +
+      '<div class="programme-day"><span>' + text(programmeDateLabel(event)) + '</span>' +
+      (completed ? '<span class="programme-completed">Past event</span>' : '') + '</div>' +
+      '<h3>' + text(completed ? event.title.replace(/\s+is coming[.!]?$/i,'') : event.title) + '</h3>' +
+      (!completed && event.description ? '<p class="programme-description">' + text(event.description) + '</p>' : '') +
+      (type ? '<p class="programme-type">' + text(type) + '</p>' : '') + '</li>';
+  };
+  const intro = '<div class="programme-intro"><div><p class="label">WHAT’S ON</p><h2 id="programme-title">What’s on <em>at BiLORB.</em></h2></div></div>';
+  const featured = '<article class="programme-next"><img src="/bilorb-outdoor-stage.jpg" width="1435" height="1096" loading="lazy" decoding="async" alt="BiLORB outdoor stage and terrace"><div class="programme-next-copy">' +
+    (nextEvent ? '<p class="label">' + (nextEvent.start_time && nextEvent.start.getTime() <= now ? 'Happening now' : 'Next scheduled event') + '</p><h3>' +
+      text(nextEvent.title) + '</h3><p>' + text(programmeDateLabel(nextEvent)) + '</p>' +
+      (nextEvent.description ? '<p>' + text(nextEvent.description) + '</p>' : '') :
+      '<h3>New events coming soon</h3><p>Join us for food, drinks and an evening at the lounge while we prepare our next events.</p>') +
+    '<a class="button bright" href="#book">Book a table</a></div></article>';
+  const markup = intro + featured +
+    (laterEvents.length ? '<ol class="programme-events">' + laterEvents.map(event => eventCard(event)).join('') + '</ol>' : '') +
+    (uniquePast.length ? '<section class="programme-highlights" aria-labelledby="programme-highlights-title"><h3 id="programme-highlights-title">BiLORB Highlights</h3><p>Past events</p><ol class="programme-events">' +
+      uniquePast.map(event => eventCard(event,true)).join('') + '</ol></section>' : '');
+  if (markup !== displayedProgrammeMarkup) {
+    section.innerHTML = markup;
+    displayedProgrammeMarkup = markup;
+  }
+  section.hidden = false;
+}
+
 async function loadWeeklyProgramme() {
   try {
-    const events = await rows('weekly_programme','published=eq.true&order=id',{ token:null });
-    if (!events.length) return;
-    const section = select('#weekly-programme');
-    const today = new Intl.DateTimeFormat('en-GB',{ weekday:'long',timeZone:'Africa/Lagos' }).format(new Date());
-    const daysUntil = (event) => (Number(event.id) - 1 - weekdays.indexOf(today) + 7) % 7;
-    const [nextEvent,...laterEvents] = [...events].sort((first,second) => daysUntil(first) - daysUntil(second));
-    section.innerHTML = '<div class="programme-intro"><div><p class="label">WHAT’S ON</p><h2 id="programme-title">The week <em>at BiLORB.</em></h2></div>' +
-      '</div><article class="programme-next"><img src="/bilorb-outdoor-stage.jpg" width="1435" height="1096" loading="lazy" decoding="async" alt="BiLORB outdoor stage and terrace"><div class="programme-next-copy"><p class="label">Next scheduled event</p><h3>' +
-      text(nextEvent.title) + '</h3><p>' + text(daysUntil(nextEvent) === 0 ? 'Today' : weekdays[nextEvent.id - 1]) +
-      (nextEvent.time_label ? ' · ' + text(nextEvent.time_label) : '') + '</p>' +
-      (nextEvent.description ? '<p>' + text(nextEvent.description) + '</p>' : '') +
-      '<a class="button bright" href="#book">Book a table</a></div></article>' +
-      (laterEvents.length ? '<ol class="programme-events">' + laterEvents.map((event) => {
-        const day = weekdays[event.id - 1];
-        const isToday = day === today;
-        const type = event.event_type && Object.hasOwn(programmeTypes,event.event_type) ? programmeTypes[event.event_type] : '';
-        return '<li class="programme-event' + (isToday ? ' is-today' : '') + '">' +
-          '<div class="programme-day"><span>' + text(day) + '</span>' +
-          (isToday ? '<span class="programme-today">Today</span>' : '') + '</div>' +
-          '<h3>' + text(event.title) + '</h3>' +
-          (event.time_label ? '<p class="programme-time">' + text(event.time_label) + '</p>' : '') +
-          (event.description ? '<p class="programme-description">' + text(event.description) + '</p>' : '') +
-          (type ? '<p class="programme-type">' + text(type) + '</p>' : '') + '</li>';
-      }).join('') + '</ol>' : '');
-    section.hidden = false;
+    const [events,history] = await Promise.all([
+      rows('weekly_programme','published=eq.true&order=id',{ token:null }),
+      rows('weekly_programme_history','order=event_date.desc,id.desc&limit=12',{ token:null }).catch(() => [])
+    ]);
+    renderWeeklyProgramme(events,history);
   } catch (error) {
     console.warn('Weekly programme is unavailable.',error.message);
   }
 }
-
 const menuGroups = { food:'Food', drinks:'Drinks', 'shisha-vape-cigars':'Shisha & Tobacco', games:'Games & Entertainment' };
 const guestMenuIcons = {
   food:'<path d="M4 3v7m3-7v7m3-7v7M4 8h6m-3 2v11m10-18c-3 2-4 6-4 10h4m0-10v18"/>',
@@ -663,6 +706,8 @@ if (page === 'home') {
   void setupHeroSlideshow();
   void loadHomepageDisplay();
   void loadWeeklyProgramme();
+  setInterval(() => { if (!document.hidden) void loadWeeklyProgramme(); },30000);
+  document.addEventListener('visibilitychange',() => { if (!document.hidden) void loadWeeklyProgramme(); });
   void loadFeaturedMenu();
   void loadHomepageGallery();
   setupHomepageReveal();
@@ -2932,17 +2977,21 @@ async function staffDashboard() {
       if (!events.length) throw new Error('The weekly programme has not been set up yet.');
       const typeChoices = Object.entries(programmeTypes).map(([value,label]) => option(value,label));
       panel.innerHTML = '<div class="staff-programme-heading"><div><h2>Weekly programme</h2>' +
-        '<p>Plan events and choose what guests see on the homepage.</p></div></div>' +
+        '<p>Schedule dated events. Completed events move automatically to BiLORB Highlights.</p></div></div>' +
         '<div class="staff-programme-days" role="group" aria-label="Choose an event day">' +
         events.map((event) => '<button type="button" data-action="programme-day" ' + record(event.id) +
           ' aria-pressed="false"><strong>' + text(weekdays[event.id - 1]) + '</strong><small>' +
-          (event.published ? 'Published' : 'Hidden') + '</small></button>').join('') + '</div>' +
+          (event.published ? (programmeTiming(event).end.getTime() <= Date.now() ? 'Past event' : 'Published') : 'Hidden') + '</small></button>').join('') + '</div>' +
         '<section class="staff-programme-editor" aria-labelledby="programme-editor-heading"><h3 id="programme-editor-heading"></h3>' +
         form('programme-editor',
           '<input type="hidden" name="day"><div class="staff-programme-fields">' +
           input('Event name','title','maxlength="90"') +
-          input('Time (optional)','time_label','maxlength="50" placeholder="7 pm to 11 pm"') +
+          input('Event date','event_date','type="date"') +
+          input('Start time (optional)','start_time','type="time"') +
+          input('End time (optional)','end_time','type="time"') +
+          input('Public time label (optional)','time_label','maxlength="50" placeholder="7 pm to 11 pm"') +
           '<label>Event label<select name="event_type">' + typeChoices.join('') + '</select></label></div>' +
+          '<p>Choose a date matching the selected weekday. Events without an end time finish at midnight. An end time earlier than the start time means the following day.</p>' +
           '<label>Details (optional)<textarea name="description" maxlength="240" rows="3"></textarea></label>' +
           '<label class="check staff-programme-publish"><input name="published" type="checkbox"> Show on homepage</label>',
           'Save programme day') + '</section>';
@@ -2954,6 +3003,8 @@ async function staffDashboard() {
           button.setAttribute('aria-pressed',String(button.dataset.id === programmeDay));
         }
         for (const field of ['title','time_label','event_type','description']) editor.elements[field].value = event?.[field] || '';
+        editor.elements.event_date.value = event.event_date || programmeDateForDay(Number(event.id));
+        for (const field of ['start_time','end_time']) editor.elements[field].value = event[field]?.slice(0,5) || '';
         editor.elements.published.checked = Boolean(event?.published);
       }
       populate(events.find(({ id }) => String(id) === programmeDay) || events[0]);
@@ -2961,11 +3012,13 @@ async function staffDashboard() {
         const event = events.find((entry) => String(entry.id) === id);
         if (operation === 'programme-day' && event) populate(event);
       });
-      register('programme-editor', ({ day,published,title,time_label,description,event_type }) => {
+      register('programme-editor', ({ day,published,title,time_label,description,event_type,event_date,start_time,end_time }) => {
         if (published && !title.trim()) throw new Error('Add an event name before publishing this day.');
+        if (published && !event_date) throw new Error('Choose the actual event date before publishing.');
+        if (event_date && (new Date(event_date+'T00:00:00Z').getUTCDay()+6)%7+1 !== Number(day)) throw new Error('Choose a ' + weekdays[Number(day)-1] + ' date for this programme day.');
         return update('weekly_programme',day,{
           title:title.trim(), time_label:time_label.trim(), description:description.trim(),
-          event_type, published:published === 'on'
+          event_type, event_date:event_date || null, start_time:start_time || null, end_time:end_time || null, published:published === 'on'
         });
       },'Programme day saved.');
     },
