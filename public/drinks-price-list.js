@@ -1,4 +1,4 @@
-// A4 drinks menu pages, shared by the preview, PDF download and print output.
+// A4 price lists, shared by the preview, PDF download and print output.
 import createQr from './receipt-qr.js';
 
 const WIDTH = 1240;
@@ -67,9 +67,9 @@ function creamLogo(image) {
   return logo;
 }
 
-function menuQr(context,right,y) {
+function menuQr(context,right,y,destination) {
   const qr = createQr(0,'M');
-  qr.addData('https://bilorblounge.com/menu/');
+  qr.addData(destination);
   qr.make();
   const count = qr.getModuleCount();
   const moduleSize = 3;
@@ -87,7 +87,7 @@ function menuQr(context,right,y) {
   return size;
 }
 
-export async function renderDrinksMenu(groups,generatedAt = new Date()) {
+export async function renderPriceList(groups,{ title,group,generatedAt = new Date() }) {
   const [mark,wordmark] = await Promise.all([
     loadBrandImage('/bilorb-mark.svg'),
     loadBrandImage('/bilorb-wordmark.svg'),
@@ -96,8 +96,12 @@ export async function renderDrinksMenu(groups,generatedAt = new Date()) {
   ]);
   const logo = creamLogo(wordmark);
   const pages = [];
+  const activeGroups = groups.filter(group => group.items.length);
+  const singleColumn = activeGroups.reduce((count,group) => count + group.items.length,0) <= 10;
+  const columnWidth = singleColumn ? WIDTH - 2 * MARGIN : COLUMN;
+  const itemFontSize = singleColumn ? 34 : 27;
   let canvas,ctx,column,y;
-  const x = () => MARGIN + column * (COLUMN + GUTTER);
+  const x = () => MARGIN + column * (columnWidth + GUTTER);
   const date = new Intl.DateTimeFormat('en-NG',{dateStyle:'medium',timeZone:'Africa/Lagos'}).format(generatedAt);
   function rule(x1,y1,x2,y2,color=GOLD,width=1) {
     ctx.strokeStyle = color;
@@ -151,59 +155,58 @@ export async function renderDrinksMenu(groups,generatedAt = new Date()) {
     ctx.textAlign = 'left';
     ctx.fillStyle = INK;
     ctx.font = '600 74px ' + SERIF;
-    ctx.fillText('Drinks Menu',MARGIN,261);
+    ctx.fillText(title,MARGIN,261);
     rule(MARGIN,282,WIDTH-MARGIN,282,GOLD,2);
-    rule(WIDTH/2,CONTENT_TOP,WIDTH/2,CONTENT_END,'#D8B77B42');
+    if (!singleColumn) rule(WIDTH/2,CONTENT_TOP,WIDTH/2,CONTENT_END,'#D8B77B42');
     column = 0;
     y = CONTENT_TOP;
   }
   function nextColumn() {
-    if (column === 0) { column = 1; y = CONTENT_TOP; }
+    if (!singleColumn && column === 0) { column = 1; y = CONTENT_TOP; }
     else newPage();
   }
   function headerLayout(name,continued) {
-    ctx.font = '600 27px ' + SANS;
+    ctx.font = '600 ' + itemFontSize + 'px ' + SANS;
     const title = continued ? name + ' · continued' : name;
-    const lines = wrapName(ctx,title,COLUMN-28);
-    return {lines,height:lines.length*32+26};
+    const lines = wrapName(ctx,title,columnWidth-28);
+    return {lines,height:lines.length*(itemFontSize+5)+26};
   }
   function categoryHeader(name,continued) {
     const {lines,height} = headerLayout(name,continued);
     ctx.fillStyle = '#0B303A';
-    ctx.beginPath();ctx.roundRect(x(),y,COLUMN,height,7);ctx.fill();
+    ctx.beginPath();ctx.roundRect(x(),y,columnWidth,height,7);ctx.fill();
     ctx.fillStyle = GOLD;
     ctx.fillRect(x(),y+8,3,height-16);
-    lines.forEach((line,index) => ctx.fillText(line,x()+14,y+33+index*32));
+    lines.forEach((line,index) => ctx.fillText(line,x()+14,y+itemFontSize+6+index*(itemFontSize+5)));
     y += height + 7;
   }
   function rowLayout(item) {
     const price = priceFormat.format(Number(item.price));
-    ctx.font = '600 27px ' + SANS;
+    ctx.font = '600 ' + itemFontSize + 'px ' + SANS;
     const priceWidth = ctx.measureText(price).width;
-    ctx.font = '400 27px ' + SANS;
-    const lines = wrapName(ctx,item.name,COLUMN-priceWidth-30);
-    return {price,lines,height:Math.max(56,lines.length*32+18)};
+    ctx.font = '400 ' + itemFontSize + 'px ' + SANS;
+    const lines = wrapName(ctx,item.name,columnWidth-priceWidth-30);
+    return {price,lines,height:Math.max(singleColumn ? 76 : 56,lines.length*(itemFontSize+5)+18)};
   }
   function row(item) {
     const {price,lines,height} = rowLayout(item);
-    ctx.font = '400 27px ' + SANS;
+    ctx.font = '400 ' + itemFontSize + 'px ' + SANS;
     ctx.fillStyle = INK;
-    lines.forEach((line,index) => ctx.fillText(line,x()+6,y+34+index*32));
-    ctx.font = '600 27px ' + SANS;
+    lines.forEach((line,index) => ctx.fillText(line,x()+6,y+itemFontSize+7+index*(itemFontSize+5)));
+    ctx.font = '600 ' + itemFontSize + 'px ' + SANS;
     ctx.textAlign = 'right';
     ctx.fillStyle = GOLD;
-    ctx.fillText(price,x()+COLUMN-6,y+34);
+    ctx.fillText(price,x()+columnWidth-6,y+itemFontSize+7);
     ctx.textAlign = 'left';
-    rule(x()+6,y+height,x()+COLUMN-6,y+height,'#CFDFDC35');
+    rule(x()+6,y+height,x()+columnWidth-6,y+height,'#CFDFDC35');
     y += height;
   }
   newPage();
-  const activeGroups = groups.filter(group => group.items.length);
   const estimatedHeight = activeGroups.reduce((total,group) =>
     total + headerLayout(group.name,false).height + 21 + group.items.reduce((sum,item) => sum+rowLayout(item).height,0),0);
   // Aim for similarly filled columns on each A4 sheet, with room for repeated headings.
   const naturalPages = Math.max(1,Math.ceil(estimatedHeight / ((CONTENT_END-CONTENT_TOP-100)*2)));
-  const columnEnd = Math.min(CONTENT_END,CONTENT_TOP+Math.ceil(estimatedHeight/(naturalPages*2))+110);
+  const columnEnd = singleColumn ? CONTENT_END : Math.min(CONTENT_END,CONTENT_TOP+Math.ceil(estimatedHeight/(naturalPages*2))+110);
   for (const group of activeGroups) {
     const needed = headerLayout(group.name,false).height + 7 + rowLayout(group.items[0]).height;
     if (y > CONTENT_TOP && y + needed > columnEnd) nextColumn();
@@ -227,7 +230,7 @@ export async function renderDrinksMenu(groups,generatedAt = new Date()) {
     ctx.font = '400 21px ' + SANS;
     ctx.fillText('0702 547 9682  ·  Okeomi Junction, Olodo',MARGIN,1651);
     ctx.fillText('Updated ' + date,MARGIN,1682);
-    const codeSize = menuQr(ctx,WIDTH-MARGIN,1590);
+    const codeSize = menuQr(ctx,WIDTH-MARGIN,1584,'https://bilorblounge.com/menu/?group=' + encodeURIComponent(group));
     ctx.textAlign = 'right';
     ctx.fillStyle = GOLD;
     ctx.font = '600 20px ' + SANS;
@@ -240,7 +243,7 @@ export async function renderDrinksMenu(groups,generatedAt = new Date()) {
   return pages;
 }
 // PDF with an A4 page for each high-resolution menu canvas.
-export function drinksMenuPdf(pages) {
+export function priceListPdf(pages) {
   const encoder = new TextEncoder();
   const parts = [];
   const offsets = [0];

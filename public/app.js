@@ -7471,40 +7471,48 @@ async function staffDashboard() {
       }
       tick();
     },
+    'Food Price List': () => views['Drinks Price List'](),
+    'Shisha Price List': () => views['Drinks Price List'](),
     async 'Drinks Price List'() {
       if (!administrator()) throw new Error('Administrator access is required.');
       const request = generation;
-      panel.innerHTML = '<div class="staff-menu-heading"><div><h2>Drinks price list</h2>' +
-        '<p>Download or print the current published drinks menu with BiLORB branding.</p></div></div>' +
-        workspaceLinks(['Menu Management','Menu Categories']) +
+      const priceLists = {
+        'Food Price List': {group:'food',title:'Food Menu',file:'food',items:'food items'},
+        'Drinks Price List': {group:'drinks',title:'Drinks Menu',file:'drinks',items:'drinks'},
+        'Shisha Price List': {group:'shisha-vape-cigars',title:'Shisha & Tobacco Menu',file:'shisha',items:'shisha & tobacco items'}
+      };
+      const list = priceLists[current];
+      panel.innerHTML = '<div class="staff-menu-heading"><div><h2>' + text(current) + '</h2>' +
+        '<p>Download or print the current published menu with BiLORB branding.</p></div></div>' +
+        workspaceLinks(['Menu Management','Menu Categories',...Object.keys(priceLists)].filter(view => view !== current)) +
         '<div class="drinks-menu-controls">' + action('download-drinks-menu','Download PDF') +
         action('print-drinks-menu','Print menu') + action('refresh-drinks-menu','Refresh prices') + '</div>' +
-        '<p class="drinks-menu-status" role="status"></p><div class="drinks-menu-preview" aria-label="Drinks menu preview"></div>';
+        '<p class="drinks-menu-status" role="status"></p><div class="drinks-menu-preview" aria-label="' + text(list.title) + ' preview"></div>';
       const preview = panel.querySelector('.drinks-menu-preview');
       const info = panel.querySelector('.drinks-menu-status');
       const controls = panel.querySelectorAll('.drinks-menu-controls button');
-      const {renderDrinksMenu,drinksMenuPdf} = await import('/drinks-price-list.js?v=premium-a4');
+      const {renderPriceList,priceListPdf} = await import('/drinks-price-list.js?v=all-menu-a4');
       async function loadMenu() {
         const [categories,items] = await Promise.all([
           rows('menu_categories','select=id,name,menu_group,merged_into&order=name,id',{cache:'no-store'}),
-          rows('menu_items','select=id,name,price,category_id,selling_unit&available=eq.true&order=name,id',{cache:'no-store'})
+          rows('menu_items','select=id,name,price,category_id,selling_unit&available=eq.true&game_kind=is.null&order=name,id',{cache:'no-store'})
         ]);
         if (request !== generation || !session || !administrator()) return [];
-        const groups = categories.filter(category => !category.merged_into && menuGroup(category) === 'drinks')
+        const groups = categories.filter(category => !category.merged_into && menuGroup(category) === list.group)
           .map(category => ({name:category.name,items:items.filter(item => item.category_id === category.id).map(item => ({
             name:item.name + (item.selling_unit && item.selling_unit !== 'each' ? ' (per ' + item.selling_unit + ')' : ''),price:item.price
           }))})).filter(group => group.items.length);
         const count = groups.reduce((total,group) => total+group.items.length,0);
-        if (!count) { preview.replaceChildren(); info.textContent = 'No published drinks are available.'; return []; }
-        const pages = await renderDrinksMenu(groups);
+        if (!count) { preview.replaceChildren(); info.textContent = 'No published ' + list.items + ' are available.'; return []; }
+        const pages = await renderPriceList(groups,list);
         if (request !== generation || !session || !administrator()) return [];
         preview.replaceChildren(...pages.map((page,index) => {
           const image = document.createElement('img');
           image.src = page.toDataURL('image/png');
-          image.alt = 'BiLORB drinks menu, page ' + (index+1) + ' of ' + pages.length;
+          image.alt = 'BiLORB ' + list.title + ', page ' + (index+1) + ' of ' + pages.length;
           return image;
         }));
-        info.textContent = count + ' drinks · ' + groups.length + ' categories · ' + pages.length + ' A4 page' + (pages.length === 1 ? '' : 's');
+        info.textContent = count + ' ' + list.items + ' · ' + groups.length + ' categories · ' + pages.length + ' A4 page' + (pages.length === 1 ? '' : 's');
         return pages;
       }
       async function perform(operation) {
@@ -7514,10 +7522,10 @@ async function staffDashboard() {
           const pages = await loadMenu();
           if (!pages.length || request !== generation || !session || !administrator()) return;
           if (operation === 'download-drinks-menu') {
-            const url = URL.createObjectURL(drinksMenuPdf(pages));
+            const url = URL.createObjectURL(priceListPdf(pages));
             const link = document.createElement('a');
             link.href = url;
-            link.download = 'BiLORB-drinks-menu-' + localDay() + '.pdf';
+            link.download = 'BiLORB-' + list.file + '-menu-' + localDay() + '.pdf';
             document.body.append(link);link.click();link.remove();
             setTimeout(() => URL.revokeObjectURL(url),60000);
           } else if (operation === 'print-drinks-menu') {
@@ -7559,7 +7567,7 @@ async function staffDashboard() {
           'Review prices and guest menu availability.') + '</p></div><div class="staff-menu-links">' +
         '<a class="button" href="/menu/" target="_blank" rel="noopener">View guest menu <span aria-hidden="true">↗</span></a>' +
         '<a class="button" href="/menu-qr.svg" download="bilorb-menu-qr.svg">Download menu QR</a></div></div>' +
-        workspaceLinks(['Menu Management','Add Menu Item','Menu Categories','Drinks Price List'].filter(view => view !== menuPage)) +
+        workspaceLinks(['Menu Management','Add Menu Item','Menu Categories','Food Price List','Drinks Price List','Shisha Price List'].filter(view => view !== menuPage)) +
         '<details class="staff-menu-section staff-menu-category"' + (menuPage === 'Menu Categories' ? ' open' : ' hidden') + '><summary>Add a subcategory</summary>' +
         form('category','<div class="staff-menu-fields">' +
           dropdown('Menu group','menu_group',Object.entries(menuGroups).filter(([group]) => group !== 'games').map(([group,label]) => option(group,label))) +
@@ -8617,7 +8625,7 @@ async function staffDashboard() {
         ['Menu Transactions',staffWorkspace !== 'server' && (canOpenSales() || managerCan('reports'))]
       ]],
       ['Menu',[
-        ['Menu Management',managerCan('menu')], ['Add Menu Item',managerCan('menu')], ['Menu Categories',managerCan('menu')], ['Drinks Price List',administrator()], ['Menu Welcome',admin()]
+        ['Menu Management',managerCan('menu')], ['Add Menu Item',managerCan('menu')], ['Menu Categories',managerCan('menu')], ['Food Price List',administrator()], ['Drinks Price List',administrator()], ['Shisha Price List',administrator()], ['Menu Welcome',admin()]
       ]],
       ['Website',[
         ['Weekly Programme',managerCan('programme')],
@@ -8691,7 +8699,7 @@ async function staffDashboard() {
       'Stock Alerts':'low stock threshold notification',
       'Stock Recipes & Batches':'recipe ingredients kitchen production portions',
       'Add Menu Item':'add edit price item photo selling unit',
-      'Game House':'snooker coin PS5 PlayStation game session timer station paid ticket rates','Game Sales':'snooker PS5 game revenue transactions', 'Menu Categories':'food drinks menu subcategory', 'Drinks Price List':'download pdf print drinks beverages prices bar price list',
+      'Game House':'snooker coin PS5 PlayStation game session timer station paid ticket rates','Game Sales':'snooker PS5 game revenue transactions', 'Menu Categories':'food drinks menu subcategory', 'Drinks Price List':'download pdf print drinks beverages prices bar price list', 'Food Price List':'download pdf print food kitchen prices menu price list', 'Shisha Price List':'download pdf print shisha tobacco vape cigars price list',
       'Day Close':'end of day close reopen sign off shift summary daily cash reconciliation till drawer variance pos',
       'POS & VAT':'payment terminal card transfer machine tax rate exempt inclusive exclusive receipt',
       'Shift Access':'require role check in on duty attendance permissions',
