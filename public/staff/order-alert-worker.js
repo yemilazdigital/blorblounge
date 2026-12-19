@@ -1,6 +1,6 @@
-const OFFLINE_CACHE = 'bilorb-staff-shell-20261219-offline-orders';
+const OFFLINE_CACHE = 'bilorb-staff-shell-20261219-pos-management';
 const SHELL = [
-  '/staff/','/app.js?v=20261219-offline-orders','/config.js','/staff/offline-sales.js',
+  '/staff/','/app.js?v=20261219-pos-management','/config.js','/staff/offline-sales.js',
   '/style.css?v=20261211-pos-laptop','/staff.css?v=20261219-offline-orders',
   '/bilorb-mark.svg','/bilorb-wordmark.svg','/bilorb-email-mark.png','/staff/manifest.webmanifest'
 ];

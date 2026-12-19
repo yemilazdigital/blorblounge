@@ -3831,6 +3831,34 @@ async function staffDashboard() {
       const hasEditor = !pendingQueue && !historyOnly && editorAvailable;
       const bookingRef = number => 'BL-P-' + String(number).padStart(6,'0');
       const terminalOptions = () => option('','Choose POS machine') + checkoutSettings.terminals.map(t => option(t.id,t.name)).join('');
+      let terminalRefresh;
+      function refreshPosMachines() {
+        if(terminalRefresh) return terminalRefresh;
+        terminalRefresh=(async()=>{
+          const latest=await rpc('get_checkout_settings',{});
+          if(request!==generation || !session) return false;
+          if(JSON.stringify(latest.terminals)!==JSON.stringify(checkoutSettings.terminals)) {
+            checkoutSettings.terminals=latest.terminals;
+            let removed=false;
+            for(const picker of panel.querySelectorAll('[data-checkout-fields] select[name="terminal_id"], [data-checkout-fields] select[name^="share_terminal_"]')) {
+              const selected=picker.value;
+              picker.innerHTML=terminalOptions();
+              if(Array.from(picker.options).some(option=>option.value===selected)) picker.value=selected;
+              else if(selected) removed=true;
+            }
+            if(removed) status.textContent='A selected POS machine is no longer active. Choose a current machine before finalizing.';
+          }
+          return true;
+        })().finally(()=>{terminalRefresh=null;});
+        return terminalRefresh;
+      }
+      async function monitorPosMachines() {
+        if(request!==generation || !session) return;
+        try { if(navigator.onLine) await refreshPosMachines(); }
+        catch { /* Existing order items and payment fields stay intact. */ }
+        if(request===generation && session) setTimeout(monitorPosMachines,12000);
+      }
+      if(cashier && (hasEditor || pendingQueue)) setTimeout(monitorPosMachines,12000);
       const paymentFields = () => '<div data-checkout-fields>' +
         '<label>Payment method<select name="payment">' + option('','Choose payment') +
         [...checkoutMethods,'Split'].map(method => option(method,paymentLabels[method])).join('') + '</select></label>' +
@@ -4499,6 +4527,7 @@ async function staffDashboard() {
             if (draftInEditor?.discount_status==='pending' && !draftChanged) throw new Error('Wait for the discount approval before taking payment.');
             persistEditorDraft();
             if(!navigator.onLine) throw new Error('Your order is saved locally. Reconnect before collecting or finalizing payment.');
+            if(!await refreshPosMachines()) return;
             const checkout = paymentDetails(saleForm.querySelector('[data-checkout-fields]'),items,!draftChanged ? draftInEditor?.discount_percent || 0 : 0);
             if (draftInEditor) {
               if (!await canSavePending()) return;
@@ -4679,6 +4708,7 @@ async function staffDashboard() {
             const fields = control.closest('li').querySelector('[data-checkout-fields]');
             const payment = fields.querySelector('[name="payment"]').value;
             if (draft.discount_status==='pending') throw new Error('Wait for the discount approval before taking payment.');
+            if(!await refreshPosMachines()) return;
             const checkout = paymentDetails(fields,draft.items,draft.discount_percent || 0);
             if (!await confirmAction('Finalize table bill?', 'Record ' + money.format(checkout.expected_total) +
               ' as paid by ' + paymentLabels[payment] + '?','Finalize bill')) return;
@@ -8209,14 +8239,21 @@ async function staffDashboard() {
     },
     async 'POS & VAT'() {
       const request = generation;
-      const [settings,menu] = await Promise.all([
-        rpc('get_checkout_settings',{}),rows('menu_items','select=id,name&order=name,id')
+      const [settings,menu,machines] = await Promise.all([
+        rpc('get_checkout_settings',{}),rows('menu_items','select=id,name&order=name,id'),rpc('list_pos_machines',{})
       ]);
       if (request !== generation || !session) return;
       const exempt = new Set(settings.exempt_items.map(String));
-      panel.innerHTML = '<section class="staff-access-card"><h2>POS &amp; VAT</h2>' +
-        '<p>Label the physical terminals to match these names. Cashiers choose the terminal for Card and Transfer to POS.</p>' +
-        '<ul>' + settings.terminals.map(item => '<li>' + text(item.name) + '</li>').join('') + '</ul>' +
+      panel.innerHTML = '<div class="sale-heading"><div><h2>POS &amp; VAT</h2><p>Manage payment machines and checkout tax settings.</p></div></div>' +
+        '<section class="staff-access-card"><h3>POS machines</h3><p>Active machines appear at cashier checkout. Deactivated machines remain in their historical receipts and reports.</p>' +
+        form('add-pos-machine',input('Machine name','name','maxlength="80" required placeholder="e.g. Wema POS 3"'),'Add POS machine') +
+        '<div id="pos-machine-list"><ul class="sales-list">' + machines.map(machine =>
+          '<li class="sales-record"><div class="sales-record-top"><strong>' + text(machine.name) + '</strong><span class="sales-state">' +
+          (machine.active?'Active':'Inactive') + '</span></div>' +
+          (machine.active?'<div class="sales-record-bottom">' + action('edit-pos-machine','Edit name',record(machine.id)) +
+            action('deactivate-pos-machine','Deactivate',record(machine.id)) + '</div>':
+            '<p>Deactivated ' + text(machine.retired_on||'') + '</p>') + '</li>').join('') + '</ul></div></section>' +
+        '<section class="staff-access-card"><h3>VAT settings</h3>' +
         form('vat-settings',
           dropdown('VAT treatment','vat_mode',[option('off','VAT off'),option('inclusive','Menu prices already include VAT'),
             option('exclusive','Add VAT at checkout')]) +
@@ -8225,6 +8262,25 @@ async function staffDashboard() {
           menu.map(item => '<label class="check"><input type="checkbox" name="exempt" value="' + text(item.id) +
             '"' + (exempt.has(String(item.id)) ? ' checked' : '') + '> ' + text(item.name) + '</label>').join('') +
           '</div></details>','Save VAT settings') + '</section>';
+      const machineList=panel.querySelector('#pos-machine-list');
+      addListSearch(machineList,machineList.querySelectorAll('.sales-record'),'Search POS machines');
+      register('add-pos-machine',data=>rpc('manage_pos_machine',{operation:'add',terminal_key:null,terminal_name:data.name,expected_name:null}),'POS machine added.');
+      onActions(async({action:operation,id})=>{
+        if(!['edit-pos-machine','deactivate-pos-machine'].includes(operation)) return;
+        const machine=machines.find(item=>String(item.id)===id);
+        if(!machine?.active) return;
+        if(operation==='edit-pos-machine') {
+          const values=await saleWorkflowDialog('Edit POS machine','Update the machine name shown at checkout and in reports.',
+            input('Machine name','name','maxlength="80" required value="' + text(machine.name) + '"'),'Save name');
+          if(!values) return;
+          await rpc('manage_pos_machine',{operation:'edit',terminal_key:machine.id,terminal_name:values.name,expected_name:machine.name});
+          await show(current,'POS machine updated.');
+        } else {
+          if(!await confirmAction('Deactivate ' + machine.name + '?','Cashiers will no longer be able to use this machine for new payments. Existing transactions and receipts remain available.','Deactivate machine')) return;
+          await rpc('manage_pos_machine',{operation:'deactivate',terminal_key:machine.id,terminal_name:null,expected_name:machine.name});
+          await show(current,'POS machine deactivated.');
+        }
+      });
       const editor = select('#vat-settings');
       editor.elements.vat_mode.value = settings.mode;
       editor.elements.vat_rate.value = settings.rate;
