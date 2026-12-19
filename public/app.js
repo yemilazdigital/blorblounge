@@ -211,11 +211,11 @@ const saleReference = (number) => number == null ? '' : 'BL-S-' + String(number)
 function pendingSaleBlock(cashiers, accountId, creating) {
   const cashier = cashiers.find(entry => entry.cashier_id === accountId);
   if (!cashier) return 'shift';
-  return creating && Number(cashier.pending_count) >= 20 ? 'capacity' : null;
+  return creating && Number(cashier.pending_count) >= 50 ? 'capacity' : null;
 }
 const pendingSaleMessages = {
   shift:'You’re signed in as Cashier. Check in for your shift to save or finalize a pending sale.',
-  capacity:'Your queue has 20 pending sales. Finalize or cancel one before saving another.'
+  capacity:'Your queue has 50 pending sales. Finalize or cancel one before saving another.'
 };
 function movementSale(reason) {
   const match = /^(Sale|Voided sale) (\S+)$/i.exec(reason?.trim() || '');
@@ -2880,8 +2880,8 @@ async function staffDashboard() {
           const controls = ticket.stage === 'served' && !ticket.bill_state ?
             (cashier ? '' : '<label>Cashier on shift<select data-service-cashier>' + option('','Assign automatically') +
               currentCashiers.map(person => '<option value="' + text(person.cashier_id) + '"' +
-                (person.pending_count >= 20 ? ' disabled' : '') + '>' + text(person.cashier_name +
-                (person.pending_count >= 20 ? ' · Queue full' : '')) + '</option>').join('') + '</select></label>') +
+                (person.pending_count >= 50 ? ' disabled' : '') + '>' + text(person.cashier_name +
+                (person.pending_count >= 50 ? ' · Queue full' : '')) + '</option>').join('') + '</select></label>') +
             action('queue-service-bill',cashier ? 'Pick up bill' : 'Send full bill to cashier',record(ticket.id)) :
             ((ticket.stage === 'ready' || ticket.stage === 'drinks') ? action('serve-service-order','Mark served',record(ticket.id)) : '') +
             (tableQueue && ['sent','preparing','ready','drinks'].includes(ticket.stage) ? action('edit-service-order','Edit order',record(ticket.id)) : '');
@@ -3822,7 +3822,7 @@ async function staffDashboard() {
             field => [field.name,field.value])
         ]));
         publishPendingCount(waitstaff ? 'Pending Bookings' : 'Pending Sales',currentPending.length);
-        queueCount.textContent = cashier ? currentPending.length + ' of 20 pending sales' :
+        queueCount.textContent = cashier ? currentPending.length + ' of 50 pending sales' :
           currentPending.length + (currentPending.length === 1 ? ' pending booking' : ' pending bookings');
         queue.innerHTML = currentPending.length ? '<ul class="sales-list">' + currentPending.map(draft => {
           const customerOrder = draft.booked_role === 'server';
@@ -3866,8 +3866,8 @@ async function staffDashboard() {
         if (!cashierPicker) return;
         const previous = cashierPicker.value || 'auto';
         cashierPicker.innerHTML = option('auto','Assign an available cashier') + cashierChoices.map(person =>
-          '<option value="' + text(person.cashier_id) + '"' + (person.pending_count >= 20 ? ' disabled' : '') + '>' +
-          text(person.cashier_name + (person.pending_count >= 20 ? ' · Queue full' : '')) + '</option>').join('');
+          '<option value="' + text(person.cashier_id) + '"' + (person.pending_count >= 50 ? ' disabled' : '') + '>' +
+          text(person.cashier_name + (person.pending_count >= 50 ? ' · Queue full' : '')) + '</option>').join('');
         cashierPicker.value = Array.from(cashierPicker.options).some(entry => entry.value === previous && !entry.disabled) ?
           previous : 'auto';
       }
