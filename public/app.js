@@ -878,8 +878,8 @@ async function loadGuestMenu() {
     const firstPopulatedGroup = Object.keys(menuGroups).find(group =>
       listedCategories.some(category => menuGroup(category) === group));
     const requestedGroup = new URLSearchParams(location.search).get('group');
-    let activeGroup = linkedCategory ? menuGroup(linkedCategory) :
-      (Object.hasOwn(menuGroups,requestedGroup) ? requestedGroup : firstPopulatedGroup ?? 'food');
+    let activeGroup = linkedCategory && menuGroup(linkedCategory) !== 'games' ? menuGroup(linkedCategory) :
+      (requestedGroup !== 'games' && Object.hasOwn(menuGroups,requestedGroup) ? requestedGroup : firstPopulatedGroup ?? 'food');
     let active = linkedCategory && itemsByCategory.has(linkedCategory.id) ? String(linkedCategory.id) : 'all';
     const refreshCart = tableLabel ? setupGuestOrder(menu,items,tableToken,tableLabel,availabilityOf) : null;
     const activeCategories = () => listedCategories.filter(category => menuGroup(category) === activeGroup);
@@ -8954,6 +8954,22 @@ async function staffDashboard() {
 }
 
 if (page === 'menu') {
+  const tableToken = new URLSearchParams(location.hash.slice(1)).get('table');
+  window.addEventListener('hashchange',() => {
+    if (new URLSearchParams(location.hash.slice(1)).get('table') !== tableToken) location.reload();
+  });
+  if (tableToken) document.addEventListener('click',event => {
+    const link = event.target.closest('a[href="#top"],a[href="#main"]');
+    if (!link || event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const target = document.getElementById(link.hash.slice(1));
+    if (!target) return;
+    event.preventDefault();
+    if (link.hash === '#main') {
+      target.tabIndex = -1;
+      target.focus({ preventScroll:true });
+    }
+    target.scrollIntoView({ block:'start' });
+  });
   void loadGuestMenu();
   void loadMenuWelcome();
 }
@@ -8968,5 +8984,8 @@ if (page === 'games') {
   }).catch(() => {});
 }
 if (page === 'gallery') void loadGuestGallery();
-if (page === 'receipt') void loadCustomerReceipt();
+if (page === 'receipt') {
+  window.addEventListener('hashchange',() => location.reload());
+  void loadCustomerReceipt();
+}
 if (page === 'staff') void staffDashboard();
