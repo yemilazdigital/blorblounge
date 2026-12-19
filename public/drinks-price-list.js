@@ -230,7 +230,7 @@ export async function renderPriceList(groups,{ title,group,generatedAt = new Dat
     ctx.font = '400 21px ' + SANS;
     ctx.fillText('0702 547 9682  ·  Okeomi Junction, Olodo',MARGIN,1651);
     ctx.fillText('Updated ' + date,MARGIN,1682);
-    const codeSize = menuQr(ctx,WIDTH-MARGIN,1584,'https://bilorblounge.com/menu/?group=' + encodeURIComponent(group));
+    const codeSize = menuQr(ctx,WIDTH-MARGIN,1584,'https://bilorblounge.com/menu/' + (group ? '?group=' + encodeURIComponent(group) : ''));
     ctx.textAlign = 'right';
     ctx.fillStyle = GOLD;
     ctx.font = '600 20px ' + SANS;
