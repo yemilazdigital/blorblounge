@@ -698,30 +698,65 @@ function setupGuestNavigation() {
   syncHeaderHeight();
   new ResizeObserver(syncHeaderHeight).observe(header);
   if (typeof globalThis.HTMLDialogElement?.prototype.showModal !== 'function') return;
+  const navigationIcons = {
+    home:'<path d="m3 10 9-7 9 7v10H3Z"/><path d="M9 20v-7h6v7"/>',
+    story:'<path d="M4 5h6a3 3 0 0 1 3 3v13a4 4 0 0 0-4-4H4Zm16 0h-4a3 3 0 0 0-3 3v13a4 4 0 0 1 4-4h3Z"/>',
+    events:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-13 5h2m4 0h2"/>',
+    menu:'<path d="M5 3v7m3-7v7m3-7v7M5 8h6m-3 2v11m10-18c-3 2-4 6-4 10h4m0-10v18"/>',
+    games:'<path d="M8 8h8a5 5 0 0 1 4.6 3l1.2 4a3 3 0 0 1-5 3l-2-2H9l-2 2a3 3 0 0 1-5-3l1.4-4A5 5 0 0 1 8 8Z"/><path d="M7 10v5m-2.5-2.5h5m6.5 0h.01m2-2h.01"/>',
+    gallery:'<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9" r="1.5"/><path d="m4 18 5-5 3 3 4-5 5 6"/>',
+    location:'<path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/>',
+    contact:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
+    phone:'<path d="M7 3H4a1 1 0 0 0-1 1 17 17 0 0 0 17 17 1 1 0 0 0 1-1v-3l-5-2-2 2a12 12 0 0 1-7-7l2-2Z"/>',
+    whatsapp:'<path d="M21 11.5a9 9 0 0 1-13.1 8L3 21l1.5-4.9A9 9 0 1 1 21 11.5Z"/><path d="m8 7 1 3-1 1a9 9 0 0 0 5 5l1-1 3 1"/>',
+    arrow:'<path d="m9 6 6 6-6 6"/>',
+    close:'<path d="m6 6 12 12M18 6 6 18"/>'
+  };
+  const icon = name => '<svg class="guest-drawer-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' + navigationIcons[name] + '</svg>';
   const links = [
-    ['Home','/#top','home'], ['Our story','/#the-lounge'], ['What’s on','/#whats-on'],
-    ['Food & drinks','/menu/','menu'], ['Game House','/games/','games'],
-    ['Gallery','/gallery/','gallery'], ['Location','/visit/#location'], ['Contact','/visit/#contact','visit']
+    ['Home','/#top','home','home'], ['Our story','/#the-lounge','home','story'], ['What’s on','/#whats-on','home','events'],
+    ['Food & drinks','/menu/','menu','menu'], ['Game House','/games/','games','games'],
+    ['Gallery','/gallery/','gallery','gallery'], ['Location','/visit/#location','visit','location'], ['Contact','/visit/#contact','visit','contact']
   ];
   header.insertAdjacentHTML('beforeend','<button class="guest-menu-toggle" type="button" aria-haspopup="dialog" ' +
     'aria-controls="guest-navigation" aria-expanded="false"><span class="guest-menu-icon" aria-hidden="true"></span>Menu</button>');
   header.insertAdjacentHTML('afterend','<dialog id="guest-navigation" class="guest-drawer" aria-labelledby="guest-drawer-title">' +
-    '<div class="guest-drawer-top"><h2 id="guest-drawer-title">Explore BiLORB</h2>' +
-    '<form method="dialog"><button type="submit" aria-label="Close menu" autofocus>×</button></form></div>' +
-    '<nav aria-label="Guest navigation">' + links.map(([label,href,activePage]) =>
-      '<a href="' + href + '"' + (page === activePage ? ' aria-current="page"' : '') + '>' + text(label) + '</a>'
-    ).join('') + '</nav><a class="button bright" href="/#book">Book a table</a></dialog>');
+    '<div class="guest-drawer-top"><div class="guest-drawer-brand"><span class="guest-drawer-brand-mark"><img src="/bilorb-mark.svg" width="44" height="44" alt=""></span>' +
+    '<div><img class="guest-drawer-wordmark" src="/bilorb-wordmark.svg" width="120" height="48" alt="BiLORB"><small>LOUNGE &amp; RESTAURANT</small></div></div>' +
+    '<form method="dialog"><button type="submit" aria-label="Close menu" autofocus>' + icon('close') + '</button></form></div>' +
+    '<h2 id="guest-drawer-title">Explore <em>BiLORB.</em></h2>' +
+    '<nav class="guest-drawer-links" aria-label="Guest navigation">' + links.map(([label,href,activePage,symbol]) =>
+      '<a href="' + href + '" data-guest-page="' + activePage + '">' + icon(symbol) + '<span>' + text(label) + '</span>' + icon('arrow') + '</a>'
+    ).join('') + '</nav>' +
+    '<div class="guest-drawer-actions"><a class="button bright guest-drawer-book" href="/#book">Book a table <span aria-hidden="true">↗</span></a>' +
+    '<div class="guest-drawer-contact" aria-label="Contact BiLORB">' +
+    '<a href="https://wa.me/2347025479682">' + icon('whatsapp') + '<span>WhatsApp</span></a>' +
+    '<a href="tel:+2347025479682">' + icon('phone') + '<span>Call us</span></a>' +
+    '<a href="https://www.google.com/maps/dir/?api=1&amp;destination=7.4422813%2C4.0137329">' + icon('location') + '<span>Directions</span></a></div></div></dialog>');
   const toggle = header.querySelector('.guest-menu-toggle');
   const drawer = select('#guest-navigation');
   header.classList.add('has-guest-drawer');
+  function updateCurrentGuestLink() {
+    const candidates = [...drawer.querySelectorAll('.guest-drawer-links a')].filter(link => link.dataset.guestPage === page);
+    const selected = candidates.find(link => new URL(link.href).hash === location.hash) || candidates[0];
+    for (const link of drawer.querySelectorAll('.guest-drawer-links a')) {
+      if (link === selected) link.setAttribute('aria-current','page');
+      else link.removeAttribute('aria-current');
+    }
+  }
+  updateCurrentGuestLink();
+  window.addEventListener('hashchange',updateCurrentGuestLink);
   toggle.addEventListener('click', () => {
+    updateCurrentGuestLink();
     drawer.showModal();
     toggle.setAttribute('aria-expanded','true');
   });
   drawer.addEventListener('close', () => toggle.setAttribute('aria-expanded','false'));
   drawer.addEventListener('click', (event) => {
     if (event.target === drawer) {
-      drawer.close();
+      const bounds = drawer.getBoundingClientRect();
+      if (event.clientX < bounds.left || event.clientX > bounds.right ||
+          event.clientY < bounds.top || event.clientY > bounds.bottom) drawer.close();
       return;
     }
     const link = event.target.closest('a');
