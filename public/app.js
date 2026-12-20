@@ -733,6 +733,48 @@ function setupGuestNavigation() {
     '<a href="https://wa.me/2347025479682">' + icon('whatsapp') + '<span>WhatsApp</span></a>' +
     '<a href="tel:+2347025479682">' + icon('phone') + '<span>Call us</span></a>' +
     '<a href="https://www.google.com/maps/dir/?api=1&amp;destination=7.4422813%2C4.0137329">' + icon('location') + '<span>Directions</span></a></div></div></dialog>');
+  const footer = select('.guest-footer');
+  const footerBrand = footer?.querySelector('.footer-brand .wordmark');
+  if (footerBrand) {
+    const brandText = document.createElement('span');
+    brandText.className = 'footer-brand-text';
+    brandText.append(...footerBrand.childNodes);
+    footerBrand.classList.add('footer-brand-lockup');
+    footerBrand.innerHTML = '<span class="footer-brand-mark"><img src="/bilorb-mark.svg" width="48" height="48" alt=""></span>';
+    footerBrand.append(brandText);
+  }
+  for (const action of footer?.querySelectorAll('.footer-actions a') || []) {
+    const href = action.getAttribute('href');
+    const symbol = href.startsWith('tel:') ? 'phone' : href.includes('google.com/maps') ? 'location' :
+      href.includes('wa.me') ? 'whatsapp' : 'events';
+    action.insertAdjacentHTML('afterbegin',icon(symbol));
+  }
+  for (const action of document.querySelectorAll('.home-visit-actions > a.button')) {
+    const href = action.getAttribute('href');
+    const symbol = href.includes('google.com/maps') ? 'location' : href.includes('wa.me') ? 'whatsapp' : 'events';
+    action.insertAdjacentHTML('afterbegin',icon(symbol));
+  }
+  const mobileBar = select('.mobile-actions') || document.createElement('nav');
+  mobileBar.className = 'mobile-actions';
+  mobileBar.setAttribute('aria-label','Quick actions');
+  const menuLink = page === 'menu' && new URLSearchParams(location.hash.slice(1)).has('table') ?
+    '/menu/' + location.search + location.hash : '/menu/';
+  const quickLinks = [['Home','/','home','home'],['Menu',menuLink,'menu','menu'],
+    ['Games','/games/','games','games'],['Book','/#book','book','events']];
+  mobileBar.innerHTML = quickLinks.map(([label,href,key,symbol]) =>
+    '<a href="' + text(href) + '" data-mobile-page="' + key + '">' + icon(symbol) + '<span>' + label + '</span></a>'
+  ).join('');
+  if (!mobileBar.isConnected) document.body.append(mobileBar);
+  document.body.classList.add('has-mobile-actions');
+  function updateMobileCurrent() {
+    const active = page === 'home' && location.hash === '#book' ? 'book' : page;
+    for (const link of mobileBar.querySelectorAll('a')) {
+      if (link.dataset.mobilePage === active) link.setAttribute('aria-current','page');
+      else link.removeAttribute('aria-current');
+    }
+  }
+  updateMobileCurrent();
+  window.addEventListener('hashchange',updateMobileCurrent);
   const toggle = header.querySelector('.guest-menu-toggle');
   const drawer = select('#guest-navigation');
   header.classList.add('has-guest-drawer');
@@ -819,9 +861,10 @@ if (page === 'home') {
     }, { token: null });
     form.reset();
     const when = moment.format(requestedAt);
-    status.textContent = 'Awaiting confirmation · Booking BL-' + reference + ' · ' + when +
+    status.dataset.tone = 'success';
+    status.innerHTML = '<strong>Request received</strong><span>' + text('Awaiting confirmation · Booking BL-' + reference + ' · ' + when +
       ' · ' + data.party_size + (Number(data.party_size) === 1 ? ' guest.' : ' guests.') +
-      ' Our team will call to confirm your table.';
+      ' Our team will call to confirm your table.') + '</span>';
   });
 }
 

@@ -57,9 +57,9 @@
   </script>
   <link rel="icon" type="image/svg+xml" href="/bilorb-mark.svg">
   <link rel="stylesheet" href="/style.css?v=20261211-pos-laptop">
-  <link rel="stylesheet" href="/guest.css?v=20261220-premium-navigation">
+  <link rel="stylesheet" href="/guest.css?v=20261220-premium-footer">
   <link rel="stylesheet" href="/home.css?v=20261220-event-pagination">
-  <script type="module" src="/app.js?v=20261220-premium-navigation"></script>
+  <script type="module" src="/app.js?v=20261220-premium-footer"></script>
 </head>
 <body id="top" class="guest" data-page="home" tabindex="-1">
 <a class="skip-link" href="#main">Skip to content</a>
@@ -196,16 +196,16 @@
     <form class="booking-form" id="reservation" aria-labelledby="reservation-form-title">
       <h3 id="reservation-form-title">Request a table</h3>
       <div class="booking-fields">
-        <label>Your name<input name="guest_name" maxlength="100" autocomplete="name" required></label>
-        <label>Phone number<input name="phone" type="tel" maxlength="30" autocomplete="tel" required></label>
+        <label>Your name<input name="guest_name" placeholder="Your full name" maxlength="100" autocomplete="name" required></label>
+        <label>Phone number<input name="phone" type="tel" placeholder="e.g. 08012345678" maxlength="30" autocomplete="tel" required></label>
       </div>
       <div class="form-row">
         <label>Date<input name="visit_date" type="date" required></label>
         <label>Time (Ibadan)<input name="visit_time" type="time" required></label>
         <label>Guests<input name="party_size" type="number" min="1" max="40" value="2" required></label>
       </div>
-      <label>Special requests <span>(optional)</span><textarea name="notes" maxlength="500" rows="3"></textarea></label>
-      <button class="button" type="submit">Request a table</button>
+      <label>Special requests <span>(optional)</span><textarea name="notes" placeholder="Celebration, dietary requirements or seating preference" maxlength="500" rows="3"></textarea></label>
+      <button class="button" type="submit">Request a table <span aria-hidden="true">↗</span></button>
       <p class="status" role="status"></p>
     </form>
   </section>
@@ -216,7 +216,8 @@
     <h2>See you in <em>Olodo.</em></h2>
     <div class="footer-actions">
       <a class="button bright" href="/#book">Book a table</a>
-      <a class="button outline" href="tel:+2347025479682">Call the lounge</a>
+      <a class="button outline" href="tel:+2347025479682">Call us</a>
+      <a class="button outline" href="https://wa.me/2347025479682">WhatsApp</a>
       <a class="button outline" href="https://www.google.com/maps/dir/?api=1&amp;destination=7.4422813%2C4.0137329">Get directions</a>
     </div>
   </div>
