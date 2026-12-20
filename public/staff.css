@@ -2695,3 +2695,52 @@
   body[data-page="staff"] .team-overview .duty-card p { font-size: .83rem; }
   body[data-page="staff"] .team-overview .duty-card .button { width: auto; min-width: 5rem; flex: none; padding: .5rem .65rem; font-size: .85rem; }
 }
+
+/* Workspace navigation, shared by all staff roles. */
+@media screen {
+  body[data-page="staff"] .team-menu { gap: .65rem; padding: .7rem; background: linear-gradient(150deg,#1a353c,#122329 70%); border: 1px solid #a7c9ca40; border-radius: .9rem; }
+  body[data-page="staff"] .team-menu-desktop-heading { color: #e5c994; font-size: 1rem; font-weight: 750; padding: .2rem .25rem; }
+  body[data-page="staff"] .team-section-search { display: grid; gap: .35rem; margin: 0; color: #d1e4e4; font-size: .8rem; }
+  .team-search-field { position: relative; display: flex; align-items: center; min-width: 0; }
+  .team-search-field svg { position: absolute; left: .7rem; color: var(--staff-gold); pointer-events: none; }
+  body[data-page="staff"] #team-section-search { width: 100%; min-width: 0; padding-inline-start: 2.25rem; background: #0f2026; border: 1px solid #a7c9ca66; border-radius: .65rem; font-weight: 500; }
+  body[data-page="staff"] .team-workspace #tabs { display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: .3rem; padding: .25rem; background: transparent; border: 0; border-radius: .55rem; scrollbar-color: #658990 transparent; }
+  body[data-page="staff"] #tabs .team-nav-group { display: block; flex: none; width: 100%; margin: 0; padding: 0; border: 1px solid #a7c9ca20; border-radius: .65rem; }
+  body[data-page="staff"] #tabs .team-nav-group[hidden] { display: none; }
+  body[data-page="staff"] #tabs details.team-nav-group[open] { background: #10252b; border-color: #a7c9ca33; }
+  body[data-page="staff"] #tabs .team-nav-group summary { display: flex; align-items: center; gap: .5rem; padding: .55rem .5rem; min-height: 44px; color: #eee6d5; list-style: none; cursor: pointer; border-radius: .6rem; font-weight: 700; font-size: .88rem; }
+  .team-nav-group summary::-webkit-details-marker { display: none; }
+  .team-nav-group summary::after { content: none; }
+  .team-nav-category, .team-nav-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .team-nav-group .quick-action-icon { width: 1.1rem; height: 1.1rem; flex: none; color: var(--staff-gold); }
+  .team-nav-chevron { display: grid; place-items: center; color: var(--staff-gold); width: 1.3rem; height: 1.3rem; flex: none; transition: transform .18s ease; }
+  .team-nav-group[open] .team-nav-chevron { transform: rotate(180deg); }
+  body[data-page="staff"] #tabs .team-nav-rows { padding: .2rem .25rem .35rem; }
+  body[data-page="staff"] #tabs .team-nav-group button { display: flex; align-items: center; justify-content: flex-start; gap: .48rem; min-height: 44px; padding: .5rem .45rem; border: 1px solid transparent; border-radius: .45rem; background: transparent; color: #f0f0e9; font-size: .85rem; font-weight: 500; line-height: 1.35; text-align: start; }
+  body[data-page="staff"] #tabs .team-nav-group button[hidden] { display: none; }
+  body[data-page="staff"] #tabs .team-nav-rows button + button { border-top-color: #a7c9ca18; }
+  body[data-page="staff"] #tabs .team-nav-group button:is(:hover,:focus-visible), body[data-page="staff"] #tabs summary:is(:hover,:focus-visible) { background: #23434a; color: #f7e4b7; }
+  body[data-page="staff"] #tabs .team-nav-group button[aria-current="page"] { background: #20545e; border-color: #a9bb9680; box-shadow: inset 3px 0 #e5c994; color: #ffe2ab; font-weight: 700; }
+  body[data-page="staff"] #tabs .has-active-page > summary { color: #ffdfa5; }
+  body[data-page="staff"] #tabs .team-nav-group-count { min-width: 1.3rem; min-height: 1.3rem; padding: .1rem .25rem; font-size: .68rem; }
+  body[data-page="staff"] #tabs .team-nav-group[open] > summary .team-nav-group-count { display: none; }
+  .team-menu-chevron { transition: transform .18s ease; }
+}
+@media screen and (min-width: 801px) {
+  body[data-page="staff"] .team-workspace { grid-template-columns: minmax(13rem,16rem) minmax(0,1fr); }
+  body[data-page="staff"] .team-workspace #tabs { max-height: calc(100dvh - 10rem); }
+}
+@media screen and (max-width: 800px) {
+  body[data-page="staff"] .team-menu-desktop-heading { display: none; }
+  body[data-page="staff"] .team-menu-toggle { background: linear-gradient(120deg,#205862,#16343b); box-shadow: 0 .25rem .7rem #0002; }
+  body[data-page="staff"] .team-menu { padding: .65rem; }
+  body[data-page="staff"] .team-workspace #tabs { max-height: min(55dvh,28rem); }
+  body[data-page="staff"] #tabs .team-nav-group summary { font-size: .95rem; padding: .6rem .6rem; }
+  body[data-page="staff"] #tabs .team-nav-group button { font-size: .93rem; padding: .55rem .65rem; }
+  body[data-page="staff"] #tabs .team-nav-group .quick-action-icon { width: 1.18rem; height: 1.18rem; }
+  body[data-page="staff"] .team-menu-toggle[aria-expanded="true"] + .team-menu { animation: workspace-menu-enter .16s ease-out; }
+}
+@keyframes workspace-menu-enter { from { opacity: .65; transform: translateY(-3px); } to { opacity: 1; transform: translateY(0); } }
+@media (prefers-reduced-motion: reduce) {
+  .team-menu, .team-menu-chevron, .team-nav-chevron { animation: none !important; transition: none !important; }
+}

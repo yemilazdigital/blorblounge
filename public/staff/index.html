@@ -9,8 +9,8 @@
   <link rel="manifest" href="/staff/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/bilorb-email-mark.png">
   <link rel="stylesheet" href="/style.css?v=20261211-pos-laptop">
-  <link rel="stylesheet" id="staff-styles" href="/staff.css?v=20261220-compact-dashboard">
-  <script type="module" src="/app.js?v=20261220-compact-dashboard"></script>
+  <link rel="stylesheet" id="staff-styles" href="/staff.css?v=20261220-workspace-menu">
+  <script type="module" src="/app.js?v=20261220-workspace-menu"></script>
 </head>
 <body data-page="staff">
   <a class="staff-skip" href="#main">Skip to content</a>
@@ -97,12 +97,13 @@
         </section>
         <div class="team-navigation">
           <button class="team-menu-toggle" id="team-menu-toggle" type="button" aria-expanded="false" aria-controls="team-menu">
-            <span><span class="team-menu-label">Workspace menu</span><strong id="team-current-section">Dashboard</strong></span>
+            <span class="team-menu-current"><span class="team-menu-label">Workspace menu</span><strong id="team-current-section">Dashboard</strong></span>
             <span class="team-menu-chevron" aria-hidden="true">⌄</span>
           </button>
           <div class="team-menu" id="team-menu">
-            <label class="team-section-search" for="team-section-search">Find a section or task
-              <input id="team-section-search" type="search" placeholder="Search by section or task" autocomplete="off" aria-controls="tabs">
+            <div class="team-menu-desktop-heading">Workspace menu</div>
+            <label class="team-section-search" for="team-section-search"><span>Find a section or task</span>
+              <span class="team-search-field"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg><input id="team-section-search" type="search" placeholder="Search sections" autocomplete="off" aria-controls="tabs"></span>
             </label>
             <p id="team-search-status" class="staff-search-status" role="status"></p>
             <nav id="tabs" aria-label="Workspace sections"></nav>

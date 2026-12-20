@@ -1667,6 +1667,7 @@ const quickActionDestinations = {
 };
 
 const quickActionIcons = {
+  dashboard:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
   addMenu:'<path d="M4 19V5a2 2 0 0 1 2-2h10v5M4 19a2 2 0 0 0 2 2h14M4 19a2 2 0 0 1 2-2h4M15 12h8m-4-4v8"/>',
   addStock:'<path d="m3 7 9-4 9 4-9 4-9-4Zm0 0v10l9 4 3-1m-3-9v10m9-14v5m-2 2v8m-4-4h8"/>',
   accounts:'<circle cx="9" cy="8" r="3"/><path d="M3 21v-2a6 6 0 0 1 12 0v2m2-16a3 3 0 0 1 0 6m1 3a5 5 0 0 1 4 5v2"/>',
@@ -1974,7 +1975,11 @@ async function staffDashboard() {
   menuToggle.addEventListener('click',() => {
     const opening = menuToggle.getAttribute('aria-expanded') !== 'true';
     menuToggle.setAttribute('aria-expanded',String(opening));
-    if (opening) menuToggle.scrollIntoView({ block:'nearest' });
+    if (opening) {
+      menuToggle.scrollIntoView({ block:'nearest' });
+      tabs.querySelector('[aria-current="page"]')?.closest('details')?.setAttribute('open','');
+      tabs.scrollTop = 0;
+    }
   });
   select('.team-navigation').addEventListener('keydown',(event) => {
     if (event.key !== 'Escape' || menuToggle.getAttribute('aria-expanded') !== 'true' || !menuToggle.getClientRects().length) return;
@@ -2658,6 +2663,13 @@ async function staffDashboard() {
       badge.textContent = count || '';
       badge.setAttribute('aria-label',count + (view === 'Messages' ? ' unread' : ' outstanding'));
     });
+    for (const group of tabs.querySelectorAll('details.team-nav-group')) {
+      const badge = group.querySelector('.team-nav-group-count');
+      const count = group.querySelectorAll('[data-pending-count-for]:not([hidden])').length;
+      badge.hidden = !count;
+      badge.textContent = count || '';
+      badge.setAttribute('aria-label',count + ' sections with outstanding work');
+    }
   }
   function resetPendingCounts() {
     pendingCountRequest++;
@@ -8716,7 +8728,18 @@ async function staffDashboard() {
     currentSection.innerHTML = text(sectionLabel(view)) + pendingBadge(view);
     renderPendingCounts();
     menuToggle.disabled = true;
-    for (const tab of tabs.querySelectorAll('[data-view]')) tab.setAttribute('aria-pressed',String(tab.dataset.view === view));
+    for (const tab of tabs.querySelectorAll('[data-view]')) {
+      const active = tab.dataset.view === view;
+      tab.setAttribute('aria-pressed',String(active));
+      if (active) {
+        const group = tab.closest('details');
+        if (group) group.open = true;
+        tab.setAttribute('aria-current','page');
+      } else tab.removeAttribute('aria-current');
+    }
+    for (const group of tabs.querySelectorAll('.team-nav-group')) {
+      group.classList.toggle('has-active-page',Boolean(group.querySelector('[aria-current="page"]')));
+    }
     tabs.inert = true;
     panel.onclick = null;
     panel.onchange = null;
@@ -8957,11 +8980,31 @@ async function staffDashboard() {
       ]],
       ['My account',[['Change password',true]]]
     ];
+    const groupIcons = {'Overview':'dashboard','Kitchen':'kitchen','Shift':'attendance','Messages':'messages',
+      'Sales & service':'sale','Game House':'snooker','Table orders':'orders','Reservations':'reservations',
+      'Attendance':'attendance','Team':'accounts','Payroll':'pay','Inventory':'kitchenStock','Suppliers':'purchases',
+      'Finance':'salaryPayments','Reports':'reports','Menu':'foodMenu','Website':'addMenu','Administration':'accounts','My account':'password'};
+    const viewIcons = {'Dashboard':'dashboard','Sales':staffWorkspace === 'server' ? 'book' : 'sale',
+      'Service Orders':staffWorkspace === 'cashier' ? 'tableBills' : 'serviceOrders','Change password':'password',
+      'Sent Messages':'messages','Stock Management':'kitchenStock','Stock Items':'addStock',
+      'Confirmed Reservations':'reservations','Reservation History':'attendanceHistory','Table Order History':'saleHistory',
+      'Table Setup':'myTableOrders','Add Dining Table':'addMenu','Menu Transactions':'myTransactions','Archived Staff':'workHistory',
+      'Create Staff Account':'addMenu','Stock Movements':'myTransactions','Stock Adjustments':'counts','Pay Adjustments':'pay'};
     tabs.innerHTML = groups.map(([label,entries]) => {
       const links = entries.filter(([,allowed]) => allowed);
-      return links.length ? '<div class="team-nav-group"><p>' + text(label) + '</p>' +
-        links.map(([view]) => '<button type="button" data-view="' + text(view) + '">' + '<span>' + text(sectionLabel(view)) + '</span>' + pendingBadge(view) + '</button>').join('') +
-        '</div>' : '';
+      if (!links.length) return '';
+      const icon = groupIcons[label] || 'work';
+      // Single-link categories remain directly accessible.
+      const rows = links.map(([view]) => {
+        const key = viewIcons[view] || Object.keys(quickActionDestinations)
+          .find(name => quickActionDestinations[name][1] === view) || icon;
+        return '<button type="button" data-view="' + text(view) + '">' + quickActionIcon(key) +
+          '<span class="team-nav-label">' + text(sectionLabel(view)) + '</span>' + pendingBadge(view) + '</button>';
+      }).join('');
+      if (links.length === 1) return '<div class="team-nav-group team-nav-single" data-category="' + text(label) + '">' + rows + '</div>';
+      return '<details class="team-nav-group" data-category="' + text(label) + '"><summary>' + quickActionIcon(icon) +
+        '<span class="team-nav-category">' + text(label) + '</span><span class="workspace-pending-count team-nav-group-count" hidden></span>' +
+        '<span class="team-nav-chevron" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></span></summary><div class="team-nav-rows">' + rows + '</div></details>';
     }).join('');
     const quickActions = workspaceQuickActions(staffWorkspace,canOpenSection);
     shortcuts.querySelector('.staff-shortcut-buttons').innerHTML = quickActions.map(key =>
@@ -8971,7 +9014,11 @@ async function staffDashboard() {
     shortcuts.hidden = !quickActions.length;
     tabs.onclick = (event) => {
       const button = event.target.closest('[data-view]');
-      if (button) void navigate(button.dataset.view);
+      if (button) {
+        sectionSearch.value = '';
+        filterSections();
+        void navigate(button.dataset.view);
+      }
     };
     const tasks = {
       'Kitchen Orders':'food order queue prepare ready serve',
@@ -9038,17 +9085,24 @@ async function staffDashboard() {
       'Payment Details':'bank account number account holder salary payment details',
       'Email Delivery':'staff notifications outbox resend test mail queue retries failures', 'Daily Management Summary':'daily financial email revenue profit expenses outstanding payments'
     };
+    let openBeforeSearch = null;
     function filterSections() {
       const query = sectionSearch.value.trim();
+      if (query && !openBeforeSearch) openBeforeSearch = new Set(tabs.querySelectorAll('details[open]'));
+      if (!query && openBeforeSearch) {
+        for (const group of tabs.querySelectorAll('details')) group.open = openBeforeSearch.has(group) || group.classList.contains('has-active-page');
+        openBeforeSearch = null;
+      }
       let count = 0;
       for (const group of tabs.querySelectorAll('.team-nav-group')) {
         let groupCount = 0;
         for (const tab of group.querySelectorAll('[data-view]')) {
           const view = tab.dataset.view;
-          tab.hidden = !matchesSearch([tab.textContent,view,tasks[view] || '',group.querySelector('p').textContent].join(' '),query);
+          tab.hidden = !matchesSearch([tab.textContent,view,tasks[view] || '',group.dataset.category].join(' '),query);
           if (!tab.hidden) groupCount++;
         }
         group.hidden = groupCount === 0;
+        if (query && group.matches('details')) group.open = Boolean(groupCount);
         count += groupCount;
       }
       sectionSearchStatus.textContent = query ? (count ? count + (count === 1 ? ' section found' : ' sections found') : 'No matching sections.') : '';
@@ -9058,7 +9112,7 @@ async function staffDashboard() {
     sectionSearch.onkeydown = (event) => {
       if (event.key !== 'Enter' || tabs.inert || !sectionSearch.value.trim()) return;
       const matches = tabs.querySelectorAll('button:not([hidden])');
-      if (matches.length === 1) void navigate(matches[0].dataset.view);
+      if (matches.length === 1) matches[0].click();
       else matches[0]?.focus();
     };
     filterSections();
