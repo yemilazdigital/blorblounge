@@ -1675,6 +1675,7 @@ const quickActionIcons = {
   purchases:'<path d="M3 4h2l2 11h12l2-8H6m1 8-2 3h14"/><circle cx="8" cy="21" r="1"/><circle cx="18" cy="21" r="1"/>',
   counts:'<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2h6v2M9 10l1 1 2-2m-3 6 1 1 2-2m3-4h1m-1 5h1"/>',
   reservations:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-13 4h2m4 0h2m-8 3h2"/>',
+  password:'<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/>',
   stockAlerts:'<path d="M4 10a8 8 0 0 1 16 0v5l2 3H2l2-3v-5Zm5 11h6m-3-16v5m0 3h.01"/>',
   teamAttendance:'<circle cx="8" cy="7" r="3"/><path d="M2 20v-2a6 6 0 0 1 10-4m4-10a3 3 0 0 1 0 6"/><circle cx="17" cy="17" r="5"/><path d="M17 14v3l2 1"/>',
   salaryPayments:'<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20m-15 5h4m5 0h2"/>',
@@ -2248,6 +2249,7 @@ async function staffDashboard() {
         readSession()?.user?.id !== session.user.id) showSignIn('Signed out on this device.');
   });
   let profile, current, generation = 0, programmeDay, payrollStaff, payrollMonth, lastSaleId, recipeMenuId, inventoryFilter = 'all';
+  const collapsedDashboardGroups = new Set();
   let orderQueueFilter = '';
   function confirmAction(title, detail, label, destructive = true) {
     if (confirmation.open || !session) return Promise.resolve(false);
@@ -3134,26 +3136,80 @@ async function staffDashboard() {
       ].filter(([view]) => canOpenSection(view));
       if (managerCan('payroll_payments')) management.push(['Salary Payments','Salary payments','Review bank details and record staff payments.']);
       if (admin()) management.push(['Pay Adjustments','Pay adjustments','Set base pay and record bonuses or deductions.']);
-      const shortcutGroup = (heading,links,featured = false) =>
-        '<section class="team-shortcut-group"><h3 class="team-shortcuts-title">' + text(heading) +
-        '</h3><div class="team-shortcuts">' + links.map(([view,title,description],index) =>
+      const dashboardIcons = {
+        'Sales':staffWorkspace === 'server' ? 'book' : 'sale',
+        'Service Orders':staffWorkspace === 'cashier' ? 'tableBills' : 'serviceOrders',
+        'Stock Management':'addStock','Team Updates':'workHistory','Pay Adjustments':'pay',
+        'Confirmed Reservations':'reservations','Change password':'password'
+      };
+      const conciseDescriptions = {
+        'Sales History':'Recorded sales and receipts.',
+        'Attendance History':'Check-in and check-out history.',
+        'Table Orders':'Guest QR orders.',
+        'Messages':'Read and reply to messages.',
+        'New Message':'Send a staff message.',
+        'Reservations':'Review booking requests.',
+        'Confirmed Reservations':'Upcoming guest visits.',
+        'Stock Management':'Stock quantities and movements.',
+        'Team Updates':'Reports and handovers.',
+        'Day Close':'Cash and daily sign-off.',
+        'Business Reports':'Revenue and staff activity.',
+        'Staff Accounts':'Staff details and access.',
+        'Salary Payments':'Review and record salary payments.',
+        'Pay Adjustments':'Base pay, bonuses and deductions.',
+        'Payroll':'Pay and payment history.',
+        'Payment Details':'Update bank details.',
+        'Change password':'Update your sign-in.',
+        'Kitchen Orders':'Live food orders.',
+        'Kitchen Order History':'Completed kitchen orders.',
+        'Food Transactions':'Food sales by date and item.',
+        'Kitchen Stock':'Ingredients and prepared stock.',
+        'Food Menu':'Dishes and recipes.',
+        'Service Orders':staffWorkspace === 'cashier' ? 'Bills awaiting payment.' : 'Send orders to the kitchen.',
+        'My Table Orders':'Track preparation and service.',
+        'Pending Bookings':'Orders awaiting payment.',
+        'My Transactions':'Completed customer sales.',
+        'Pending Sales':'Resume unpaid sales.',
+        'Sales':staffWorkspace === 'server' ? 'Send orders to a cashier.' : 'Record or park a sale.'
+      };
+      const dashboardIcon = view => {
+        const key = dashboardIcons[view] || Object.keys(quickActionDestinations)
+          .find(name => quickActionDestinations[name][1] === view) || 'work';
+        return '<span class="team-shortcut-icon" aria-hidden="true">' + quickActionIcon(key) + '</span>';
+      };
+      const groupMarkup = (heading,count,cards,attentionGroup = false) =>
+        '<details class="team-shortcut-group' + (attentionGroup ? ' dashboard-attention' : '') +
+        '" data-dashboard-group="' + text(heading) + '"' + (collapsedDashboardGroups.has(heading) ? '' : ' open') + '>' +
+        '<summary class="team-shortcuts-title"><h3>' + text(heading) + '</h3>' +
+        (attentionGroup ? '<span class="dashboard-attention-count" aria-label="' + count + ' items shown">' + count + '</span>' : '') +
+        '<span class="dashboard-group-chevron" aria-hidden="true">⌄</span></summary>' +
+        '<div class="team-shortcuts">' + cards + '</div></details>';
+      const shortcutGroup = (heading,links,featured = false) => links.length ? groupMarkup(heading,links.length,
+        links.map(([view,title,description],index) =>
           '<button class="team-shortcut' + (featured && index === 0 ? ' team-shortcut-featured' : '') +
-          '" type="button" data-action="open" data-view="' + text(view) +
-          '"><span class="team-shortcut-copy"><strong>' + text(title) + '</strong><span>' + text(description) +
-          '</span></span>' + pendingBadge(view) + '<span class="team-shortcut-arrow" aria-hidden="true">→</span></button>').join('') +
-        '</div></section>';
+          '" type="button" data-action="open" data-view="' + text(view) + '">' + dashboardIcon(view) +
+          '<span class="team-shortcut-copy"><strong>' + text(title) + '</strong><span>' +
+          text(conciseDescriptions[view] || description) + '</span></span>' +
+          pendingBadge(view) + '<span class="team-shortcut-arrow" aria-hidden="true">→</span></button>').join('')) : '';
       const todayLabel = new Intl.DateTimeFormat('en-NG',{ dateStyle:'full',timeZone:'Africa/Lagos' }).format(new Date());
       panel.innerHTML = '<div class="team-overview"><div class="team-dashboard-heading"><div><h2>Dashboard</h2><p>' +
         text(job().title) + '</p></div><time datetime="' + text(localDay()) + '">' + text(todayLabel) + '</time></div>' + dutyCard(shift) +
-        (attention.length ? '<section class="team-shortcut-group dashboard-attention"><h3 class="team-shortcuts-title">Needs attention</h3>' +
-          '<div class="team-shortcuts">' + attention.map(([view,id,title,description]) =>
-            '<button class="team-shortcut" type="button" data-action="attention" data-view="' + text(view) +
-            '" data-id="' + text(id) + '"><span class="team-shortcut-copy"><strong>' + text(title) + '</strong><span>' +
-            text(description) + '</span></span><span class="team-shortcut-arrow" aria-hidden="true">→</span></button>'
-          ).join('') + '</div></section>' : '') +
+        (attention.length ? groupMarkup('Needs attention',attention.length,
+          attention.map(([view,id,title,description]) =>
+            '<button class="team-shortcut team-attention-card" type="button" data-action="attention" data-view="' + text(view) +
+            '" data-id="' + text(id) + '">' + dashboardIcon(view) +
+            '<span class="team-shortcut-copy"><strong>' + text(title) + '</strong><span>' +
+            text(description) + '</span></span><span class="team-shortcut-arrow" aria-hidden="true">→</span></button>').join(''),true) : '') +
         shortcutGroup('Daily work',shortcuts.filter(([view]) => canOpenSection(view)),true) +
-        (management.length ? shortcutGroup('Management',management) : '') +
+        shortcutGroup('Management',management) +
         shortcutGroup('My account',account.filter(([view]) => canOpenSection(view))) + '</div>';
+      for (const group of panel.querySelectorAll('[data-dashboard-group]')) {
+        group.addEventListener('toggle',() => {
+          if (current !== 'Dashboard' || request !== generation) return;
+          if (group.open) collapsedDashboardGroups.delete(group.dataset.dashboardGroup);
+          else collapsedDashboardGroups.add(group.dataset.dashboardGroup);
+        });
+      }
       onActions(async (data) => {
         if (data.action === 'attention') {
           if (data.view === 'Stock Management') inventoryFilter = 'all';
@@ -8799,6 +8855,7 @@ async function staffDashboard() {
   });
 
   async function openDashboard(account) {
+    collapsedDashboardGroups.clear();
     resetPendingCounts();
     stopOrderAlerts();
     profile = account;

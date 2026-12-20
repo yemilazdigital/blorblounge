@@ -2629,3 +2629,69 @@
   body[data-page="staff"] .order-alert-settings > .status { grid-column: 1 / -1; }
   body[data-page="staff"] .order-alert-settings .button { min-width: 0; padding: .5rem .45rem; font-size: .83rem; line-height: 1.3; }
 }
+
+/* Compact, collapsible dashboard groups for every role. */
+@media screen {
+  body[data-page="staff"] .team-overview .team-shortcut-group { border: 1px solid #a7c9ca40; background: #142329; border-radius: .85rem; margin-top: 1rem; }
+  body[data-page="staff"] .team-overview .team-shortcuts-title {
+    display: flex; align-items: center; gap: .65rem; cursor: pointer; list-style: none;
+    padding: .8rem 1rem; margin: 0; min-height: 48px; border-radius: .85rem;
+  }
+  .team-shortcuts-title::-webkit-details-marker { display: none; }
+  body[data-page="staff"] .team-overview .team-shortcuts-title::after { content: none; }
+  .team-shortcuts-title h3 { font-size: clamp(1.2rem,2vw,1.5rem); margin: 0; color: #f8f2e6; }
+  .dashboard-group-chevron { display: grid; place-items: center; margin-left: auto; color: var(--staff-gold); background: #10272d; width: 2rem; height: 2rem; border-radius: .55rem; flex: none; }
+  .team-shortcut-group[open] .dashboard-group-chevron { transform: rotate(180deg); }
+  .dashboard-attention-count { display: inline-grid; place-items: center; min-width: 1.55rem; height: 1.55rem; padding-inline: .3rem; border-radius: 99rem; color: #30210c; background: #f7cf83; font: 750 .78rem/1 Lato,system-ui,sans-serif; }
+  body[data-page="staff"] .team-overview .team-shortcuts { padding: 0 .75rem .75rem; gap: .55rem; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  body[data-page="staff"] .team-overview .team-shortcut {
+    display: grid; grid-template-columns: auto minmax(0,1fr) auto auto; align-items: center;
+    gap: .65rem; min-width: 0; min-height: 4.7rem; padding: .7rem .8rem; border-radius: .7rem;
+  }
+  .team-shortcut-icon { display: grid; place-items: center; width: 2.25rem; height: 2.25rem; background: #10282e; border: 1px solid var(--staff-gold-line); color: var(--staff-gold); border-radius: .55rem; flex: none; }
+  .team-shortcut-icon .quick-action-icon { width: 1.3rem; height: 1.3rem; }
+  .team-shortcut-copy { min-width: 0; overflow-wrap: anywhere; }
+  .team-shortcut-copy strong { font-size: 1rem; line-height: 1.3; }
+  .team-shortcut-copy > span { font-size: .85rem; line-height: 1.45; }
+  body[data-page="staff"] .team-overview .team-shortcut-arrow { background: transparent; width: 1.35rem; }
+  body[data-page="staff"] .team-overview .team-attention-card { background: #22353a; border-color: #d9bd8566; }
+  body[data-page="staff"] .team-overview .team-attention-card .team-shortcut-icon { color: #f7cf83; border-color: #e5c99470; }
+  body[data-page="staff"] .team-overview .duty-card { border-inline-start-color: var(--staff-gold); }
+  body[data-page="staff"] .team-overview .duty-badge { display: inline-flex; align-items: center; gap: .35rem; }
+  body[data-page="staff"] .team-overview .duty-badge::before { content: ""; width: .48rem; height: .48rem; background: #a2b2b2; border-radius: 50%; }
+  body[data-page="staff"] .team-overview .duty-badge.is-active { background: #24443d; color: #c6ead0; }
+  body[data-page="staff"] .team-overview .duty-badge.is-active::before { background: #88d2a4; }
+  body[data-page="staff"] .team-overview .duty-card h3 { font-size: 1.5rem; }
+  body[data-page="staff"] .team-overview .duty-card .button { border-radius: .65rem; }
+}
+@media screen and (max-width: 800px) {
+  body[data-page="staff"] .team-menu-toggle { min-height: 48px; padding: .4rem .65rem; }
+  body[data-page="staff"] .team-menu-label { font-size: .72rem; margin-bottom: .05rem; }
+  body[data-page="staff"] #team-current-section { font-size: .97rem; }
+  body[data-page="staff"] .team-menu-chevron { width: 1.8rem; height: 1.8rem; }
+  body[data-page="staff"] .team-navigation { scroll-margin-top: .15rem; }
+  body[data-page="staff"] .staff-content #panel { scroll-margin-top: 3.5rem; }
+  body[data-page="staff"] .team-overview .team-shortcuts-title { padding: .6rem .65rem; }
+  body[data-page="staff"] .team-overview .team-shortcuts { padding: 0 .5rem .5rem; gap: .45rem; }
+  body[data-page="staff"] .team-overview .team-shortcut {
+    grid-template-columns: minmax(0,1fr) auto; grid-template-areas: "icon badge" "copy copy";
+    grid-template-rows: auto 1fr; align-items: start; min-height: 6.4rem; gap: .4rem; padding: .6rem;
+  }
+  .team-overview .team-shortcut-icon { grid-area: icon; width: 1.95rem; height: 1.95rem; }
+  .team-overview .team-shortcut-copy { grid-area: copy; }
+  .team-overview .team-shortcut .workspace-pending-count { grid-area: badge; justify-self: end; }
+  body[data-page="staff"] .team-overview .team-shortcut-arrow { display: none; }
+  .team-overview .team-shortcut-copy strong { font-size: .94rem; }
+  .team-overview .team-shortcut-copy > span { font-size: .77rem; line-height: 1.35; }
+  body[data-page="staff"] .team-overview .dashboard-attention .team-shortcuts { grid-template-columns: minmax(0,1fr); }
+  body[data-page="staff"] .team-overview .team-attention-card {
+    grid-template-columns: auto minmax(0,1fr) auto; grid-template-areas: "icon copy arrow"; grid-template-rows: auto;
+    align-items: center; min-height: 3.5rem;
+  }
+  body[data-page="staff"] .team-overview .team-attention-card .team-shortcut-arrow { display: grid; grid-area: arrow; }
+  body[data-page="staff"] .team-overview .duty-card { flex-direction: row; align-items: center; padding: .75rem; gap: .6rem; }
+  body[data-page="staff"] .team-overview .duty-card > div { min-width: 0; }
+  body[data-page="staff"] .team-overview .duty-card h3 { font-size: 1.25rem; margin-block: .35rem .15rem; }
+  body[data-page="staff"] .team-overview .duty-card p { font-size: .83rem; }
+  body[data-page="staff"] .team-overview .duty-card .button { width: auto; min-width: 5rem; flex: none; padding: .5rem .65rem; font-size: .85rem; }
+}
