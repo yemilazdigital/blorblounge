@@ -391,23 +391,103 @@ async function compressUploadPhoto(file, thumbnail = false) {
   }
 }
 
+function setupGuestGalleryViewer() {
+  if (typeof globalThis.HTMLDialogElement?.prototype.showModal !== 'function') return;
+  const gallery = select('#main');
+  gallery.insertAdjacentHTML('afterend','<dialog class="gallery-viewer" aria-label="BiLORB photo viewer">' +
+    '<div class="gallery-viewer-header"><strong>BiLORB Gallery</strong><span class="gallery-viewer-counter" aria-live="polite"></span>' +
+    '<button type="button" class="gallery-viewer-close" aria-label="Close photo viewer">×</button></div>' +
+    '<div class="gallery-viewer-stage"><button type="button" class="gallery-viewer-previous" aria-label="Previous photo">‹</button>' +
+    '<figure><img alt=""><figcaption aria-live="polite"></figcaption></figure>' +
+    '<button type="button" class="gallery-viewer-next" aria-label="Next photo">›</button></div>' +
+    '<div class="gallery-viewer-mobile-controls"><button type="button" data-gallery-step="-1" aria-label="Previous photo">‹ Previous</button>' +
+    '<button type="button" data-gallery-step="1" aria-label="Next photo">Next ›</button></div></dialog>');
+  const viewer = select('.gallery-viewer');
+  const photo = viewer.querySelector('figure img');
+  const caption = viewer.querySelector('figcaption');
+  const counter = viewer.querySelector('.gallery-viewer-counter');
+  const close = viewer.querySelector('.gallery-viewer-close');
+  const previous = [viewer.querySelector('.gallery-viewer-previous'),viewer.querySelector('[data-gallery-step="-1"]')];
+  const next = [viewer.querySelector('.gallery-viewer-next'),viewer.querySelector('[data-gallery-step="1"]')];
+  let photos = [];
+  let index = 0;
+  let opener;
+  function showPhoto(position) {
+    if (position < 0 || position >= photos.length) return;
+    index = position;
+    const button = photos[index];
+    const image = button.querySelector('img');
+    photo.src = image.currentSrc || image.src;
+    photo.alt = image.alt || button.dataset.galleryCaption || 'BiLORB gallery photo';
+    caption.textContent = button.dataset.galleryCaption || image.alt || 'BiLORB Gallery';
+    counter.textContent = (index+1) + ' / ' + photos.length;
+    previous.forEach(control => { control.disabled = index === 0; });
+    next.forEach(control => { control.disabled = index === photos.length-1; });
+  }
+  gallery.addEventListener('click',event => {
+    const selected = event.target.closest('[data-gallery-photo],[data-gallery-hero-open]');
+    if (!selected) return;
+    photos = [...gallery.querySelectorAll('[data-gallery-photo]')];
+    const button = selected.hasAttribute('data-gallery-hero-open') ? photos[0] : selected;
+    const position = photos.indexOf(button);
+    if (position < 0) return;
+    opener = selected;
+    showPhoto(position);
+    viewer.showModal();
+    close.focus();
+  });
+  previous.forEach(control => control.addEventListener('click',() => showPhoto(index-1)));
+  next.forEach(control => control.addEventListener('click',() => showPhoto(index+1)));
+  close.addEventListener('click',() => viewer.close());
+  viewer.addEventListener('close',() => { if (opener?.isConnected) opener.focus({preventScroll:true}); });
+  viewer.addEventListener('keydown',event => {
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      event.preventDefault();
+      showPhoto(index+(event.key === 'ArrowLeft' ? -1 : 1));
+    }
+  });
+  let swipe;
+  const stage = viewer.querySelector('figure');
+  stage.addEventListener('touchstart',event => {
+    swipe = event.touches.length === 1 ? {x:event.touches[0].clientX,y:event.touches[0].clientY} : undefined;
+  },{passive:true});
+  stage.addEventListener('touchcancel',() => { swipe = undefined; },{passive:true});
+  stage.addEventListener('touchend',event => {
+    const start = swipe;
+    swipe = undefined;
+    if (!start || event.touches.length || event.changedTouches.length !== 1) return;
+    const touch = event.changedTouches[0];
+    const deltaX = touch.clientX-start.x;
+    if (Math.abs(deltaX) >= 48 && Math.abs(deltaX) > 1.4*Math.abs(touch.clientY-start.y)) showPhoto(index+(deltaX < 0 ? 1 : -1));
+  },{passive:true});
+}
+
 async function loadGuestGallery() {
   const gallery = select('#guest-gallery');
   try {
-    const photos = await rows('gallery_photos',galleryQuery,{ token:null });
-    gallery.innerHTML = photos.length ? '<ul class="gallery-grid">' + photos.map((photo) =>
-      '<li><figure><img src="' + text(publishedImage(galleryBucket,photo.image_path)) +
-      '" alt="" loading="lazy" decoding="async"><figcaption>' + text(photo.description) +
-      '</figcaption></figure></li>').join('') + '</ul>' : '<p>The gallery will appear here once we add photos.</p>';
+    const photos = (await rows('gallery_photos',galleryQuery,{ token:null }))
+      .filter(photo => publishedImage(galleryBucket,photo.image_path));
+    gallery.innerHTML = photos.length ? '<ul class="gallery-grid">' + photos.map((photo,index) => {
+      const caption = photo.description?.trim() || 'BiLORB gallery photo ' + (index+1);
+      return '<li><figure><button class="gallery-photo-trigger" type="button" data-gallery-photo data-gallery-caption="' + text(caption) +
+        '" aria-label="View ' + text(caption) + '"><img src="' + text(publishedImage(galleryBucket,photo.image_path)) +
+        '" alt="' + text(caption) + '" loading="lazy" decoding="async"><span class="gallery-expand-icon" aria-hidden="true">⤢</span></button><figcaption>' +
+        text(caption) + '</figcaption></figure></li>';
+    }).join('') + '</ul>' : '<p>More photos coming soon.</p>';
     const grid = gallery.querySelector('.gallery-grid');
-    if (grid) paginateElements(grid,grid.children,'Gallery photos');
+    if (grid) {
+      const elements = Array.from(grid.children);
+      paginate(grid,'Gallery photos',visible => {
+        const shown = new Set(visible);
+        elements.forEach(item => { item.hidden = !shown.has(item); });
+      },6)(elements);
+    }
   } catch {
     gallery.textContent = 'The gallery is temporarily unavailable.';
   } finally {
     gallery.setAttribute('aria-busy','false');
   }
 }
-
 function featureMarkup(display) {
   const layout = Object.hasOwn(featureLayouts, display.feature_layout) ? display.feature_layout : 'image-right';
   const theme = Object.hasOwn(featureThemes, display.feature_theme) ? display.feature_theme : 'teal';
@@ -9190,7 +9270,10 @@ if (page === 'games') {
     }
   }).catch(() => {});
 }
-if (page === 'gallery') void loadGuestGallery();
+if (page === 'gallery') {
+  setupGuestGalleryViewer();
+  void loadGuestGallery();
+}
 if (page === 'receipt') {
   window.addEventListener('hashchange',() => location.reload());
   void loadCustomerReceipt();

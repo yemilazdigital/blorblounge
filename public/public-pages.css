@@ -81,3 +81,67 @@
   body[data-page="receipt"] .customer-receipt-total strong { color: #e5c994; }
   body[data-page="receipt"] .customer-receipt-page > .button { background: #e5c994; color: #182123; border-color: #e5c994; }
 }
+
+/* Gallery photography and full-screen viewer. */
+.guest[data-page="gallery"] .guest-header .guest-brand-tile { background: #f8f2e6; }
+.guest[data-page="gallery"] .gallery-hero {
+  position: relative; isolation: isolate; display: grid; align-items: end;
+  min-height: clamp(24rem,44vw,39rem); overflow: hidden; background: #10191c;
+  border-bottom: 1px solid #e5c99460;
+}
+.gallery-hero .gallery-hero-photo { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; border-radius: 0; background: #10191c; }
+.gallery-hero-photo img { width: 100%; height: 100%; object-fit: cover; object-position: center 55%; }
+.gallery-hero::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(90deg,#10191ce8 0%,#10191cb8 42%,#10191c20 85%),linear-gradient(0deg,#10191ca6,transparent 45%); }
+.gallery-hero-copy { z-index: 1; position: relative; padding: clamp(2rem,5vw,5rem) var(--page-inset); max-width: 100%; pointer-events: none; }
+.gallery-hero-copy h1 { font-size: clamp(3.1rem,6vw,6.5rem); max-width: 14ch; margin: .35rem 0 1rem; }
+.gallery-hero-copy > p:not(.label) { max-width: 36ch; line-height: 1.5; color: #f0e9df; }
+.gallery-hero-copy .button { pointer-events: auto; display: inline-flex; align-items: center; gap: .5rem; border-radius: .65rem; background: #132a30bf; border-color: #e5c994; color: #fff8e9; }
+.gallery-hero-copy .button:hover { background: #e5c994; color: #182123; }
+.guest[data-page="gallery"] .gallery-spaces { padding: clamp(2rem,4vw,4rem) var(--page-inset); }
+.gallery-heading { margin-bottom: clamp(1rem,2.5vw,1.65rem); }
+.guest[data-page="gallery"] .gallery-heading h2 { color: #f8f2e6; margin: 0; font-size: clamp(2rem,4vw,3.6rem); letter-spacing: -.035em; }
+.guest[data-page="gallery"] .venue-preview { padding: 0; }
+.guest[data-page="gallery"] .gallery-grid { margin-top: 0; }
+.guest[data-page="gallery"] :is(.venue-preview,.gallery-grid) figure { border-color: #8db1b155; background: #17282d; }
+.guest[data-page="gallery"] :is(.venue-preview,.gallery-grid) figcaption { border-top: 1px solid #d9be8550; font-weight: 650; }
+.gallery-photo-trigger { display: block; position: relative; width: 100%; border: 0; border-radius: 0; padding: 0; overflow: hidden; background: #10191c; cursor: zoom-in; }
+.gallery-photo-trigger img { display: block; transition: transform .3s ease; }
+.gallery-photo-trigger:hover img { transform: scale(1.035); }
+.gallery-photo-trigger:focus-visible { outline: 3px solid #e5c994; outline-offset: -3px; }
+.gallery-expand-icon { position: absolute; top: .65rem; right: .65rem; border: 1px solid #edddb05e; background: #10191cdd; color: #e5c994; border-radius: .48rem; display: grid; place-items: center; width: 2rem; height: 2rem; font-size: 1.25rem; }
+.guest[data-page="gallery"] .gallery-latest { background: #132328; }
+.guest[data-page="gallery"] .gallery-latest .record-pagination { border-color: #8db1b155; background: #17282d; }
+.guest[data-page="gallery"] .gallery-latest .record-pagination button[aria-current="page"] { background: #e5c994; border-color: #e5c994; color: #182123; }
+.guest:has(.gallery-viewer[open]) { overflow: hidden; }
+.gallery-viewer { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; padding: 1rem; margin: 0; border: 0; background: #0c1519; color: #f8f2e6; overflow: auto; }
+.gallery-viewer[open] { display: grid; grid-template-rows: auto minmax(0,1fr) auto; gap: .6rem; }
+.gallery-viewer::backdrop { background: #0c1519; }
+.gallery-viewer-header { display: grid; grid-template-columns: minmax(0,1fr) auto auto; align-items: center; gap: .8rem; max-width: 100%; padding: 0 .25rem .5rem; border-bottom: 1px solid #e5c99440; }
+.gallery-viewer-header strong { color: #e5c994; font-size: 1.05rem; }
+.gallery-viewer-counter { color: #bfd0d0; white-space: nowrap; font-size: .9rem; }
+.gallery-viewer button { border-radius: .65rem; color: #f8f2e6; border: 1px solid #a6c8c866; background: #172b31; min-width: 44px; min-height: 44px; }
+.gallery-viewer button:hover:enabled { border-color: #e5c994; color: #e5c994; }
+.gallery-viewer button:disabled { opacity: .35; cursor: default; }
+.gallery-viewer-close { font-size: 1.65rem; padding: 0; }
+.gallery-viewer-stage { display: grid; grid-template-columns: 3rem minmax(0,1fr) 3rem; align-items: center; gap: .65rem; min-height: 0; }
+.gallery-viewer-stage > button { font-size: 2rem; padding: 0; }
+.gallery-viewer figure { margin: 0; min-height: 0; height: 100%; display: grid; grid-template-rows: minmax(0,1fr) auto; place-items: center; gap: .65rem; touch-action: pan-y pinch-zoom; }
+.gallery-viewer figure img { width: 100%; height: 100%; min-height: 0; object-fit: contain; }
+.gallery-viewer figcaption { color: #e5c994; text-align: center; overflow-wrap: anywhere; max-height: 4rem; overflow: auto; }
+.gallery-viewer-mobile-controls { display: none; }
+@media (max-width: 620px) {
+  .guest[data-page="gallery"] .gallery-hero { min-height: 24rem; }
+  .gallery-hero::after { background: linear-gradient(0deg,#10191cf2 0%,#10191cb8 46%,#10191c30 100%); }
+  .gallery-hero-copy { padding-block: 1.6rem; }
+  .gallery-hero-copy h1 { font-size: clamp(2.65rem,9vw,3.7rem); }
+  .guest[data-page="gallery"] .venue-preview figure:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .guest[data-page="gallery"] .gallery-latest .gallery-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: .6rem; }
+  .guest[data-page="gallery"] .gallery-latest figcaption { padding: .65rem; font-size: .9rem; }
+  .gallery-expand-icon { width: 1.7rem; height: 1.7rem; top: .4rem; right: .4rem; font-size: 1.1rem; }
+  .gallery-viewer { padding: max(.75rem,env(safe-area-inset-top)) .75rem max(.75rem,env(safe-area-inset-bottom)); }
+  .gallery-viewer-stage { grid-template-columns: minmax(0,1fr); }
+  .gallery-viewer-stage > button { display: none; }
+  .gallery-viewer-mobile-controls { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
+  .gallery-viewer-mobile-controls button { padding: .55rem .6rem; font-weight: 700; }
+}
+@media (prefers-reduced-motion: reduce) { .gallery-photo-trigger img { transition: none; } }

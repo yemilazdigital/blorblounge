@@ -10,9 +10,9 @@
   <link rel="canonical" href="https://bilorblounge.com/gallery/">
   <link rel="icon" type="image/svg+xml" href="/bilorb-mark.svg">
   <link rel="stylesheet" href="/style.css?v=20261211-pos-laptop">
-  <link rel="stylesheet" href="/guest.css?v=20261220-premium-footer">
-  <link rel="stylesheet" href="/public-pages.css?v=20261219-premium-public">
-  <script type="module" src="/app.js?v=20261220-premium-footer"></script>
+  <link rel="stylesheet" href="/guest.css?v=20261220-navigation-cascade">
+  <link rel="stylesheet" href="/public-pages.css?v=20261220-gallery-viewer">
+  <script type="module" src="/app.js?v=20261220-gallery-viewer"></script>
 </head>
 <body id="top" class="guest" data-page="gallery">
 <a class="skip-link" href="#main">Skip to content</a>
@@ -31,14 +31,29 @@
   <a class="button bright header-book" href="/#book">Book a table</a>
 </header>
 <main id="main">
-  <section class="guest-section gallery-intro" aria-labelledby="gallery-title">
-    <p class="label">INSIDE BiLORB</p><h1 id="gallery-title">A glimpse of <em>the lounge.</em></h1><p>Explore our spaces for dining, drinks, music and games.</p>
+  <section class="gallery-hero" aria-labelledby="gallery-title">
+    <button class="gallery-hero-photo gallery-photo-trigger" type="button" data-gallery-photo data-gallery-caption="The indoor bar" aria-label="View the indoor bar photo">
+      <img src="/bilorb-indoor-bar.jpg" width="1422" height="1106" fetchpriority="high" decoding="async" alt="The BiLORB indoor bar with red ceiling lights and café seating">
+    </button>
+    <div class="gallery-hero-copy">
+      <p class="label">INSIDE BiLORB</p>
+      <h1 id="gallery-title">A glimpse of <em>the lounge.</em></h1>
+      <p>Explore our spaces for dining, drinks, music and games.</p>
+      <button type="button" class="button outline" data-gallery-hero-open>View photograph <span aria-hidden="true">↗</span></button>
+    </div>
   </section>
-  <figure class="gallery-venue-photo">
-    <img src="/bilorb-indoor-bar.jpg" width="1422" height="1106" fetchpriority="high" decoding="async" alt="The BiLORB indoor bar with red ceiling lights and café seating">
-    <figcaption>The indoor bar</figcaption>
-  </figure>
-  <section class="guest-section venue-preview" aria-label="Explore the venue"><figure><img src="/bilorb-outdoor-stage.jpg" loading="lazy" alt="Outdoor entertainment terrace at BiLORB"><figcaption>Outdoor terrace</figcaption></figure><figure><img src="/bilorb-mural.jpg" loading="lazy" alt="The distinctive BiLORB lounge mural"><figcaption>Inside the lounge</figcaption></figure><figure><img src="/bilorb-pool-table.jpg" loading="lazy" alt="The Game House pool table"><figcaption>Game House</figcaption></figure></section><section class="guest-section gallery-latest"><h2>More moments at BiLORB</h2><div id="guest-gallery" aria-busy="true"><p role="status">Loading gallery…</p></div></section>
+  <section class="guest-section gallery-spaces" aria-labelledby="gallery-spaces-title">
+    <div class="gallery-heading"><h2 id="gallery-spaces-title">Explore our spaces</h2></div>
+    <div class="venue-preview">
+      <figure><button class="gallery-photo-trigger" type="button" data-gallery-photo data-gallery-caption="Outdoor terrace" aria-label="View outdoor terrace photo"><img src="/bilorb-outdoor-stage.jpg" width="1435" height="1096" loading="lazy" decoding="async" alt="Outdoor entertainment terrace at BiLORB"><span class="gallery-expand-icon" aria-hidden="true">⤢</span></button><figcaption>Outdoor terrace</figcaption></figure>
+      <figure><button class="gallery-photo-trigger" type="button" data-gallery-photo data-gallery-caption="Inside the lounge" aria-label="View the lounge photo"><img src="/bilorb-mural.jpg" width="1439" height="1093" loading="lazy" decoding="async" alt="The distinctive BiLORB lounge mural"><span class="gallery-expand-icon" aria-hidden="true">⤢</span></button><figcaption>Inside the lounge</figcaption></figure>
+      <figure><button class="gallery-photo-trigger" type="button" data-gallery-photo data-gallery-caption="Game House" aria-label="View Game House photo"><img src="/bilorb-pool-table.jpg" width="1440" height="1096" loading="lazy" decoding="async" alt="The Game House pool table"><span class="gallery-expand-icon" aria-hidden="true">⤢</span></button><figcaption>Game House</figcaption></figure>
+    </div>
+  </section>
+  <section class="guest-section gallery-latest" aria-labelledby="gallery-latest-title">
+    <div class="gallery-heading"><h2 id="gallery-latest-title">More moments at BiLORB</h2></div>
+    <div id="guest-gallery" aria-busy="true"><p role="status">Loading gallery…</p></div>
+  </section>
 </main>
 <footer class="guest-footer" id="visit">
   <div class="footer-invite">

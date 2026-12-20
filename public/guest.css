@@ -1710,3 +1710,23 @@
 @media (max-width: 620px) {
   html:has(.guest.has-mobile-actions) { scroll-padding-bottom: calc(5rem + env(safe-area-inset-bottom)); }
 }
+
+/* Reveal the existing drawer links in sequence each time the panel opens. */
+@media (prefers-reduced-motion: no-preference) {
+  .guest .guest-drawer[open] .guest-drawer-links > a {
+    animation: guest-drawer-drop .28s cubic-bezier(.2,.75,.25,1) both;
+    animation-delay: calc(.09s + var(--guest-link-order,0) * .045s);
+  }
+  .guest .guest-drawer-links > a:nth-child(2) { --guest-link-order: 1; }
+  .guest .guest-drawer-links > a:nth-child(3) { --guest-link-order: 2; }
+  .guest .guest-drawer-links > a:nth-child(4) { --guest-link-order: 3; }
+  .guest .guest-drawer-links > a:nth-child(5) { --guest-link-order: 4; }
+  .guest .guest-drawer-links > a:nth-child(6) { --guest-link-order: 5; }
+  .guest .guest-drawer-links > a:nth-child(7) { --guest-link-order: 6; }
+  .guest .guest-drawer-links > a:nth-child(8) { --guest-link-order: 7; }
+  .guest .guest-drawer[open] .guest-drawer-links > a:focus-visible { animation: none; }
+  @keyframes guest-drawer-drop {
+    from { opacity: 0; transform: translateY(-.9rem); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+}
