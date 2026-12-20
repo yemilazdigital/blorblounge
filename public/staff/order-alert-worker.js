@@ -1,7 +1,7 @@
-const OFFLINE_CACHE = 'bilorb-staff-shell-20261219-pos-management';
+const OFFLINE_CACHE = 'bilorb-staff-shell-20261220-premium-staff';
 const SHELL = [
-  '/staff/','/app.js?v=20261219-pos-management','/config.js','/staff/offline-sales.js',
-  '/style.css?v=20261211-pos-laptop','/staff.css?v=20261219-offline-orders',
+  '/staff/','/app.js?v=20261220-premium-staff','/config.js','/staff/offline-sales.js',
+  '/style.css?v=20261211-pos-laptop','/staff.css?v=20261220-premium-staff',
   '/bilorb-mark.svg','/bilorb-wordmark.svg','/bilorb-email-mark.png','/staff/manifest.webmanifest'
 ];
 const shellPaths = new Set(SHELL.map(path => new URL(path,self.location.origin).pathname));
