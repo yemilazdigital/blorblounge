@@ -466,6 +466,7 @@ const weekdays = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday',
 const programmeTypes = { '':'No label', music:'Live music & DJ', games:'Game House', dining:'Food & drinks', special:'Special event' };
 
 const programmeDateFormat = new Intl.DateTimeFormat('en-NG',{ weekday:'long',day:'numeric',month:'short',timeZone:'Africa/Lagos' });
+const programmePastDateFormat = new Intl.DateTimeFormat('en-NG',{ weekday:'long',day:'numeric',month:'short',year:'numeric',timeZone:'Africa/Lagos' });
 const programmeTimeFormat = new Intl.DateTimeFormat('en-NG',{ hour:'numeric',minute:'2-digit',timeZone:'Africa/Lagos' });
 
 function programmeDateForDay(day,previous = false) {
@@ -485,13 +486,17 @@ function programmeTiming(event) {
   return { ...event,event_date:date,start,end };
 }
 
-function programmeDateLabel(event) {
-  return programmeDateFormat.format(event.start) +
+function programmeDateLabel(event,completed = false) {
+  return (completed ? programmePastDateFormat : programmeDateFormat).format(event.start) +
     (event.time_label ? ' · ' + event.time_label : event.start_time ? ' · ' + programmeTimeFormat.format(event.start) +
       (event.end_time ? ' – ' + programmeTimeFormat.format(event.end) : '') : '');
 }
 
 let displayedProgrammeMarkup = '';
+let displayedPastMarkup = '';
+let updatePastProgramme;
+let programmeHistory = [];
+let loadingProgramme = false;
 function renderWeeklyProgramme(events, history) {
   const section = select('#weekly-programme');
   const now = Date.now();
@@ -500,12 +505,12 @@ function renderWeeklyProgramme(events, history) {
   const past = [...dated.filter(event => event.end.getTime() <= now),...history.map(programmeTiming)];
   const uniquePast = Array.from(new Map(past.map(event => [
     [event.day_id ?? event.id,event.event_date,event.title].join('|'),event
-  ])).values()).sort((first,second) => second.end-first.end).slice(0,6);
+  ])).values()).sort((first,second) => second.end-first.end);
   const [nextEvent,...laterEvents] = current;
   const eventCard = (event,completed = false) => {
     const type = event.event_type && Object.hasOwn(programmeTypes,event.event_type) ? programmeTypes[event.event_type] : '';
     return '<li class="programme-event' + (completed ? ' programme-past-event' : '') + '">' +
-      '<div class="programme-day"><span>' + text(programmeDateLabel(event)) + '</span>' +
+      '<div class="programme-day"><span>' + text(programmeDateLabel(event,completed)) + '</span>' +
       (completed ? '<span class="programme-completed">Past event</span>' : '') + '</div>' +
       '<h3>' + text(completed ? event.title.replace(/\s+is coming[.!]?$/i,'') : event.title) + '</h3>' +
       (!completed && event.description ? '<p class="programme-description">' + text(event.description) + '</p>' : '') +
@@ -519,28 +524,67 @@ function renderWeeklyProgramme(events, history) {
       '<h3>New events coming soon</h3><p>Join us for food, drinks and an evening at the lounge while we prepare our next events.</p>') +
     '<a class="button bright" href="#book">Book a table</a></div></article>';
   const markup = intro + featured +
-    (laterEvents.length ? '<ol class="programme-events">' + laterEvents.map(event => eventCard(event)).join('') + '</ol>' : '') +
-    (uniquePast.length ? '<section class="programme-highlights" aria-labelledby="programme-highlights-title"><h3 id="programme-highlights-title">BiLORB Highlights</h3><p>Past events</p><ol class="programme-events">' +
-      uniquePast.map(event => eventCard(event,true)).join('') + '</ol></section>' : '');
+    (laterEvents.length ? '<ol class="programme-events">' + laterEvents.map(event => eventCard(event)).join('') + '</ol>' : '');
   if (markup !== displayedProgrammeMarkup) {
-    section.innerHTML = markup;
+    let currentProgramme = section.querySelector('.programme-current');
+    if (!currentProgramme) {
+      currentProgramme = document.createElement('div');
+      currentProgramme.className = 'programme-current';
+      section.prepend(currentProgramme);
+    }
+    currentProgramme.innerHTML = markup;
     displayedProgrammeMarkup = markup;
+  }
+  const cards = uniquePast.map(event => eventCard(event,true));
+  const pastMarkup = cards.join('');
+  if (pastMarkup !== displayedPastMarkup) {
+    let highlights = section.querySelector('.programme-highlights');
+    if (cards.length) {
+      if (!highlights) {
+        highlights = document.createElement('section');
+        highlights.className = 'programme-highlights';
+        highlights.setAttribute('aria-labelledby','programme-highlights-title');
+        highlights.innerHTML = '<h3 id="programme-highlights-title">BiLORB Highlights</h3><p>Past events</p><ol class="programme-events"></ol>';
+        section.append(highlights);
+        const list = highlights.querySelector('.programme-events');
+        updatePastProgramme = paginate(list,'Past events',visible => { list.innerHTML = visible.join(''); },3);
+      }
+      updatePastProgramme(cards,{reset:false});
+    } else if (highlights) {
+      highlights.remove();
+      updatePastProgramme = undefined;
+    }
+    displayedPastMarkup = pastMarkup;
   }
   section.hidden = false;
 }
 
+async function loadProgrammeHistory() {
+  const batchSize = 100;
+  const history = [];
+  for (let offset=0;;offset+=batchSize) {
+    const batch = await rows('weekly_programme_history','order=event_date.desc,id.desc&limit=' + batchSize + '&offset=' + offset,{ token:null });
+    history.push(...batch);
+    if (batch.length < batchSize) return history;
+  }
+}
+
 async function loadWeeklyProgramme() {
+  if (loadingProgramme) return;
+  loadingProgramme = true;
   try {
     const [events,history] = await Promise.all([
       rows('weekly_programme','published=eq.true&order=id',{ token:null }),
-      rows('weekly_programme_history','order=event_date.desc,id.desc&limit=12',{ token:null }).catch(() => [])
+      loadProgrammeHistory().catch(() => programmeHistory)
     ]);
+    programmeHistory = history;
     renderWeeklyProgramme(events,history);
   } catch (error) {
     console.warn('Weekly programme is unavailable.',error.message);
+  } finally {
+    loadingProgramme = false;
   }
-}
-const menuGroups = { food:'Food', drinks:'Drinks', 'shisha-vape-cigars':'Shisha & Tobacco', games:'Games & Entertainment' };
+}const menuGroups = { food:'Food', drinks:'Drinks', 'shisha-vape-cigars':'Shisha & Tobacco', games:'Games & Entertainment' };
 const guestMenuIcons = {
   food:'<path d="M4 3v7m3-7v7m3-7v7M4 8h6m-3 2v11m10-18c-3 2-4 6-4 10h4m0-10v18"/>',
   drinks:'<path d="M4 3h16l-8 9-8-9Zm8 9v8m-5 1h10M8 7h8"/>',
